@@ -2,7 +2,9 @@ import { OpenRouter } from '@openrouter/agent';
 import type { Item } from '@openrouter/agent';
 import { stepCountIs, maxCost } from '@openrouter/agent/stop-conditions';
 import type { AgentConfig } from './config.js';
-import { tools } from './tools/index.js';
+import { createTools } from './tools/index.js';
+import { capture, createMemoryStore, formatMemories, recall, resolveScope } from './memory/index.js';
+import type { MemoryStore } from './memory/index.js';
 
 export type ChatMessage = { role: 'user' | 'assistant' | 'system'; content: string };
 
@@ -11,6 +13,9 @@ export type AgentEvent =
   | { type: 'tool_call'; name: string; callId: string; args: Record<string, unknown> }
   | { type: 'tool_result'; name: string; callId: string; output: string }
   | { type: 'reasoning'; delta: string }
+  | { type: 'memory_recall'; count: number; backend: string }
+  | { type: 'memory_capture'; count: number; backend: string }
+  | { type: 'warning'; message: string }
   | { type: 'turn_end' }
   | {
       type: 'done';
@@ -18,19 +23,59 @@ export type AgentEvent =
       durationMs: number;
     };
 
-export async function runAgent(
-  config: AgentConfig,
-  input: string | ChatMessage[],
-  options?: { onEvent?: (event: AgentEvent) => void; signal?: AbortSignal },
-) {
+export interface RunOptions {
+  onEvent?: (event: AgentEvent) => void;
+  signal?: AbortSignal;
+  /** Pre-built store. Omit and one is created from config. */
+  memory?: MemoryStore;
+  /** Session id, recorded as the memory's run scope. */
+  runId?: string;
+}
+
+/** Recall keys off the newest user turn, not the whole replayed history. */
+function latestUserText(input: string | ChatMessage[]): string {
+  if (typeof input === 'string') return input;
+  for (let i = input.length - 1; i >= 0; i--) {
+    if (input[i]!.role === 'user') return input[i]!.content;
+  }
+  return '';
+}
+
+export async function runAgent(config: AgentConfig, input: string | ChatMessage[], options?: RunOptions) {
   const startedAt = Date.now();
   const client = new OpenRouter({ apiKey: config.apiKey });
 
+  const store = options?.memory ?? createMemoryStore(config.memory);
+  const scope = resolveScope(config, options?.runId);
+  const query = latestUserText(input);
+  // A backend that failed on recall will fail identically on capture, so one
+  // warning per run is enough — note the failure and skip the second attempt.
+  let memoryDegraded = false;
+  const onWarn = (message: string) => {
+    memoryDegraded = true;
+    options?.onEvent?.({ type: 'warning', message });
+  };
+
+  // Recall first — the memories become part of the instructions, so this has to
+  // settle before the model call goes out.
+  const memories = await recall(store, query, scope, {
+    topK: config.memory.topK,
+    ...(config.memory.threshold !== undefined && { threshold: config.memory.threshold }),
+    onWarn,
+  });
+  if (store.enabled) {
+    options?.onEvent?.({ type: 'memory_recall', count: memories.length, backend: store.backend });
+  }
+
+  const instructions = [formatMemories(memories), config.systemPrompt.replace('{cwd}', process.cwd())]
+    .filter(Boolean)
+    .join('\n\n');
+
   const result = client.callModel({
     model: config.model,
-    instructions: config.systemPrompt.replace('{cwd}', process.cwd()),
+    instructions,
     input: input as string | Item[],
-    tools,
+    tools: createTools(store, scope),
     stopWhen: [stepCountIs(config.maxSteps), maxCost(config.maxCost)],
   });
 
@@ -99,10 +144,28 @@ export async function runAgent(
     }
 
     const response = await result.getResponse();
-    const durationMs = Date.now() - startedAt;
     const text = accumulatedText || (response.outputText ?? '');
+
+    // Capture after the run so Mem0 extracts from a completed exchange. Awaited,
+    // not fire-and-forget: a CLI process exits the moment this returns.
+    if (config.memory.autoCapture && !options?.signal?.aborted && !memoryDegraded) {
+      const written = await capture(
+        store,
+        [
+          { role: 'user', content: query },
+          { role: 'assistant', content: text },
+        ],
+        scope,
+        { metadata: { model: config.model, cwd: process.cwd() }, onWarn },
+      );
+      if (store.enabled) {
+        options?.onEvent?.({ type: 'memory_capture', count: written.length, backend: store.backend });
+      }
+    }
+
+    const durationMs = Date.now() - startedAt;
     options?.onEvent?.({ type: 'done', usage: response.usage, durationMs });
-    return { text, usage: response.usage, output: response.output, durationMs };
+    return { text, usage: response.usage, output: response.output, durationMs, memories };
   } finally {
     options?.signal?.removeEventListener('abort', onAbort);
   }
@@ -116,7 +179,7 @@ export async function runAgent(
 export async function runAgentWithRetry(
   config: AgentConfig,
   input: string | ChatMessage[],
-  options?: { onEvent?: (event: AgentEvent) => void; signal?: AbortSignal; maxRetries?: number },
+  options?: RunOptions & { maxRetries?: number },
 ) {
   for (let attempt = 0, max = options?.maxRetries ?? 3; attempt <= max; attempt++) {
     let toolCallsMade = 0;

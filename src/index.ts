@@ -10,5 +10,39 @@ export { runAgent, runAgentWithRetry } from './agent.js';
 export type { AgentEvent, ChatMessage } from './agent.js';
 export { loadConfig } from './config.js';
 export type { AgentConfig } from './config.js';
-export { tools } from './tools/index.js';
-export { initSessionDir, loadSession, saveMessage, listSessions, newSessionPath } from './session.js';
+export type { RunOptions } from './agent.js';
+export { tools, createTools } from './tools/index.js';
+export {
+  initSessionDir,
+  loadSession,
+  saveMessage,
+  listSessions,
+  newSessionPath,
+  sessionId,
+  summarizeSessions,
+  pruneSessions,
+} from './session.js';
+export type { SessionSummary } from './session.js';
+
+// Memory
+export {
+  createMemoryStore,
+  resolveScope,
+  recall,
+  capture,
+  formatMemories,
+  NullMemoryStore,
+  PlatformMemoryStore,
+  OssMemoryStore,
+} from './memory/index.js';
+export type {
+  MemoryStore,
+  MemoryScope,
+  MemoryRecord,
+  MemoryMessage,
+  MemoryBackend,
+  AddOptions,
+  SearchOptions,
+  ListOptions,
+} from './memory/index.js';
+export type { MemorySettings, MemoryBackendName } from './config.js';

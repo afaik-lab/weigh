@@ -19,6 +19,9 @@
   },
   "dependencies": {
     "@openrouter/agent": "latest",
+    "@qdrant/js-client-rest": "1.18.0",
+    "mem0ai": "^3.1.8",
+    "ollama": "^0.6.3",
     "zod": "latest"
   },
   "devDependencies": {

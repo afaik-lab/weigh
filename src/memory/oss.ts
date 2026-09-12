@@ -1,0 +1,215 @@
+import type {
+  AddOptions,
+  ListOptions,
+  MemoryMessage,
+  MemoryRecord,
+  MemoryScope,
+  MemoryStore,
+  SearchOptions,
+} from './types.js';
+
+/** Partial mem0ai/oss MemoryConfig — merged last, over everything below. */
+export type OssOverrides = Record<string, any>;
+
+export interface OssOptions {
+  collectionName: string;
+  qdrantUrl: string;
+  qdrantApiKey?: string;
+  /** Reused for fact extraction via OpenRouter. */
+  openRouterApiKey?: string;
+  extractionModel: string;
+  embeddingProvider: 'ollama' | 'openai';
+  embeddingModel: string;
+  embeddingDims: number;
+  ollamaUrl: string;
+  /** Only needed when embeddingProvider is 'openai'. */
+  openAiApiKey?: string;
+  overrides?: OssOverrides;
+}
+
+/**
+ * Self-hosted adapter (mem0ai/oss), backed by Qdrant.
+ *
+ * Two of mem0's defaults are unusable here and are replaced deliberately:
+ *
+ *   - The default `memory` vector store and `sqlite` history store both load
+ *     better-sqlite3, a native module Bun cannot dlopen. Qdrant's client is
+ *     plain HTTP and the `memory` history provider is in-process, so neither
+ *     needs a native build.
+ *   - Fact extraction goes through OpenRouter (the OpenAI provider honours
+ *     `baseURL`), reusing the key the agent already has.
+ *
+ * Embeddings default to a local Ollama, which keeps the whole store key-free
+ * and on-machine; OpenRouter serves no embeddings, so the alternative would be
+ * a second vendor credential.
+ */
+export class OssMemoryStore implements MemoryStore {
+  readonly backend = 'oss' as const;
+  readonly enabled = true;
+  private options: OssOptions;
+  private memory: any;
+
+  constructor(options: OssOptions) {
+    this.options = options;
+  }
+
+  /**
+   * Built on first use rather than in the constructor: the client probes the
+   * embedder and opens a Qdrant connection, and a run that never touches
+   * memory should neither pay for that nor fail on it.
+   */
+  private async client() {
+    if (this.memory) return this.memory;
+
+    const { Memory } = await import('mem0ai/oss');
+    const o = this.options;
+
+    if (o.embeddingProvider === 'openai' && !o.openAiApiKey && !o.overrides?.embedder) {
+      throw new Error(
+        'The openai embedder needs OPENAI_API_KEY. Either set it, or switch to the local ' +
+          'embedder with MEM0_EMBEDDER=ollama (docker compose up -d ollama).',
+      );
+    }
+
+    this.memory = new Memory({
+      llm: {
+        provider: 'openai',
+        config: {
+          apiKey: o.openRouterApiKey,
+          baseURL: 'https://openrouter.ai/api/v1',
+          model: o.extractionModel,
+        },
+      },
+      embedder:
+        o.embeddingProvider === 'ollama'
+          ? {
+              provider: 'ollama',
+              // mem0 pulls the model on first use if the daemon does not have it;
+              // docker compose pre-pulls so that never lands mid-run.
+              config: {
+                url: o.ollamaUrl,
+                model: o.embeddingModel,
+                embeddingDims: o.embeddingDims,
+              },
+            }
+          : {
+              provider: 'openai',
+              config: { apiKey: o.openAiApiKey, model: o.embeddingModel },
+            },
+      vectorStore: {
+        provider: 'qdrant',
+        config: {
+          collectionName: o.collectionName,
+          url: o.qdrantUrl,
+          dimension: o.embeddingDims,
+          ...(o.qdrantApiKey && { apiKey: o.qdrantApiKey }),
+        },
+      },
+      // In-process, so no better-sqlite3. History is an audit log of memory
+      // edits; the memories themselves live in Qdrant and outlive the process.
+      historyStore: { provider: 'memory', config: {} },
+      ...o.overrides,
+    });
+    return this.memory;
+  }
+
+  /**
+   * Turns transport-level failures into something actionable. A refused
+   * connection here means a container is down, not that memory is broken.
+   */
+  private async guard<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (err: any) {
+      const message = String(err?.message ?? err);
+      if (/ECONNREFUSED|fetch failed|Failed to fetch|ENOTFOUND|network/i.test(message)) {
+        const o = this.options;
+        const service =
+          /11434/.test(message) || o.embeddingProvider === 'ollama'
+            ? `Ollama (${o.ollamaUrl})`
+            : `Qdrant (${o.qdrantUrl})`;
+        throw new Error(`${service} is not reachable — run: docker compose up -d. (${message})`);
+      }
+      throw err;
+    }
+  }
+
+  async search(query: string, scope: MemoryScope, options: SearchOptions = {}): Promise<MemoryRecord[]> {
+    return this.guard(async () => {
+      const memory = await this.client();
+      const result = await memory.search(query, {
+        filters: scopeFilters(scope),
+        ...(options.topK !== undefined && { topK: options.topK }),
+        ...(options.threshold !== undefined && {
+          threshold: options.threshold,
+        }),
+      });
+      return (result?.results ?? []).map(toRecord);
+    });
+  }
+
+  async add(
+    messages: MemoryMessage[],
+    scope: MemoryScope,
+    options: AddOptions = {},
+  ): Promise<MemoryRecord[]> {
+    return this.guard(async () => {
+      const memory = await this.client();
+      const result = await memory.add(messages, {
+        userId: scope.userId,
+        agentId: scope.agentId,
+        ...(scope.runId && { runId: scope.runId }),
+        ...(options.metadata && { metadata: options.metadata }),
+        ...(options.infer !== undefined && { infer: options.infer }),
+      });
+      return (result?.results ?? []).filter((m: any) => m.event !== 'NOOP').map(toRecord);
+    });
+  }
+
+  async list(scope: MemoryScope, options: ListOptions = {}): Promise<MemoryRecord[]> {
+    return this.guard(async () => {
+      const memory = await this.client();
+      const result = await memory.getAll({
+        filters: scopeFilters(scope, options.runId),
+        ...(options.limit !== undefined && { topK: options.limit }),
+      });
+      return (result?.results ?? []).map(toRecord);
+    });
+  }
+
+  async clear(scope: MemoryScope, options: { runId?: string } = {}): Promise<number> {
+    return this.guard(async () => {
+      const memory = await this.client();
+      const existing = await this.list(scope, options.runId ? { runId: options.runId } : {});
+      await memory.deleteAll({
+        userId: scope.userId,
+        agentId: scope.agentId,
+        ...(options.runId && { runId: options.runId }),
+      });
+      return existing.length;
+    });
+  }
+}
+
+/** OSS SearchFilters are snake_case, matching the hosted platform's. */
+function scopeFilters(scope: MemoryScope, runId?: string): Record<string, string> {
+  return {
+    user_id: scope.userId,
+    agent_id: scope.agentId,
+    ...(runId && { run_id: runId }),
+  };
+}
+
+function toRecord(item: any): MemoryRecord {
+  const runId = item.runId ?? item.metadata?.run_id ?? item.metadata?.runId;
+  return {
+    id: item.id,
+    memory: item.memory ?? '',
+    ...(item.score !== undefined && { score: item.score }),
+    ...(item.createdAt && {
+      createdAt: new Date(item.createdAt).toISOString(),
+    }),
+    ...(runId && { runId }),
+    ...(item.metadata && { metadata: item.metadata }),
+  };
+}

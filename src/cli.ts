@@ -1,9 +1,14 @@
 #!/usr/bin/env bun
+// Must be first: it silences a dependency's stdout banner, and only works if it
+// runs before the modules below are evaluated. See src/quiet.ts.
+import './quiet.js';
 import { parseArgs } from 'util';
 import { loadConfig } from './config.js';
 import { runAgentWithRetry, type AgentEvent } from './agent.js';
-import { initSessionDir, loadSession, saveMessage, newSessionPath } from './session.js';
+import { initSessionDir, loadSession, saveMessage, newSessionPath, sessionId, pruneSessions } from './session.js';
 import type { ChatMessage } from './agent.js';
+import { isMemoryVerb, runMemoryCommand } from './memory-cli.js';
+import { isSessionVerb, runSessionCommand } from './session-cli.js';
 
 // ── Argument parsing ────────────────────────────────────────────────
 // Pre-scan argv for output mode so the catch below can format errors
@@ -24,6 +29,12 @@ function reportError(err: any): never {
   process.exit(1);
 }
 
+function parsePositive(flag: string, raw: string): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${flag} must be a positive number, got: ${raw}`);
+  return n;
+}
+
 let values: Record<string, any>;
 let positionals: string[];
 try {
@@ -35,6 +46,13 @@ try {
       quiet: { type: 'boolean', short: 'q', default: false },
       'no-session': { type: 'boolean', default: false },
       resume: { type: 'string' },
+      'no-memory': { type: 'boolean', default: false },
+      user: { type: 'string', short: 'u' },
+      'memory-backend': { type: 'string' },
+      session: { type: 'string' },
+      limit: { type: 'string' },
+      keep: { type: 'string' },
+      yes: { type: 'boolean', short: 'y', default: false },
       model: { type: 'string', short: 'm' },
       'max-steps': { type: 'string' },
       'max-cost': { type: 'string' },
@@ -53,17 +71,31 @@ try {
 
 if (values.help) {
   console.log(`Usage: nimbus [options] [prompt]
+       nimbus memory <status|list|search|clear> [options]
+       nimbus sessions <list|prune> [options]
 
 Options:
-  -p, --prompt <text>    Prompt to send to the agent
-  -j, --json             Output an NDJSON event stream instead of text
-  -q, --quiet            No output; exit 0 on success, 1 on error
-      --no-session       Disable session persistence for this run
-      --resume <file>    Continue a previous session (.sessions/*.jsonl)
-  -m, --model <model>    Override the model (e.g. anthropic/claude-sonnet-4.6)
-      --max-steps <n>    Maximum number of agent steps
-      --max-cost <n>     Maximum cost in dollars
-  -h, --help             Show this help message
+  -p, --prompt <text>       Prompt to send to the agent
+  -j, --json                Output an NDJSON event stream instead of text
+  -q, --quiet               No output; exit 0 on success, 1 on error
+      --no-session          Disable session persistence for this run. Memories are
+                            still written, but without a session to attribute them to
+      --resume <file>       Continue a previous session (.sessions/*.jsonl)
+  -m, --model <model>       Override the model (e.g. anthropic/claude-sonnet-4.6)
+      --max-steps <n>       Maximum number of agent steps
+      --max-cost <n>        Maximum cost in dollars
+  -h, --help                Show this help message
+
+Memory options:
+  -u, --user <id>           Identity memories are stored under (default: $USER)
+      --no-memory           Skip recall and capture for this run
+      --memory-backend <b>  "platform" (hosted Mem0) or "oss" (self-hosted)
+      --session <id>        Scope a memory command to one session
+      --limit <n>           Maximum items to list or search
+  -y, --yes                 Confirm a destructive command
+
+Session options:
+      --keep <n>            Sessions to keep when pruning (default: sessionRetention)
 
 Prompt sources (in priority order):
   1. --prompt flag
@@ -72,12 +104,70 @@ Prompt sources (in priority order):
 
 Examples:
   nimbus "List all TypeScript files"
-  nimbus --prompt "What is 2+2?"
   echo "Summarize README.md" | nimbus
   nimbus --json -p "Search for TODO comments" | jq .
   nimbus --resume .sessions/2026-01-01T00-00-00-000Z.jsonl -p "And the tests?"
+  nimbus memory status
+  nimbus memory search "deployment preferences"
+  nimbus memory clear --session 2026-01-01T00-00-00-000Z --yes
+  nimbus sessions list --limit 10
+  nimbus sessions prune --keep 50 --yes
 `);
   process.exit(0);
+}
+
+/** CLI flags win over config file and environment for both run and memory commands. */
+function applyOverrides(config: ReturnType<typeof loadConfig>) {
+  if (values.model) config.model = values.model;
+  if (values['max-steps']) config.maxSteps = parsePositive('--max-steps', values['max-steps']);
+  if (values['max-cost']) config.maxCost = parsePositive('--max-cost', values['max-cost']);
+  if (values.user) config.memory.userId = values.user;
+  if (values['no-memory']) config.memory.enabled = false;
+  if (values['memory-backend']) {
+    const backend = String(values['memory-backend']).toLowerCase();
+    if (backend !== 'platform' && backend !== 'oss') {
+      throw new Error(`--memory-backend must be "platform" or "oss", got: ${values['memory-backend']}`);
+    }
+    config.memory.backend = backend;
+  }
+  return config;
+}
+
+// ── Memory subcommand ───────────────────────────────────────────────
+// `nimbus memory <verb>` only wins when a known verb follows, so an ordinary
+// prompt that happens to start with the word "memory" still runs as a prompt.
+
+const isMemoryCommand = positionals[0] === 'memory' && isMemoryVerb(positionals[1]);
+const isSessionCommand = positionals[0] === 'sessions' && isSessionVerb(positionals[1]);
+
+if (isMemoryCommand) {
+  try {
+    const config = applyOverrides(loadConfig());
+    const code = await runMemoryCommand(positionals[1] as any, positionals.slice(2), config, {
+      json: Boolean(values.json),
+      ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
+      ...(values.session && { session: values.session }),
+      yes: Boolean(values.yes),
+    });
+    process.exit(code);
+  } catch (err) {
+    reportError(err);
+  }
+}
+
+if (isSessionCommand) {
+  try {
+    const config = applyOverrides(loadConfig({}, { skipApiKey: true }));
+    const code = await runSessionCommand(positionals[1] as any, config, {
+      json: Boolean(values.json),
+      ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
+      ...(values.keep !== undefined && { keep: parsePositive('--keep', values.keep) }),
+      yes: Boolean(values.yes),
+    });
+    process.exit(code);
+  } catch (err) {
+    reportError(err);
+  }
 }
 
 // ── Resolve prompt ──────────────────────────────────────────────────
@@ -97,18 +187,7 @@ if (!prompt) {
 
 let config;
 try {
-  config = loadConfig();
-  if (values.model) config.model = values.model;
-  if (values['max-steps']) {
-    const n = Number(values['max-steps']);
-    if (!Number.isFinite(n) || n <= 0) throw new Error(`--max-steps must be a positive number, got: ${values['max-steps']}`);
-    config.maxSteps = n;
-  }
-  if (values['max-cost']) {
-    const n = Number(values['max-cost']);
-    if (!Number.isFinite(n) || n <= 0) throw new Error(`--max-cost must be a positive number, got: ${values['max-cost']}`);
-    config.maxCost = n;
-  }
+  config = applyOverrides(loadConfig());
 } catch (err) {
   reportError(err);
 }
@@ -131,29 +210,65 @@ if (sessionEnabled) {
   saveMessage(sessionPath!, { role: 'user', content: prompt });
 }
 
+// The session id doubles as the memory run scope, so every memory written this
+// run can be traced back to the transcript that produced it. Without a session
+// there is no run scope: memories are still written and still recalled, they
+// just lose the link back to a transcript.
+const runId = sessionPath ? sessionId(sessionPath) : undefined;
+
+if (sessionPath && config.sessionRetention > 0) {
+  pruneSessions(config.sessionDir, config.sessionRetention);
+}
+
+// Emit the session up front in NDJSON mode so a caller can --resume it later.
+// There is no way to learn the id otherwise.
+if (values.json && sessionPath) {
+  process.stdout.write(JSON.stringify({ type: 'session', id: runId, path: sessionPath }) + '\n');
+}
+
 // ── Run agent ───────────────────────────────────────────────────────
 
 try {
   let hasEmittedText = false;
+  let recalled = 0;
+  let stored = 0;
+  // Warnings raised mid-stream would splice themselves into the middle of the
+  // model's output line, so once text is flowing they wait for the end.
+  const deferredWarnings: string[] = [];
+
   const result = await runAgentWithRetry(config, input, {
+    ...(runId && { runId }),
     onEvent: (event: AgentEvent) => {
+      if (event.type === 'memory_recall') recalled = event.count;
+      if (event.type === 'memory_capture') stored = event.count;
+
       if (values.json) {
         // NDJSON mode: write every event as a JSON line (including turn_end and done)
         process.stdout.write(JSON.stringify(event) + '\n');
       } else if (!values.quiet) {
-        // Text mode: stream text deltas, insert newline at turn boundaries
+        // Text mode: stream text deltas, insert newline at turn boundaries.
+        // Everything else stays off stdout so the output stays pipeable.
         if (event.type === 'text') {
           process.stdout.write(event.delta);
           hasEmittedText = true;
         } else if (event.type === 'turn_end' && hasEmittedText) {
           process.stdout.write('\n');
+        } else if (event.type === 'warning') {
+          if (hasEmittedText) deferredWarnings.push(event.message);
+          else process.stderr.write(`Warning: ${event.message}\n`);
         }
       }
     },
   });
 
   // In text mode, ensure output ends with a newline
-  if (!values.json && !values.quiet) process.stdout.write('\n');
+  if (!values.json && !values.quiet) {
+    process.stdout.write('\n');
+    for (const message of deferredWarnings) process.stderr.write(`Warning: ${message}\n`);
+    if (recalled || stored) {
+      process.stderr.write(`↳ memory: recalled ${recalled}, stored ${stored}\n`);
+    }
+  }
 
   if (sessionPath) saveMessage(sessionPath, { role: 'assistant', content: result.text });
 

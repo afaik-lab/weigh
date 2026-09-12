@@ -1,6 +1,6 @@
 # nimbus
 
-A headless agent built on [`@openrouter/agent`](https://openrouter.ai/docs/agent-sdk) and Bun. No TUI, no readline — input in, result out. Usable as a CLI, or imported as a library.
+A headless agent built on [`@openrouter/agent`](https://openrouter.ai/docs/agent-sdk) and Bun, with long-term memory via [Mem0](https://mem0.ai). No TUI, no readline — input in, result out. Usable as a CLI, or imported as a library.
 
 ## Setup
 
@@ -8,6 +8,12 @@ A headless agent built on [`@openrouter/agent`](https://openrouter.ai/docs/agent
 bun install
 cp .env.example .env   # add your key from https://openrouter.ai/settings/keys
 export OPENROUTER_API_KEY=sk-or-v1-...
+```
+
+For long-term memory, pick a backend — see [Memory](#memory). The fastest path:
+
+```bash
+export MEM0_API_KEY=m0-...   # hosted Mem0, nothing else to run
 ```
 
 ## CLI
@@ -46,6 +52,135 @@ const { text, usage, durationMs } = await runAgent(config, 'What is in this repo
 
 `runAgentWithRetry` wraps `runAgent` with exponential backoff on 429/5xx — but only retries while no tool has executed yet, so a mutating run is never replayed.
 
+## Sessions
+
+Every run appends a verbatim transcript to `.sessions/<timestamp>.jsonl` — one JSON object per
+message. This is separate from memory and serves a different purpose:
+
+| | Session JSONL | Memory (Mem0) |
+|---|---|---|
+| Holds | the verbatim exchange | distilled durable facts |
+| Scope | one run | every run, forever |
+| Lives | local disk, gitignored | Qdrant or Mem0 Platform |
+| Feeds | `--resume` | automatic recall |
+
+The two are linked: the session id becomes the memory `runId`, so every memory can be traced
+back to the transcript that produced it (`nimbus memory list --session <id>`).
+
+```bash
+nimbus sessions list --limit 10        # newest first, with a preview of each opening prompt
+nimbus sessions prune --keep 50 --yes  # delete all but the newest 50
+nimbus --resume .sessions/<id>.jsonl -p "and the tests?"
+nimbus --no-session "one-off"          # write no transcript for this run
+```
+
+Transcripts accumulate indefinitely unless you set a retention:
+
+```bash
+export AGENT_SESSION_RETENTION=200     # keep the newest 200, pruned on each run
+```
+
+`0` (the default) keeps everything — silently deleting the only local record of a run is
+something to opt into, not inherit. `nimbus sessions prune` likewise refuses to act without
+`--keep` (or a configured retention) *and* `--yes`.
+
+> **`--no-session` has a memory side effect.** With no transcript there is no session id, so
+> memories from that run are still written and still recalled, but carry no `runId` — they
+> cannot be traced back to a conversation, and `memory list --session` will never surface them.
+> Use `AGENT_MEMORY=0` if what you actually want is to skip memory.
+
+In `--json` mode the first line announces the session, which is otherwise unknowable from the
+outside:
+
+```json
+{"type":"session","id":"2026-09-12T13-46-26-039Z","path":".sessions/2026-09-12T13-46-26-039Z.jsonl"}
+```
+
+## Memory
+
+The agent remembers across sessions. Before each run the most relevant memories for the
+current user are searched and injected into the system prompt; after each run the exchange is
+handed to Mem0, which extracts whatever durable facts it contains. The model can also recall
+and record deliberately with the `memory_search` and `memory_add` tools.
+
+Memories are keyed on three axes:
+
+| Axis | What it is | Why |
+|---|---|---|
+| `userId` | who the agent works for (default `$USER`) | the long-term axis — crosses every session |
+| `agentId` | which agent wrote it (default `nimbus`) | several agents can share a user without bleeding into each other |
+| `runId` | the session id, matching the `.sessions/*.jsonl` filename | every memory traces back to the transcript that produced it |
+
+Memory never takes a run down. A backend that is unreachable or unconfigured warns once on
+stderr and the agent carries on without it.
+
+```bash
+nimbus memory status                      # backend, identity, settings
+nimbus memory list --limit 20             # everything remembered about you
+nimbus memory list --session <id>         # just what one session produced
+nimbus memory search "deploy preferences"
+nimbus memory clear --session <id> --yes  # --yes is required; this is irreversible
+nimbus --no-memory "one-off question"     # skip recall and capture for a run
+nimbus --user alice "..."                 # act for a different identity
+```
+
+### Backends
+
+Both implement the same `MemoryStore` interface, so nothing above changes when you switch.
+The backend is auto-detected — hosted when `MEM0_API_KEY` is set, self-hosted otherwise — and
+`MEM0_BACKEND` or `--memory-backend` overrides that.
+
+**`platform` — hosted Mem0.** One key, no infrastructure. Conversation content is sent to
+api.mem0.ai for extraction and storage.
+
+```bash
+export MEM0_API_KEY=m0-...      # https://app.mem0.ai
+```
+
+**`oss` — self-hosted.** Needs no key beyond `OPENROUTER_API_KEY`. Vectors live in a Qdrant you
+run, embeddings run in a local Ollama, and only fact extraction leaves the machine (through
+OpenRouter, which serves no embeddings of its own).
+
+```bash
+docker compose up -d            # Qdrant + Ollama, nomic-embed-text pre-pulled
+```
+
+That is the whole setup — the backend is already the default when `MEM0_API_KEY` is unset.
+Roughly 5 GB of disk, almost all of it the Ollama image; the model itself is 274 MB.
+
+| Piece | Disk | Notes |
+|---|---|---|
+| `qdrant/qdrant` | 74 MB | vectors, persisted in the `qdrant-data` volume |
+| `ollama/ollama` | 2.8 GB (arm64) | mostly bundled GPU runtimes |
+| `nomic-embed-text` | 274 MB | 768 dims, 8k context |
+
+Docker on macOS cannot reach the Metal GPU, so the container runs CPU-only. For embeddings that
+is fine — single forward passes over a 137M-parameter model. If you would rather use the native
+Ollama app (smaller, GPU-accelerated), point the agent at it and skip the container:
+`OLLAMA_URL=http://localhost:11434`.
+
+To use OpenAI embeddings instead:
+
+```bash
+export MEM0_EMBEDDER=openai OPENAI_API_KEY=sk-...
+```
+
+Each provider brings its own model and dimensions (`nomic-embed-text`/768, `text-embedding-3-small`/1536);
+override either with `MEM0_EMBEDDING_MODEL` / `MEM0_EMBEDDING_DIMS`. **Dimensions must match the
+model.** Qdrant fixes vector size when it creates a collection, so changing embedding model means
+a new `collectionName` or a dropped collection — not a config tweak.
+
+> **Bun notes.** Three dependency quirks are worked around here, each of which fails quietly
+> rather than loudly:
+>
+> - mem0's default `memory` vector store and `sqlite` history store both load `better-sqlite3`,
+>   a native module Bun cannot open — hence Qdrant plus an in-process history store.
+> - `@qdrant/js-client-rest` is pinned to exactly `1.18.0`. 1.19 dropped the `.search()` method
+>   mem0 calls, which breaks recall while leaving writes working.
+> - A transitive dependency calls dotenv's `config()` at import time, and dotenv 17 prints a
+>   banner to **stdout**, corrupting `--json` output. `src/quiet.ts` sets `DOTENV_CONFIG_QUIET`
+>   before those modules load; import it first if you embed the library rather than the CLI.
+
 ## Configuration
 
 Resolution order, last wins: defaults → `agent.config.json` → environment → explicit overrides.
@@ -56,20 +191,42 @@ Resolution order, last wins: defaults → `agent.config.json` → environment �
 | `AGENT_MODEL` | `anthropic/claude-sonnet-4.6` |
 | `AGENT_MAX_STEPS` | `20` |
 | `AGENT_MAX_COST` | `1.0` |
+| `AGENT_SESSIONS` | `1` — set `0` to stop writing transcripts |
+| `AGENT_SESSION_DIR` | `.sessions` |
+| `AGENT_SESSION_RETENTION` | `0` — keep every transcript |
+| `AGENT_MEMORY` | `1` — set `0` to disable memory |
+| `MEM0_BACKEND` | auto (`platform` when `MEM0_API_KEY` is set, else `oss`) |
+| `MEM0_API_KEY` | *(hosted backend)* |
+| `MEM0_USER_ID` | `$USER` |
+| `MEM0_AGENT_ID` | `nimbus` |
+| `MEM0_TOP_K` | `8` |
+| `QDRANT_URL` | `http://localhost:6333` *(oss backend)* |
+| `OPENAI_API_KEY` | *(oss backend — embeddings only)* |
 
 ## Layout
 
 ```
 src/
-  cli.ts        CLI entry point (shebang + bin target)
-  index.ts      library entry point
-  agent.ts      core runner — streaming, events, retry
-  config.ts     config resolution
-  session.ts    JSONL conversation log
-  tools/        file_read, file_write, file_edit, glob, grep,
-                list_dir, shell, custom template, + server tools
+  cli.ts          CLI entry point (shebang + bin target)
+  index.ts        library entry point
+  agent.ts        core runner — recall, streaming, events, capture, retry
+  config.ts       config resolution
+  session.ts      JSONL conversation log, summaries, pruning
+  memory-cli.ts   `nimbus memory <verb>`
+  session-cli.ts  `nimbus sessions <verb>`
+  quiet.ts        silences a dependency banner that corrupts stdout
+  memory/
+    types.ts      backend-neutral MemoryStore contract
+    platform.ts   hosted Mem0 adapter
+    oss.ts        self-hosted adapter (Qdrant)
+    index.ts      factory, recall/capture helpers, null store
+  tools/          file_read, file_write, file_edit, glob, grep, list_dir,
+                  shell, memory_search, memory_add, custom template,
+                  + OpenRouter server tools
 test/
-  agent.test.ts
+  agent.test.ts       tools, config, sessions, retention
+  memory.test.ts      adapters, wire format, tools, CLI
+  memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
 ```
 
 Tools live in `src/tools/`. Copy `custom.ts`, rename it, and register it in `src/tools/index.ts` — that array is the agent's entire capability surface. Web search, web fetch, and datetime are OpenRouter **server tools**: declared in the same array, executed server-side, no client implementation.
@@ -79,9 +236,14 @@ Sessions are appended to `.sessions/*.jsonl` (one JSON entry per line). Disable 
 ## Development
 
 ```bash
-bun test           # 18 tests
-bun run build      # tsc --noEmit
+bun test                        # 61 tests
+bun run build                   # tsc --noEmit
 bun --watch src/cli.ts "prompt"
+docker compose up -d qdrant     # unlocks the 6 live round-trip tests
 ```
+
+The Qdrant tests skip themselves when nothing is listening on :6333, so the suite is green
+either way. They use a deterministic fake embedder and `infer: false`, so they never call a
+model and never spend anything.
 
 To rename the agent, update `name` and `bin` in `package.json`, then `bun unlink && bun link`.

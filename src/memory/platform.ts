@@ -1,0 +1,99 @@
+import MemoryClient from 'mem0ai';
+import type {
+  AddOptions,
+  ListOptions,
+  MemoryMessage,
+  MemoryRecord,
+  MemoryScope,
+  MemoryStore,
+  SearchOptions,
+} from './types.js';
+
+export interface PlatformOptions {
+  apiKey: string;
+  host?: string;
+}
+
+/**
+ * Hosted Mem0 Platform adapter (api.mem0.ai).
+ *
+ * Two casing conventions collide in the v3 SDK and it is easy to get wrong:
+ * `add()` and `deleteAll()` take camelCase entity fields at the top level
+ * (`userId`) and snake_case them for the wire, but `search()` and `getAll()`
+ * pass `filters` through VERBATIM and reject top-level entity fields outright.
+ * So filters must be written snake_case (`user_id`) by hand.
+ */
+export class PlatformMemoryStore implements MemoryStore {
+  readonly backend = 'platform' as const;
+  readonly enabled = true;
+  private client: MemoryClient;
+
+  constructor(options: PlatformOptions) {
+    if (!options.apiKey) throw new Error('MEM0_API_KEY is required for the platform memory backend.');
+    this.client = new MemoryClient({
+      apiKey: options.apiKey,
+      ...(options.host && { host: options.host }),
+    });
+  }
+
+  async search(query: string, scope: MemoryScope, options: SearchOptions = {}): Promise<MemoryRecord[]> {
+    const response = await this.client.search(query, {
+      filters: scopeFilters(scope),
+      ...(options.topK !== undefined && { topK: options.topK }),
+      ...(options.threshold !== undefined && { threshold: options.threshold }),
+    });
+    return (response?.results ?? []).map(toRecord);
+  }
+
+  async add(messages: MemoryMessage[], scope: MemoryScope, options: AddOptions = {}): Promise<MemoryRecord[]> {
+    const written = await this.client.add(messages, {
+      userId: scope.userId,
+      agentId: scope.agentId,
+      ...(scope.runId && { runId: scope.runId }),
+      ...(options.metadata && { metadata: options.metadata }),
+      ...(options.infer !== undefined && { infer: options.infer }),
+    });
+    // NOOP events mean Mem0 saw nothing new worth keeping — not a write.
+    return (written ?? []).filter((m: any) => m.event !== 'NOOP').map(toRecord);
+  }
+
+  async list(scope: MemoryScope, options: ListOptions = {}): Promise<MemoryRecord[]> {
+    const response = await this.client.getAll({
+      filters: scopeFilters(scope, options.runId),
+      ...(options.limit !== undefined && { pageSize: options.limit }),
+    });
+    return (response?.results ?? []).map(toRecord);
+  }
+
+  async clear(scope: MemoryScope, options: { runId?: string } = {}): Promise<number> {
+    // deleteAll refuses an unfiltered call, so the scope always goes with it.
+    const existing = await this.list(scope, { runId: options.runId });
+    await this.client.deleteAll({
+      userId: scope.userId,
+      agentId: scope.agentId,
+      ...(options.runId && { runId: options.runId }),
+    });
+    return existing.length;
+  }
+}
+
+/** Search/getAll filters are sent verbatim, so they must be snake_case. */
+function scopeFilters(scope: MemoryScope, runId?: string): Record<string, string> {
+  return {
+    user_id: scope.userId,
+    agent_id: scope.agentId,
+    ...(runId && { run_id: runId }),
+  };
+}
+
+function toRecord(memory: any): MemoryRecord {
+  return {
+    id: memory.id,
+    // v3 returns the text on `memory`; older/add responses nest it under `data`.
+    memory: memory.memory ?? memory.data?.memory ?? '',
+    ...(memory.score !== undefined && { score: memory.score }),
+    ...(memory.createdAt && { createdAt: new Date(memory.createdAt).toISOString() }),
+    ...(memory.runId && { runId: memory.runId }),
+    ...(memory.metadata && { metadata: memory.metadata }),
+  };
+}
