@@ -1,0 +1,118 @@
+import { tool } from '@openrouter/agent/tool';
+import { z } from 'zod';
+import { readdirSync, statSync } from 'fs';
+import { join, relative } from 'path';
+
+const MAX_MATCHES = 100;
+
+type Match = { file: string; line: number; content: string };
+
+function hasRipgrep(): boolean {
+  return Bun.spawnSync(['which', 'rg']).exitCode === 0;
+}
+
+function ripgrep(pattern: string, target: string, glob: string | undefined, ignoreCase: boolean): Match[] {
+  const args = ['rg', '--line-number', '--no-heading', '--color', 'never', '--max-count', String(MAX_MATCHES)];
+  if (ignoreCase) args.push('--ignore-case');
+  if (glob) args.push('--glob', glob);
+  args.push('--regexp', pattern, target);
+
+  const proc = Bun.spawnSync(args);
+  // rg exits 1 when there are no matches — that is not an error.
+  if (proc.exitCode !== 0 && proc.exitCode !== 1) {
+    throw new Error(new TextDecoder().decode(proc.stderr).trim() || `rg exited ${proc.exitCode}`);
+  }
+  return new TextDecoder()
+    .decode(proc.stdout)
+    .split('\n')
+    .filter(Boolean)
+    .slice(0, MAX_MATCHES)
+    .map((line) => {
+      const m = line.match(/^(.*?):(\d+):(.*)$/);
+      if (!m) return null;
+      return { file: m[1]!, line: Number(m[2]), content: m[3]!.slice(0, 500) };
+    })
+    .filter((m): m is Match => m !== null);
+}
+
+function walk(dir: string, out: string[], globRe: RegExp | null): void {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (out.length >= 5000) return;
+    if (entry.name === 'node_modules' || entry.name === '.git') continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, out, globRe);
+    else if (!globRe || globRe.test(entry.name)) out.push(full);
+  }
+}
+
+async function fallbackGrep(
+  pattern: string,
+  target: string,
+  glob: string | undefined,
+  ignoreCase: boolean,
+): Promise<Match[]> {
+  const re = new RegExp(pattern, ignoreCase ? 'i' : undefined);
+  // Translate a simple "*.ts"-style filter into a filename regex.
+  const globRe = glob
+    ? new RegExp('^' + glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$')
+    : null;
+
+  const files: string[] = [];
+  if (statSync(target).isDirectory()) walk(target, files, globRe);
+  else files.push(target);
+
+  const matches: Match[] = [];
+  for (const file of files) {
+    let text: string;
+    try {
+      text = await Bun.file(file).text();
+    } catch {
+      continue; // binary or unreadable
+    }
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (re.test(lines[i]!)) {
+        matches.push({ file: relative(process.cwd(), file), line: i + 1, content: lines[i]!.slice(0, 500) });
+        if (matches.length >= MAX_MATCHES) return matches;
+      }
+    }
+  }
+  return matches;
+}
+
+export const grepTool = tool({
+  name: 'grep',
+  description:
+    'Search file contents by regular expression. Uses ripgrep when available and falls back to a built-in walker. Returns up to 100 matches as {file, line, content}.',
+  inputSchema: z.object({
+    pattern: z.string().describe('Regex pattern to search for'),
+    path: z.string().optional().describe('Directory or file to search (default: cwd)'),
+    glob: z.string().optional().describe('File filter, e.g. "*.ts"'),
+    ignoreCase: z.boolean().optional().describe('Case-insensitive search'),
+  }),
+  execute: async ({ pattern, path, glob, ignoreCase = false }) => {
+    const target = path ?? process.cwd();
+    try {
+      const matches = hasRipgrep()
+        ? ripgrep(pattern, target, glob, ignoreCase)
+        : await fallbackGrep(pattern, target, glob, ignoreCase);
+      return {
+        matches,
+        count: matches.length,
+        ...(matches.length >= MAX_MATCHES && {
+          truncated: true,
+          hint: `Capped at ${MAX_MATCHES} matches. Narrow the pattern or scope the search with path/glob.`,
+        }),
+      };
+    } catch (err: any) {
+      if (err.code === 'ENOENT') return { error: `Path not found: ${target}` };
+      return { error: err.message };
+    }
+  },
+});

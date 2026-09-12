@@ -1,0 +1,28 @@
+{
+  "name": "nimbus",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Headless agent built on @openrouter/agent",
+  "bin": {
+    "nimbus": "src/cli.ts"
+  },
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "bun run src/cli.ts",
+    "dev": "bun --watch src/cli.ts",
+    "build": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@openrouter/agent": "latest",
+    "zod": "latest"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "latest"
+  }
+}

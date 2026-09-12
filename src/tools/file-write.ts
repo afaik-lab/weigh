@@ -1,0 +1,24 @@
+import { tool } from '@openrouter/agent/tool';
+import { z } from 'zod';
+import { mkdirSync } from 'fs';
+import { dirname } from 'path';
+
+export const fileWriteTool = tool({
+  name: 'file_write',
+  description:
+    'Write content to a file, creating the file and any missing parent directories. Overwrites the file if it already exists — prefer file_edit for targeted changes to existing files.',
+  inputSchema: z.object({
+    path: z.string().describe('Absolute path to the file'),
+    content: z.string().describe('Full content to write'),
+  }),
+  execute: async ({ path, content }) => {
+    try {
+      mkdirSync(dirname(path), { recursive: true });
+      await Bun.write(path, content);
+      return { written: true, path, bytes: Buffer.byteLength(content) };
+    } catch (err: any) {
+      if (err.code === 'EACCES') return { error: `Permission denied: ${path}` };
+      return { error: err.message };
+    }
+  },
+});
