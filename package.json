@@ -5,17 +5,22 @@
   "private": true,
   "description": "Headless agent built on @openrouter/agent",
   "bin": {
-    "nimbus": "src/cli.ts"
+    "nimbus": "dist/cli.js"
   },
-  "main": "src/index.ts",
+  "main": "dist/index.js",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   },
   "scripts": {
     "start": "bun --env-file=/dev/null src/cli.ts",
     "dev": "bun --env-file=/dev/null --watch src/cli.ts",
-    "build": "tsc --noEmit",
-    "test": "bun test"
+    "build": "tsc -p tsconfig.build.json",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "bun run typecheck && bun run build"
   },
   "dependencies": {
     "@openrouter/agent": "latest",
@@ -26,6 +31,16 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
+    "@types/node": "^26.5.1",
     "typescript": "latest"
+  },
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    ".env.example"
+  ],
+  "engines": {
+    "node": ">=22"
   }
 }

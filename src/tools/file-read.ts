@@ -1,4 +1,5 @@
 import { tool } from '@openrouter/agent/tool';
+import { readFile } from 'fs/promises';
 import { z } from 'zod';
 
 const DEFAULT_LINE_LIMIT = 2000;
@@ -25,15 +26,15 @@ export const fileReadTool = tool({
     try {
       const ext = path.split('.').pop()?.toLowerCase() ?? '';
       if (IMAGE_MIME[ext]) {
-        const buf = await Bun.file(path).arrayBuffer();
+        const buf = await readFile(path);
         return {
           type: 'image' as const,
-          data: Buffer.from(buf).toString('base64'),
+          data: buf.toString('base64'),
           mimeType: IMAGE_MIME[ext],
         };
       }
 
-      const content = await Bun.file(path).text();
+      const content = await readFile(path, 'utf-8');
       const lines = content.split('\n');
       const start = offset ? offset - 1 : 0;
       const end = Math.min(start + (limit ?? DEFAULT_LINE_LIMIT), lines.length);

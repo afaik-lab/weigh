@@ -1,4 +1,5 @@
 import { existsSync } from 'fs';
+import { spawnSync } from 'child_process';
 import { loadConfigDetailed } from './config.js';
 import { paths, ensureDir } from './paths.js';
 
@@ -23,9 +24,8 @@ async function reachable(url: string, timeoutMs = 2500): Promise<boolean> {
 
 async function sh(cmd: string[]): Promise<{ ok: boolean; out: string }> {
   try {
-    const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe' });
-    const out = await new Response(proc.stdout).text();
-    return { ok: (await proc.exited) === 0, out: out.trim() };
+    const proc = spawnSync(cmd[0]!, cmd.slice(1), { encoding: 'utf-8' });
+    return { ok: proc.status === 0, out: (proc.stdout ?? '').trim() };
   } catch {
     return { ok: false, out: '' };
   }

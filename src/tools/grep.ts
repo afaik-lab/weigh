@@ -1,6 +1,8 @@
 import { tool } from '@openrouter/agent/tool';
 import { z } from 'zod';
 import { readdirSync, statSync } from 'fs';
+import { readFile } from 'fs/promises';
+import { spawnSync } from 'child_process';
 import { join, relative } from 'path';
 
 const MAX_MATCHES = 100;
@@ -8,7 +10,7 @@ const MAX_MATCHES = 100;
 type Match = { file: string; line: number; content: string };
 
 function hasRipgrep(): boolean {
-  return Bun.spawnSync(['which', 'rg']).exitCode === 0;
+  return spawnSync('which', ['rg']).status === 0;
 }
 
 function ripgrep(pattern: string, target: string, glob: string | undefined, ignoreCase: boolean): Match[] {
@@ -17,13 +19,13 @@ function ripgrep(pattern: string, target: string, glob: string | undefined, igno
   if (glob) args.push('--glob', glob);
   args.push('--regexp', pattern, target);
 
-  const proc = Bun.spawnSync(args);
+  const proc = spawnSync(args[0]!, args.slice(1), { maxBuffer: 32 * 1024 * 1024 });
   // rg exits 1 when there are no matches — that is not an error.
-  if (proc.exitCode !== 0 && proc.exitCode !== 1) {
-    throw new Error(new TextDecoder().decode(proc.stderr).trim() || `rg exited ${proc.exitCode}`);
+  if (proc.status !== 0 && proc.status !== 1) {
+    throw new Error(proc.stderr?.toString().trim() || `rg exited ${proc.status}`);
   }
-  return new TextDecoder()
-    .decode(proc.stdout)
+  return proc.stdout
+    .toString()
     .split('\n')
     .filter(Boolean)
     .slice(0, MAX_MATCHES)
@@ -71,7 +73,7 @@ async function fallbackGrep(
   for (const file of files) {
     let text: string;
     try {
-      text = await Bun.file(file).text();
+      text = await readFile(file, 'utf-8');
     } catch {
       continue; // binary or unreadable
     }

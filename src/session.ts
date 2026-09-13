@@ -1,4 +1,5 @@
 import { appendFileSync, mkdirSync, readdirSync, existsSync, statSync, unlinkSync } from 'fs';
+import { readFile } from 'fs/promises';
 import { basename, join } from 'path';
 
 type Message = { role: string; content: string; [key: string]: unknown };
@@ -21,10 +22,9 @@ export function saveMessage(sessionPath: string, message: Message): void {
 }
 
 export async function loadSession(sessionPath: string): Promise<Message[]> {
-  const file = Bun.file(sessionPath);
-  if (!(await file.exists())) return [];
+  if (!existsSync(sessionPath)) return [];
 
-  const text = await file.text();
+  const text = await readFile(sessionPath, 'utf-8');
   return text
     .split('\n')
     .filter(Boolean)
@@ -62,7 +62,7 @@ export async function summarizeSessions(dir: string): Promise<SessionSummary[]> 
     const path = join(dir, file);
     let preview = '';
     try {
-      const first = (await Bun.file(path).text()).split('\n').find(Boolean);
+      const first = (await readFile(path, 'utf-8')).split('\n').find(Boolean);
       if (first) preview = String(JSON.parse(first)?.message?.content ?? '').replace(/\s+/g, ' ').trim();
     } catch {
       preview = '(unreadable)';

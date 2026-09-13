@@ -1,4 +1,5 @@
 import { tool } from '@openrouter/agent/tool';
+import { glob as fsGlob } from 'fs/promises';
 import { z } from 'zod';
 
 const MAX_RESULTS = 1000;
@@ -14,12 +15,11 @@ export const globTool = tool({
   execute: async ({ pattern, path }) => {
     try {
       const cwd = path ?? process.cwd();
-      const glob = new Bun.Glob(pattern);
       const files: string[] = [];
       let truncated = false;
 
-      for await (const file of glob.scan({ cwd, dot: false })) {
-        // Bun.Glob has no ignore option — filter noisy directories here.
+      // Dotfiles are skipped by default, matching the documented behaviour.
+      for await (const file of fsGlob(pattern, { cwd })) {
         if (file.includes('node_modules') || file.includes('.git/')) continue;
         files.push(file);
         if (files.length >= MAX_RESULTS) {

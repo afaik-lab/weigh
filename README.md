@@ -1,19 +1,32 @@
 # nimbus
 
-A headless agent built on [`@openrouter/agent`](https://openrouter.ai/docs/agent-sdk) and Bun, with long-term memory via [Mem0](https://mem0.ai). No TUI, no readline — input in, result out. Usable as a CLI, or imported as a library.
+A headless agent built on [`@openrouter/agent`](https://openrouter.ai/docs/agent-sdk), with long-term
+memory via [Mem0](https://mem0.ai). No TUI, no readline — input in, result out. Usable as a CLI, or
+imported as a library.
+
+Ships as an npm package and runs on **node 22+**. Developed with bun.
 
 ## Setup
 
 ```bash
-bun install
-mkdir -p ~/.nimbus && cp .env.example ~/.nimbus/.env   # add your key from
-                                                       # openrouter.ai/settings/keys
-nimbus doctor                                          # says what is still missing
+npx nimbus doctor          # or bunx nimbus — says what is still missing
 ```
 
-Credentials live in `~/.nimbus/.env`, not in the project. nimbus runs against *other*
-people's repositories, so it never reads a `.env` from the directory it is pointed at —
-including this one. Exporting the variables yourself works too, and is what CI does.
+Credentials go in `~/.nimbus/.env` (see [`.env.example`](.env.example)); get an OpenRouter key
+at [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys).
+
+Working on nimbus itself:
+
+```bash
+bun install
+bun run dev        # run from source
+bun test
+bun run build      # emit dist/ — what npm publishes
+```
+
+nimbus runs against *other* people's repositories, so it never reads a `.env` from the
+directory it is pointed at — including this one. Exporting the variables yourself works
+too, and is what CI does.
 
 For long-term memory, pick a backend — see [Memory](#memory). The fastest path:
 
@@ -199,9 +212,10 @@ locally, so a value already exported wins over it and CI needs no such file at a
 
 Nothing inside the repository under review takes part. A reviewed repo can tell the
 reviewer things — what to ignore, which conventions it holds — but as input the
-reviewer weighs, never as settings that reconfigure the tool. Its `.env` is not read:
-the CLI shebang passes `--env-file=/dev/null`, because Bun would otherwise auto-load
-it before any of our code runs.
+reviewer weighs, never as settings that reconfigure the tool. Its `.env` is not read —
+node does not auto-load one, which is the main reason the published artifact targets
+node rather than bun. Running from source with `bun` would read it, so the `dev` and
+`start` scripts pass `--env-file=/dev/null`.
 
 ```
 nimbus config list     every setting, its value, and which layer set it
@@ -254,8 +268,9 @@ src/
   tools/          file_read, glob, grep, list_dir + OpenRouter server tools.
                   Read-only by construction: MUTATING_TOOLS is empty and a test
                   asserts it stays that way.
+dist/                 built output — the published artifact, `bun run build`
 test/
-  agent.test.ts       tools, config, sessions, retention
+  agent.test.ts       tools, config, sessions, retention, credential isolation
   memory.test.ts      adapters, wire format, tools, CLI
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
 ```

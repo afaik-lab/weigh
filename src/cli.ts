@@ -1,11 +1,11 @@
-#!/usr/bin/env -S bun --env-file=/dev/null
-// The flag is the whole of nimbus's defence against the repository it reviews.
-// Bun auto-loads `.env` from the current directory before any of our code runs,
-// so a repo shipping `OPENROUTER_API_KEY` or `NIMBUS_HOME` would otherwise
-// decide where prompts, memory and config go. `/dev/null` suppresses that while
-// leaving the real environment — exports, CI secrets — untouched. `env -S` is
-// required: Linux passes everything after the interpreter as one argument.
-// Bun-specific; node never auto-loads .env, so the port drops this.
+#!/usr/bin/env node
+// nimbus runs against *other* people's repositories, so it must not take
+// configuration from the directory it is pointed at. Node never auto-loads a
+// `.env`, which is the main reason the published artifact targets node rather
+// than bun: under bun the reviewed repo's `.env` is read before any of our code
+// runs, and had to be suppressed with `--env-file=/dev/null` in this shebang.
+// Credentials come from the environment, or from ~/.nimbus/.env. The `dev` and
+// `start` scripts keep the bun flag so running from source behaves the same.
 //
 // Must be first: quiet.js silences a dependency's stdout banner, and only works
 // if it runs before the modules below are evaluated. See src/quiet.ts.
@@ -25,7 +25,7 @@ import { runDoctor } from './doctor.js';
 // Pre-scan argv for output mode so the catch below can format errors
 // (unknown flag, bad config, etc.) according to --json / --quiet.
 
-const argv = Bun.argv.slice(2);
+const argv = process.argv.slice(2);
 const preMode: 'text' | 'json' | 'quiet' =
   argv.includes('--json') || argv.includes('-j')
     ? 'json'
@@ -209,7 +209,9 @@ let prompt = values.prompt ?? positionals[0];
 
 if (!prompt && !process.stdin.isTTY) {
   // stdin is piped — read all of it
-  prompt = (await Bun.stdin.text()).trim();
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  prompt = Buffer.concat(chunks).toString('utf-8').trim();
 }
 
 if (!prompt) {

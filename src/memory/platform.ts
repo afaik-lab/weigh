@@ -1,4 +1,7 @@
-import MemoryClient from 'mem0ai';
+// Named, not default: mem0ai's exports map points the `import` condition at its
+// CJS declarations, where the default export resolves to a namespace rather
+// than a constructable class.
+import { MemoryClient } from 'mem0ai';
 import type {
   AddOptions,
   ListOptions,

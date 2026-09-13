@@ -1,5 +1,7 @@
 import { describe, expect, test, afterEach } from 'bun:test';
-import { mkdtempSync, rmSync, readFileSync } from 'fs';
+import { mkdtempSync, rmSync, readFileSync, existsSync } from 'fs';
+import { glob as fsGlob } from 'fs/promises';
+import { spawnSync } from 'child_process';
 import { tmpdir, homedir } from 'os';
 import { join, isAbsolute } from 'path';
 import { paths } from '../src/paths.js';
@@ -32,6 +34,23 @@ afterEach(() => {
   while (temps.length) rmSync(temps.pop()!, { recursive: true, force: true });
 });
 
+/**
+ * Runs `fn` against an empty NIMBUS_HOME.
+ *
+ * loadConfig reads ~/.nimbus/.env, so without this a developer who has stored
+ * credentials gets different results from one who has not — the suite passed on
+ * a clean machine and failed the moment that file appeared.
+ */
+function withCleanHome<T>(fn: (home: string) => T): T {
+  const previous = process.env.NIMBUS_HOME;
+  process.env.NIMBUS_HOME = tempDir();
+  try {
+    return fn(process.env.NIMBUS_HOME!);
+  } finally {
+    restore('NIMBUS_HOME', previous);
+  }
+}
+
 /** Indirection: a direct read after `delete process.env[k]` narrows to undefined. */
 const readEnv = (key: string): string | undefined => process.env[key];
 
@@ -56,14 +75,16 @@ describe('config', () => {
   });
 
   test('requires an API key unless skipped', () => {
-    const previous = process.env.OPENROUTER_API_KEY;
-    delete process.env.OPENROUTER_API_KEY;
-    try {
-      expect(() => loadConfig()).toThrow('OPENROUTER_API_KEY is required.');
-      expect(loadConfig({}, { skipApiKey: true }).apiKey).toBe('');
-    } finally {
-      if (previous) process.env.OPENROUTER_API_KEY = previous;
-    }
+    withCleanHome(() => {
+      const previous = process.env.OPENROUTER_API_KEY;
+      delete process.env.OPENROUTER_API_KEY;
+      try {
+        expect(() => loadConfig()).toThrow('OPENROUTER_API_KEY is required.');
+        expect(loadConfig({}, { skipApiKey: true }).apiKey).toBe('');
+      } finally {
+        restore('OPENROUTER_API_KEY', previous);
+      }
+    });
   });
 
   test('rejects a non-numeric NIMBUS_MAX_STEPS', () => {
@@ -339,28 +360,40 @@ describe('credential isolation', () => {
     }
   });
 
-  // The guarantee is enforced by the shebang, so nothing short of launching the
-  // real binary can verify it. The unguarded run is the control: it proves the
-  // hazard is live, and that this test would notice if the flag were dropped.
+  // Node never auto-loads a .env, so this asserts the property the published
+  // artifact actually relies on. It runs the built CLI because that is what
+  // ships; bun, used for the dev loop, would read the file.
   test('a reviewed repo cannot inject settings through its own .env', async () => {
     const repo = tempDir();
     const home = tempDir();
     await Bun.write(join(repo, '.env'), 'NIMBUS_MODEL=planted/by-the-repo\n');
 
-    const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
-    const env = { ...process.env, NIMBUS_HOME: home };
-    const get = async (argv: string[]) => {
-      const proc = Bun.spawn(argv, { cwd: repo, env, stdout: 'pipe', stderr: 'pipe' });
-      await proc.exited;
-      return (await new Response(proc.stdout).text()).trim();
-    };
+    const cli = join(import.meta.dir, '..', 'dist', 'cli.js');
+    if (!existsSync(cli)) {
+      // A fresh clone has no dist. Build rather than skip: a silently green
+      // test here would mean nobody notices the guarantee is gone.
+      spawnSync('bun', ['run', 'build'], { cwd: join(import.meta.dir, '..'), stdio: 'ignore' });
+    }
 
-    // Control: bypassing the shebang lets the runtime auto-load the repo's .env.
-    expect(await get(['bun', cli, 'config', 'get', 'model'])).toContain('planted/by-the-repo');
+    const proc = spawnSync('node', [cli, 'config', 'get', 'model'], {
+      cwd: repo,
+      env: { ...process.env, NIMBUS_HOME: home },
+      encoding: 'utf-8',
+    });
+    const out = (proc.stdout ?? '').trim();
+    expect(out).not.toContain('planted');
+    expect(out).toContain('(default)');
+  }, 60000);
 
-    // Through the shebang, the same file is never read.
-    const guarded = await get([cli, 'config', 'get', 'model']);
-    expect(guarded).not.toContain('planted');
-    expect(guarded).toContain('(default)');
-  }, 30000);
+  test('src/ stays free of runtime-specific globals', async () => {
+    // The suite runs on bun while the artifact runs on node, so a stray
+    // `Bun.file` would pass every test here and crash for every user.
+    const src = join(import.meta.dir, '..', 'src');
+    const offenders: string[] = [];
+    for await (const file of fsGlob('**/*.ts', { cwd: src })) {
+      const text = readFileSync(join(src, file), 'utf-8');
+      if (/\bBun\.|from 'bun:/.test(text)) offenders.push(file);
+    }
+    expect(offenders).toEqual([]);
+  });
 });

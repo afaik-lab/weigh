@@ -1,0 +1,15 @@
+{
+  // Emits the published artifact. Separate from tsconfig.json because the test
+  // suite runs on bun and imports `bun:test`, which must not reach the build.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "types": ["node"]
+  },
+  "include": ["src"]
+}
