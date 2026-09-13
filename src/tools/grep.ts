@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { readdirSync, statSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { spawnSync } from 'child_process';
-import { join, relative } from 'path';
+import { join } from 'path';
+import { confine, display } from './root.js';
 
 const MAX_MATCHES = 100;
 
@@ -13,7 +14,7 @@ function hasRipgrep(): boolean {
   return spawnSync('which', ['rg']).status === 0;
 }
 
-function ripgrep(pattern: string, target: string, glob: string | undefined, ignoreCase: boolean): Match[] {
+function ripgrep(root: string, pattern: string, target: string, glob: string | undefined, ignoreCase: boolean): Match[] {
   const args = ['rg', '--line-number', '--no-heading', '--color', 'never', '--max-count', String(MAX_MATCHES)];
   if (ignoreCase) args.push('--ignore-case');
   if (glob) args.push('--glob', glob);
@@ -32,7 +33,9 @@ function ripgrep(pattern: string, target: string, glob: string | undefined, igno
     .map((line) => {
       const m = line.match(/^(.*?):(\d+):(.*)$/);
       if (!m) return null;
-      return { file: m[1]!, line: Number(m[2]), content: m[3]!.slice(0, 500) };
+      // rg echoes the path it was given; the model asked about a repository, so
+      // answer in the repository's terms rather than in absolute paths.
+      return { file: display(root, m[1]!), line: Number(m[2]), content: m[3]!.slice(0, 500) };
     })
     .filter((m): m is Match => m !== null);
 }
@@ -54,6 +57,7 @@ function walk(dir: string, out: string[], globRe: RegExp | null): void {
 }
 
 async function fallbackGrep(
+  root: string,
   pattern: string,
   target: string,
   glob: string | undefined,
@@ -80,7 +84,7 @@ async function fallbackGrep(
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {
       if (re.test(lines[i]!)) {
-        matches.push({ file: relative(process.cwd(), file), line: i + 1, content: lines[i]!.slice(0, 500) });
+        matches.push({ file: display(root, file), line: i + 1, content: lines[i]!.slice(0, 500) });
         if (matches.length >= MAX_MATCHES) return matches;
       }
     }
@@ -88,33 +92,36 @@ async function fallbackGrep(
   return matches;
 }
 
-export const grepTool = tool({
-  name: 'grep',
-  description:
-    'Search file contents by regular expression. Uses ripgrep when available and falls back to a built-in walker. Returns up to 100 matches as {file, line, content}.',
-  inputSchema: z.object({
-    pattern: z.string().describe('Regex pattern to search for'),
-    path: z.string().optional().describe('Directory or file to search (default: cwd)'),
-    glob: z.string().optional().describe('File filter, e.g. "*.ts"'),
-    ignoreCase: z.boolean().optional().describe('Case-insensitive search'),
-  }),
-  execute: async ({ pattern, path, glob, ignoreCase = false }) => {
-    const target = path ?? process.cwd();
-    try {
-      const matches = hasRipgrep()
-        ? ripgrep(pattern, target, glob, ignoreCase)
-        : await fallbackGrep(pattern, target, glob, ignoreCase);
-      return {
-        matches,
-        count: matches.length,
-        ...(matches.length >= MAX_MATCHES && {
-          truncated: true,
-          hint: `Capped at ${MAX_MATCHES} matches. Narrow the pattern or scope the search with path/glob.`,
-        }),
-      };
-    } catch (err: any) {
-      if (err.code === 'ENOENT') return { error: `Path not found: ${target}` };
-      return { error: err.message };
-    }
-  },
-});
+export const makeGrepTool = (root: string) =>
+  tool({
+    name: 'grep',
+    description:
+      'Search file contents by regular expression within the repository under review. Uses ripgrep when available and falls back to a built-in walker. Returns up to 100 matches as {file, line, content}, with paths relative to the repository root.',
+    inputSchema: z.object({
+      pattern: z.string().describe('Regex pattern to search for'),
+      path: z.string().optional().describe('Directory or file to search, relative to the repository root'),
+      glob: z.string().optional().describe('File filter, e.g. "*.ts"'),
+      ignoreCase: z.boolean().optional().describe('Case-insensitive search'),
+    }),
+    execute: async ({ pattern, path, glob, ignoreCase = false }) => {
+      const confined = confine(root, path);
+      if (!confined.ok) return { error: confined.error };
+      const target = confined.path;
+      try {
+        const matches = hasRipgrep()
+          ? ripgrep(root, pattern, target, glob, ignoreCase)
+          : await fallbackGrep(root, pattern, target, glob, ignoreCase);
+        return {
+          matches,
+          count: matches.length,
+          ...(matches.length >= MAX_MATCHES && {
+            truncated: true,
+            hint: `Capped at ${MAX_MATCHES} matches. Narrow the pattern or scope the search with path/glob.`,
+          }),
+        };
+      } catch (err: any) {
+        if (err.code === 'ENOENT') return { error: `Path not found: ${display(root, target)}` };
+        return { error: err.message };
+      }
+    },
+  });

@@ -2,7 +2,7 @@ import { OpenRouter } from '@openrouter/agent';
 import type { Item } from '@openrouter/agent';
 import { stepCountIs, maxCost } from '@openrouter/agent/stop-conditions';
 import type { AgentConfig } from './config.js';
-import { tools } from './tools/index.js';
+import { createTools } from './tools/index.js';
 import { capture, createMemoryStore, formatMemories, recall, resolveScope } from './memory/index.js';
 import type { MemoryStore } from './memory/index.js';
 
@@ -30,6 +30,13 @@ export interface RunOptions {
   memory?: MemoryStore;
   /** Session id, recorded as the memory's run scope. */
   runId?: string;
+  /**
+   * The repository under review. Tools are rooted here and confined to it, and
+   * the system prompt names it. Defaults to the working directory, which is
+   * right for a library caller already standing in the repo and wrong for every
+   * other case — the CLI resolves a target and passes it explicitly.
+   */
+  repoRoot?: string;
 }
 
 /** Recall keys off the newest user turn, not the whole replayed history. */
@@ -43,6 +50,7 @@ function latestUserText(input: string | ChatMessage[]): string {
 
 export async function runAgent(config: AgentConfig, input: string | ChatMessage[], options?: RunOptions) {
   const startedAt = Date.now();
+  const repoRoot = options?.repoRoot ?? process.cwd();
   const client = new OpenRouter({ apiKey: config.apiKey });
 
   const store = options?.memory ?? createMemoryStore(config.memory);
@@ -67,7 +75,7 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
     options?.onEvent?.({ type: 'memory_recall', count: memories.length, backend: store.backend });
   }
 
-  const instructions = [formatMemories(memories), config.systemPrompt.replace('{repoRoot}', process.cwd())]
+  const instructions = [formatMemories(memories), config.systemPrompt.replace('{repoRoot}', repoRoot)]
     .filter(Boolean)
     .join('\n\n');
 
@@ -75,7 +83,7 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
     model: config.model,
     instructions,
     input: input as string | Item[],
-    tools,
+    tools: createTools(repoRoot),
     stopWhen: [stepCountIs(config.maxSteps), maxCost(config.maxCost)],
   });
 
@@ -156,7 +164,7 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
           { role: 'assistant', content: text },
         ],
         scope,
-        { metadata: { model: config.model, cwd: process.cwd() }, onWarn },
+        { metadata: { model: config.model, repoRoot }, onWarn },
       );
       if (store.enabled) {
         options?.onEvent?.({ type: 'memory_capture', count: written.length, backend: store.backend });

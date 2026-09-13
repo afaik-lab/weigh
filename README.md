@@ -44,7 +44,16 @@ nimbus --json "Find dead code" | jq .         # NDJSON event stream
 nimbus --quiet "Fix the lint errors" && echo ok   # exit code only
 nimbus -m openai/gpt-5 --max-cost 0.25 -p "Review src/agent.ts"
 nimbus --resume .sessions/<file>.jsonl -p "And the tests?"
+nimbus --repo ~/code/other-project "What changed on this branch?"
 ```
+
+`--repo` names the repository to review; without it, nimbus resolves the one containing
+the working directory (a subdirectory resolves to its root, and a linked worktree to that
+worktree). Every tool is rooted there and confined to it: paths the model asks for are
+relative to the repository, and traversal, absolute paths, and symlinks pointing out of
+the tree are refused. The model is acting on the contents of someone else's branch, so
+that last one matters — a committed symlink would otherwise be a working way to read
+files from the machine running the review.
 
 Run it in-place with `bun run src/cli.ts …` if you'd rather not use the linked binary.
 

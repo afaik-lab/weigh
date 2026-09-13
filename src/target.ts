@@ -1,0 +1,82 @@
+import { existsSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { resolve } from 'path';
+
+/**
+ * The repository under review, resolved once per run.
+ *
+ * Every path nimbus touches is anchored here rather than to the process's
+ * working directory. The two are usually the same, but not when the agent is
+ * pointed at a checkout it did not start in — `--repo`, or the disposable
+ * worktrees the workspace manager creates — and a reviewer that quietly reads
+ * from wherever it happens to be standing is a reviewer that reports on the
+ * wrong code.
+ */
+export interface Target {
+  /** Absolute path to the working tree root. Tools are confined to it. */
+  root: string;
+  /** This tree's git directory. Inside a worktree, a subdirectory of commonDir. */
+  gitDir: string;
+  /** The shared directory holding objects and refs for every linked worktree. */
+  commonDir: string;
+  /** True when root is a linked worktree rather than the main working tree. */
+  isWorktree: boolean;
+  /** Resolved HEAD. Null in a repository with no commits yet. */
+  head: string | null;
+  /** Current branch, or null when HEAD is detached. */
+  branch: string | null;
+}
+
+function git(cwd: string, args: string[]): { ok: boolean; out: string; err: string } {
+  const proc = spawnSync('git', args, { cwd, encoding: 'utf-8' });
+  return {
+    ok: proc.status === 0,
+    out: (proc.stdout ?? '').trim(),
+    err: (proc.stderr ?? '').trim(),
+  };
+}
+
+/**
+ * Resolves the review target from an explicit path, else the working directory.
+ *
+ * Worktree-aware in both directions: `--show-toplevel` inside a linked worktree
+ * returns that worktree's root rather than the main checkout, which is what we
+ * want to review, while `--git-common-dir` still points at the shared object
+ * store the base commit has to be read from.
+ */
+export function resolveTarget(opts?: { repo?: string }): Target {
+  const start = opts?.repo ? resolve(opts.repo) : process.cwd();
+
+  if (!existsSync(start)) {
+    throw new Error(`No such directory: ${start}`);
+  }
+
+  const top = git(start, ['rev-parse', '--show-toplevel']);
+  if (!top.ok) {
+    // `git` speaks clearly about both "not a repository" and a bare one; its
+    // wording beats anything we would invent, so pass it through.
+    const detail = top.err.replace(/^fatal:\s*/i, '');
+    throw new Error(`Not a git repository: ${start}${detail ? ` (${detail})` : ''}`);
+  }
+  const root = top.out;
+
+  const gitDir = git(root, ['rev-parse', '--absolute-git-dir']).out;
+  // --git-common-dir answers relatively in some git versions; resolve against
+  // the tree root so the comparison below is between two absolute paths.
+  const commonDir = resolve(root, git(root, ['rev-parse', '--git-common-dir']).out);
+
+  const head = git(root, ['rev-parse', 'HEAD']);
+  const branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+
+  return {
+    root,
+    gitDir,
+    commonDir,
+    isWorktree: gitDir !== commonDir,
+    // An unborn HEAD is not an error here: a repository with no commits is a
+    // valid target to resolve and a useless one to review, and the second of
+    // those is a better message from the code that actually needs a diff.
+    head: head.ok ? head.out : null,
+    branch: branch.ok && branch.out !== 'HEAD' ? branch.out : null,
+  };
+}

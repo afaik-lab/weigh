@@ -1,0 +1,58 @@
+import { realpathSync } from 'fs';
+import { dirname, isAbsolute, resolve, sep } from 'path';
+
+/**
+ * Keeps every tool inside the repository under review.
+ *
+ * The reviewer reads whatever a model asks it to read, and the model is acting
+ * on the contents of someone else's pull request. Without this, "read
+ * ../../.ssh/id_rsa" or a symlink committed into the branch is a working
+ * exfiltration primitive against whoever runs the review.
+ *
+ * Confinement is checked after resolving symlinks, not before. A lexical check
+ * passes `repo/link/secrets` whenever `link` points outside the tree, which is
+ * a file the branch under review can add.
+ */
+export type Confined = { ok: true; path: string } | { ok: false; error: string };
+
+/** Realpath of the longest existing prefix — the part symlinks can act on. */
+function realExistingPrefix(path: string): string {
+  let current = path;
+  for (;;) {
+    try {
+      return realpathSync(current);
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return current;
+      current = parent;
+    }
+  }
+}
+
+function contains(parent: string, child: string): boolean {
+  return child === parent || child.startsWith(parent + sep);
+}
+
+/**
+ * Resolves a model-supplied path against the repository root.
+ *
+ * Relative paths are taken as relative to the root, not to the process's
+ * working directory — the model is told it is looking at a repository, and
+ * `src/index.ts` must mean the same thing wherever nimbus was launched from.
+ */
+export function confine(root: string, path?: string): Confined {
+  const realRoot = realExistingPrefix(resolve(root));
+  const candidate = path === undefined ? realRoot : isAbsolute(path) ? resolve(path) : resolve(realRoot, path);
+
+  if (!contains(realRoot, realExistingPrefix(candidate))) {
+    return { ok: false, error: `Path is outside the repository under review: ${path}` };
+  }
+  return { ok: true, path: candidate };
+}
+
+/** Path as the model should see it: relative to the root, never absolute. */
+export function display(root: string, path: string): string {
+  const realRoot = realExistingPrefix(resolve(root));
+  const real = realExistingPrefix(path);
+  return contains(realRoot, real) ? real.slice(realRoot.length + 1) || '.' : path;
+}

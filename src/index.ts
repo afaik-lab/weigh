@@ -20,7 +20,10 @@ export type { Check } from './doctor.js';
 export type { Source, Resolved } from './config.js';
 export type { AgentConfig } from './config.js';
 export type { RunOptions } from './agent.js';
-export { tools, MUTATING_TOOLS } from './tools/index.js';
+export { createTools, MUTATING_TOOLS } from './tools/index.js';
+export { confine, display } from './tools/root.js';
+export { resolveTarget } from './target.js';
+export type { Target } from './target.js';
 export {
   initSessionDir,
   loadSession,

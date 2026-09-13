@@ -20,6 +20,7 @@ import { isMemoryVerb, runMemoryCommand } from './memory-cli.js';
 import { isSessionVerb, runSessionCommand } from './session-cli.js';
 import { isConfigVerb, runConfigCommand } from './config-cli.js';
 import { runDoctor } from './doctor.js';
+import { resolveTarget, type Target } from './target.js';
 
 // ── Argument parsing ────────────────────────────────────────────────
 // Pre-scan argv for output mode so the catch below can format errors
@@ -65,6 +66,7 @@ try {
       keep: { type: 'string' },
       yes: { type: 'boolean', short: 'y', default: false },
       model: { type: 'string', short: 'm' },
+      repo: { type: 'string' },
       'max-steps': { type: 'string' },
       'max-cost': { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
@@ -94,6 +96,7 @@ Options:
       --no-session          Disable session persistence for this run. Memories are
                             still written, but without a session to attribute them to
       --resume <file>       Continue a previous session (.sessions/*.jsonl)
+      --repo <path>         Repository to review (default: the working directory)
   -m, --model <model>       Override the model (e.g. anthropic/claude-sonnet-4.6)
       --max-steps <n>       Maximum number of agent steps
       --max-cost <n>        Maximum cost in dollars
@@ -156,6 +159,15 @@ const isSessionCommand = positionals[0] === 'sessions' && isSessionVerb(position
 if (isMemoryCommand) {
   try {
     const config = applyOverrides(loadConfig());
+
+// Resolved before the first model call: pointing nimbus at something that is
+// not a repository should cost nothing and say so immediately.
+let target;
+try {
+  target = resolveTarget({ ...(values.repo && { repo: values.repo }) });
+} catch (err) {
+  reportError(err);
+}
     const code = await runMemoryCommand(positionals[1] as any, positionals.slice(2), config, {
       json: Boolean(values.json),
       ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
@@ -221,8 +233,12 @@ if (!prompt) {
 // ── Load config and apply overrides ─────────────────────────────────
 
 let config;
+// Resolved before the first model call: pointing nimbus at something that is
+// not a repository should cost nothing and say so immediately.
+let target: Target;
 try {
   config = applyOverrides(loadConfig());
+  target = resolveTarget({ ...(values.repo && { repo: values.repo }) });
 } catch (err) {
   reportError(err);
 }
@@ -273,6 +289,7 @@ try {
 
   const result = await runAgentWithRetry(config, input, {
     ...(runId && { runId }),
+    repoRoot: target.root,
     onEvent: (event: AgentEvent) => {
       if (event.type === 'memory_recall') recalled = event.count;
       if (event.type === 'memory_capture') stored = event.count;

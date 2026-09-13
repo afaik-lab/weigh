@@ -1,5 +1,5 @@
 import { describe, expect, test, afterEach } from 'bun:test';
-import { mkdtempSync, rmSync, readFileSync, existsSync } from 'fs';
+import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, writeFileSync, symlinkSync } from 'fs';
 import { glob as fsGlob } from 'fs/promises';
 import { spawnSync } from 'child_process';
 import { tmpdir, homedir } from 'os';
@@ -8,7 +8,7 @@ import { paths } from '../src/paths.js';
 
 import { loadConfig, loadConfigDetailed, loadNimbusEnv } from '../src/config.js';
 import { SETTINGS_BY_KEY } from '../src/settings.js';
-import { tools, MUTATING_TOOLS } from '../src/tools/index.js';
+import { createTools, MUTATING_TOOLS } from '../src/tools/index.js';
 import {
   initSessionDir,
   saveMessage,
@@ -18,10 +18,12 @@ import {
   pruneSessions,
   summarizeSessions,
 } from '../src/session.js';
-import { fileReadTool } from '../src/tools/file-read.js';
-import { globTool } from '../src/tools/glob.js';
-import { grepTool } from '../src/tools/grep.js';
-import { listDirTool } from '../src/tools/list-dir.js';
+import { makeFileReadTool } from '../src/tools/file-read.js';
+import { makeGlobTool } from '../src/tools/glob.js';
+import { makeGrepTool } from '../src/tools/grep.js';
+import { makeListDirTool } from '../src/tools/list-dir.js';
+import { confine } from '../src/tools/root.js';
+import { resolveTarget } from '../src/target.js';
 
 const temps: string[] = [];
 function tempDir(): string {
@@ -129,6 +131,8 @@ describe('config', () => {
 });
 
 describe('tools registry', () => {
+  const tools = createTools(process.cwd());
+
   test('no tool can mutate the repository under review', () => {
     // The read-only guarantee, expressed as a test so it cannot erode into a
     // conditional later. Adding a write-capable tool must fail here first.
@@ -160,7 +164,7 @@ describe('search tools', () => {
     await Bun.write(join(dir, 'src', 'a.ts'), 'export const a = 1;');
     await Bun.write(join(dir, 'src', 'b.txt'), 'not typescript');
 
-    const found: any = await run(globTool, { pattern: '**/*.ts', path: dir });
+    const found: any = await run(makeGlobTool(dir), { pattern: '**/*.ts' });
     expect(found.files).toEqual(['src/a.ts']);
   });
 
@@ -168,20 +172,115 @@ describe('search tools', () => {
     const dir = tempDir();
     await Bun.write(join(dir, 'code.ts'), 'const x = 1;\n// TODO: fix this\n');
 
-    const found: any = await run(grepTool, { pattern: 'TODO', path: dir });
+    const found: any = await run(makeGrepTool(dir), { pattern: 'TODO' });
     expect(found.count).toBe(1);
     expect(found.matches[0].line).toBe(2);
+    // Paths come back in the repository's terms, never as absolute paths.
+    expect(found.matches[0].file).toBe('code.ts');
+  });
+
+  test('grep without ripgrep reports the same repo-relative paths', async () => {
+    // Most CI runners have no ripgrep, so the fallback walker is the branch
+    // that actually runs for many users. Emptying PATH makes `which` itself
+    // unfindable, which is how hasRipgrep() decides.
+    const dir = tempDir();
+    writeFileSync(join(dir, 'code.ts'), 'const x = 1;\n// TODO: fix this\n');
+
+    const previous = process.env.PATH;
+    process.env.PATH = '';
+    try {
+      const found: any = await run(makeGrepTool(dir), { pattern: 'TODO' });
+      expect(found.count).toBe(1);
+      expect(found.matches[0].file).toBe('code.ts');
+      expect(found.matches[0].line).toBe(2);
+    } finally {
+      restore('PATH', previous);
+    }
   });
 
   test('list_dir marks directories with a trailing slash', async () => {
     const dir = tempDir();
     await Bun.write(join(dir, 'sub', 'file.txt'), 'x');
 
-    const listed: any = await run(listDirTool, { path: dir });
+    const listed: any = await run(makeListDirTool(dir), {});
     expect(listed.entries).toContain('sub/');
+    expect(listed.path).toBe('.');
   });
 });
 
+
+describe('path confinement', () => {
+  // A reviewer reads whatever the model asks it to read, and the model is
+  // acting on the contents of someone else's branch. These are the shapes that
+  // branch can use to reach outside the checkout.
+  function fixture(): { root: string; outside: string } {
+    const root = tempDir();
+    const outside = tempDir();
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'src', 'a.ts'), 'export const a = 1;');
+    writeFileSync(join(outside, 'id_rsa'), 'PRIVATE KEY');
+    return { root, outside };
+  }
+
+  test('a path inside the repository resolves', () => {
+    const { root } = fixture();
+    const r = confine(root, 'src/a.ts');
+    expect(r.ok).toBe(true);
+  });
+
+  test('traversal and absolute paths are refused', () => {
+    const { root } = fixture();
+    for (const path of ['../../etc/passwd', '/etc/passwd', '..']) {
+      const r = confine(root, path);
+      expect(r.ok).toBe(false);
+    }
+  });
+
+  test('a symlink committed into the branch cannot smuggle a path out', () => {
+    const { root, outside } = fixture();
+    symlinkSync(outside, join(root, 'escape'));
+    // A lexical check passes this: "<root>/escape/id_rsa" reads as inside.
+    const r = confine(root, 'escape/id_rsa');
+    expect(r.ok).toBe(false);
+  });
+
+  test('the tools refuse it too, not just the helper', async () => {
+    const { root, outside } = fixture();
+    symlinkSync(outside, join(root, 'escape'));
+    const read: any = await run(makeFileReadTool(root), { path: 'escape/id_rsa' });
+    expect(read.error).toContain('outside the repository');
+    expect(read.content).toBeUndefined();
+  });
+
+  test('relative paths resolve against the repository, not the process', async () => {
+    const { root } = fixture();
+    // process.cwd() is the nimbus checkout, where src/a.ts holds different code.
+    const read: any = await run(makeFileReadTool(root), { path: 'src/a.ts' });
+    expect(read.content).toBe('export const a = 1;');
+  });
+});
+
+describe('target resolution', () => {
+  test('resolves the repository containing the working directory', () => {
+    const target = resolveTarget();
+    expect(target.root).toBe(process.cwd());
+    expect(target.isWorktree).toBe(false);
+    expect(target.head).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  test('a subdirectory resolves to the repository root', () => {
+    const target = resolveTarget({ repo: join(process.cwd(), 'src') });
+    expect(target.root).toBe(process.cwd());
+  });
+
+  test('a directory that is not a repository is rejected by name', () => {
+    expect(() => resolveTarget({ repo: tempDir() })).toThrow('Not a git repository');
+  });
+
+  test('a missing directory is rejected before git is consulted', () => {
+    expect(() => resolveTarget({ repo: '/nonexistent-nimbus-target' })).toThrow('No such directory');
+  });
+});
 
 describe('session persistence', () => {
   test('appended messages replay in order', async () => {
