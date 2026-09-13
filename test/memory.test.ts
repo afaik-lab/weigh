@@ -51,14 +51,14 @@ class FakeMemoryStore implements MemoryStore {
 
 const MEMORY_ENV = [
   'MEM0_API_KEY',
-  'MEM0_BACKEND',
-  'MEM0_USER_ID',
-  'MEM0_AGENT_ID',
-  'MEM0_TOP_K',
-  'AGENT_MEMORY',
-  'MEM0_EMBEDDER',
-  'MEM0_EMBEDDING_MODEL',
-  'MEM0_EMBEDDING_DIMS',
+  'NIMBUS_MEMORY_BACKEND',
+  'NIMBUS_USER_ID',
+  'NIMBUS_AGENT_ID',
+  'NIMBUS_MEMORY_TOP_K',
+  'NIMBUS_MEMORY',
+  'NIMBUS_EMBEDDER',
+  'NIMBUS_EMBEDDING_MODEL',
+  'NIMBUS_EMBEDDING_DIMS',
   'OLLAMA_URL',
 ];
 let savedEnv: Record<string, string | undefined> = {};
@@ -93,24 +93,24 @@ describe('memory config', () => {
     expect(config.memory.platform.apiKey).toBe('mem0-key');
   });
 
-  test('MEM0_BACKEND overrides auto-detection', () => {
+  test('NIMBUS_MEMORY_BACKEND overrides auto-detection', () => {
     process.env.MEM0_API_KEY = 'mem0-key';
-    process.env.MEM0_BACKEND = 'oss';
+    process.env.NIMBUS_MEMORY_BACKEND = 'oss';
     expect(loadConfig({ apiKey: 'k' }).memory.backend).toBe('oss');
   });
 
   test('rejects an unknown backend', () => {
-    process.env.MEM0_BACKEND = 'redis';
-    expect(() => loadConfig({ apiKey: 'k' })).toThrow('MEM0_BACKEND must be');
+    process.env.NIMBUS_MEMORY_BACKEND = 'redis';
+    expect(() => loadConfig({ apiKey: 'k' })).toThrow('NIMBUS_MEMORY_BACKEND must be');
   });
 
-  test('AGENT_MEMORY=0 disables memory', () => {
-    process.env.AGENT_MEMORY = '0';
+  test('NIMBUS_MEMORY=0 disables memory', () => {
+    process.env.NIMBUS_MEMORY = '0';
     expect(loadConfig({ apiKey: 'k' }).memory.enabled).toBe(false);
   });
 
   test('identity comes from the environment and overrides merge one level deep', () => {
-    process.env.MEM0_USER_ID = 'ada';
+    process.env.NIMBUS_USER_ID = 'ada';
     const config = loadConfig({ apiKey: 'k', memory: { topK: 3 } as any });
     expect(config.memory.userId).toBe('ada');
     expect(config.memory.topK).toBe(3);
@@ -134,7 +134,7 @@ describe('embedder config', () => {
   });
 
   test('switching provider brings its own model and dimensions', () => {
-    process.env.MEM0_EMBEDDER = 'openai';
+    process.env.NIMBUS_EMBEDDER = 'openai';
     const { oss } = loadConfig({ apiKey: 'k' }).memory;
     expect(oss.embeddingModel).toBe('text-embedding-3-small');
     // Dimensions must follow the provider — Qdrant fixes vector size at
@@ -143,8 +143,8 @@ describe('embedder config', () => {
   });
 
   test('an explicit model and dimensions survive the provider defaults', () => {
-    process.env.MEM0_EMBEDDING_MODEL = 'mxbai-embed-large';
-    process.env.MEM0_EMBEDDING_DIMS = '1024';
+    process.env.NIMBUS_EMBEDDING_MODEL = 'mxbai-embed-large';
+    process.env.NIMBUS_EMBEDDING_DIMS = '1024';
     const { oss } = loadConfig({ apiKey: 'k' }).memory;
     expect(oss.embeddingModel).toBe('mxbai-embed-large');
     expect(oss.embeddingDims).toBe(1024);
@@ -156,8 +156,8 @@ describe('embedder config', () => {
   });
 
   test('rejects an unknown embedder', () => {
-    process.env.MEM0_EMBEDDER = 'word2vec';
-    expect(() => loadConfig({ apiKey: 'k' })).toThrow('MEM0_EMBEDDER must be');
+    process.env.NIMBUS_EMBEDDER = 'word2vec';
+    expect(() => loadConfig({ apiKey: 'k' })).toThrow('NIMBUS_EMBEDDER must be');
   });
 });
 

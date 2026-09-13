@@ -5,31 +5,42 @@ import { mkdirSync } from 'fs';
 /**
  * Everything nimbus owns lives here — never inside the repository under review.
  *
- * As a tool pointed at other people's repositories, writing sessions or config
- * into the working directory would mean leaving litter in someone else's tree
- * on every run. `NIMBUS_HOME` relocates the lot, which is also how the tests
- * keep out of the real one.
+ * Config and credentials are separated from the cache because they have
+ * different lifetimes: `~/.nimbus` is yours to keep, while worktrees and repo
+ * clones can reach gigabytes and must be safe to delete, and worth caching in
+ * CI. `NIMBUS_CACHE_DIR` moves the heavy half somewhere disposable.
  *
- * These are functions rather than constants so the environment can change
- * between calls; resolving once at import time would freeze whatever the first
- * importer happened to see.
+ * Functions rather than constants: the environment changes between calls, and
+ * resolving once at import time would freeze whatever the first importer saw.
+ * A relative override is ignored — honouring one would reintroduce exactly the
+ * write-into-someone-else's-repo bug this module exists to prevent.
  */
+function absoluteEnv(name: string): string | null {
+  const value = process.env[name];
+  return value && isAbsolute(value) ? value : null;
+}
+
 export function nimbusHome(): string {
-  const override = process.env.NIMBUS_HOME;
-  if (override && isAbsolute(override)) return override;
-  return join(homedir(), '.nimbus');
+  return absoluteEnv('NIMBUS_HOME') ?? join(homedir(), '.nimbus');
+}
+
+export function nimbusCache(): string {
+  return absoluteEnv('NIMBUS_CACHE_DIR') ?? join(nimbusHome(), 'cache');
 }
 
 export const paths = {
   home: nimbusHome,
-  /** Global settings. Per-repo overrides arrive with repo context. */
+  cache: nimbusCache,
+  /** Global settings. Repo-level overrides live in `<repo>/.nimbus.json`. */
   config: () => join(nimbusHome(), 'config.json'),
+  /** Credentials. Authoritative for the variables nimbus owns. */
+  envFile: () => join(nimbusHome(), '.env'),
   /** JSONL transcripts, one per invocation. */
   sessions: () => join(nimbusHome(), 'sessions'),
   /** Disposable checkouts of the code under review. */
-  workspaces: () => join(nimbusHome(), 'workspaces'),
+  workspaces: () => join(nimbusCache(), 'workspaces'),
   /** Clones of repositories we have no local copy of. */
-  repos: () => join(nimbusHome(), 'repos'),
+  repos: () => join(nimbusCache(), 'repos'),
 };
 
 export function ensureDir(dir: string): string {

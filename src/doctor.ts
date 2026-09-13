@@ -1,0 +1,160 @@
+import { existsSync } from 'fs';
+import { loadConfigDetailed } from './config.js';
+import { paths, ensureDir } from './paths.js';
+
+type Status = 'ok' | 'warn' | 'fail';
+export interface Check {
+  name: string;
+  status: Status;
+  detail: string;
+  fix?: string;
+}
+
+const MARK: Record<Status, string> = { ok: '✓', warn: '!', fail: '✗' };
+
+async function reachable(url: string, timeoutMs = 2500): Promise<boolean> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function sh(cmd: string[]): Promise<{ ok: boolean; out: string }> {
+  try {
+    const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe' });
+    const out = await new Response(proc.stdout).text();
+    return { ok: (await proc.exited) === 0, out: out.trim() };
+  } catch {
+    return { ok: false, out: '' };
+  }
+}
+
+/**
+ * `nimbus doctor` — turns "it doesn't work" into a list of things to fix.
+ *
+ * For a distributed tool this is the difference between a user diagnosing their
+ * own setup and filing an issue. Every check names the fix, and nothing here
+ * prints a secret: presence and provenance only.
+ */
+export async function runDoctor(options: { json: boolean }): Promise<number> {
+  const checks: Check[] = [];
+
+  // ── Config ────────────────────────────────────────────────────────
+  const { config, warnings, provenance } = loadConfigDetailed({}, { skipApiKey: true });
+  checks.push(
+    warnings.length
+      ? { name: 'config', status: 'warn', detail: `${warnings.length} warning(s): ${warnings[0]}`,
+          fix: 'nimbus config list' }
+      : { name: 'config', status: 'ok', detail: existsSync(paths.config()) ? paths.config() : 'defaults only' },
+  );
+
+  // ── Writable state ────────────────────────────────────────────────
+  try {
+    ensureDir(paths.sessions());
+    ensureDir(paths.workspaces());
+    checks.push({ name: 'paths', status: 'ok', detail: `${paths.home()} · cache ${paths.cache()}` });
+  } catch (err: any) {
+    checks.push({ name: 'paths', status: 'fail', detail: err.message, fix: 'set NIMBUS_HOME to a writable directory' });
+  }
+
+  // ── Model access ──────────────────────────────────────────────────
+  if (!config.apiKey) {
+    checks.push({ name: 'openrouter', status: 'fail', detail: 'no API key',
+      fix: `add OPENROUTER_API_KEY to ${paths.envFile()}` });
+  } else {
+    const res = await fetch('https://openrouter.ai/api/v1/key', {
+      headers: { Authorization: `Bearer ${config.apiKey}` },
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => null);
+    checks.push(
+      res?.ok
+        ? { name: 'openrouter', status: 'ok', detail: `key valid (from ${provenance.get('apiKey')})` }
+        : { name: 'openrouter', status: 'fail', detail: `key rejected (HTTP ${res?.status ?? 'no response'})`,
+            fix: 'check the key at openrouter.ai/settings/keys' },
+    );
+  }
+
+  // ── Memory ────────────────────────────────────────────────────────
+  if (!config.memory.enabled) {
+    checks.push({ name: 'memory', status: 'warn', detail: 'disabled', fix: 'unset NIMBUS_MEMORY=0 to enable' });
+  } else if (config.memory.backend === 'platform') {
+    checks.push(
+      config.memory.platform.apiKey
+        ? { name: 'memory', status: 'ok', detail: 'hosted Mem0, key present' }
+        : { name: 'memory', status: 'fail', detail: 'platform backend without MEM0_API_KEY',
+            fix: 'set MEM0_API_KEY, or NIMBUS_MEMORY_BACKEND=oss' },
+    );
+  } else {
+    const { qdrantUrl, ollamaUrl, embeddingProvider, embeddingModel } = config.memory.oss;
+    checks.push(
+      (await reachable(`${qdrantUrl}/readyz`))
+        ? { name: 'qdrant', status: 'ok', detail: qdrantUrl }
+        : { name: 'qdrant', status: 'fail', detail: `unreachable at ${qdrantUrl}`,
+            fix: 'docker compose up -d qdrant' },
+    );
+    if (embeddingProvider === 'ollama') {
+      const up = await reachable(`${ollamaUrl}/api/tags`);
+      let hasModel = false;
+      if (up) {
+        const tags = await fetch(`${ollamaUrl}/api/tags`).then((r) => r.json()).catch(() => null);
+        hasModel = Boolean(tags?.models?.some((m: any) => m.name?.startsWith(embeddingModel)));
+      }
+      checks.push(
+        !up
+          ? { name: 'ollama', status: 'fail', detail: `unreachable at ${ollamaUrl}`, fix: 'docker compose up -d ollama' }
+          : hasModel
+            ? { name: 'ollama', status: 'ok', detail: `${ollamaUrl} · ${embeddingModel}` }
+            : { name: 'ollama', status: 'warn', detail: `${embeddingModel} not pulled`,
+                fix: `ollama pull ${embeddingModel}` },
+      );
+    } else if (!config.memory.oss.openAiApiKey) {
+      checks.push({ name: 'embedder', status: 'fail', detail: 'openai embedder without OPENAI_API_KEY',
+        fix: 'set OPENAI_API_KEY, or NIMBUS_EMBEDDER=ollama' });
+    }
+  }
+
+  // ── GitHub ────────────────────────────────────────────────────────
+  if (process.env.GH_TOKEN) {
+    checks.push({ name: 'github', status: 'ok', detail: 'GH_TOKEN set' });
+  } else {
+    const gh = await sh(['gh', 'auth', 'status']);
+    const accounts = [...gh.out.matchAll(/account (\S+)/g)].map((m) => m[1]);
+    checks.push(
+      !gh.ok
+        ? { name: 'github', status: 'warn', detail: 'gh not authenticated', fix: 'gh auth login, or set GH_TOKEN' }
+        : { name: 'github', status: 'ok', detail: `gh accounts: ${accounts.join(', ') || 'one'}` },
+    );
+  }
+
+  // ── git ───────────────────────────────────────────────────────────
+  const git = await sh(['git', '--version']);
+  checks.push(
+    git.ok
+      ? { name: 'git', status: 'ok', detail: git.out }
+      : { name: 'git', status: 'fail', detail: 'git not found', fix: 'install git' },
+  );
+
+  // ── Linear ────────────────────────────────────────────────────────
+  checks.push(
+    config.linear?.apiKey
+      ? { name: 'linear', status: 'ok', detail: 'key present' }
+      : { name: 'linear', status: 'warn', detail: 'no key — spec assessment will be skipped',
+          fix: 'set LINEAR_API_KEY (read scope)' },
+  );
+
+  if (options.json) {
+    process.stdout.write(JSON.stringify({ checks }) + '\n');
+  } else {
+    const width = Math.max(...checks.map((c) => c.name.length));
+    for (const c of checks) {
+      process.stdout.write(`${MARK[c.status]} ${c.name.padEnd(width)}  ${c.detail}\n`);
+      if (c.fix && c.status !== 'ok') process.stdout.write(`${' '.repeat(width + 4)}→ ${c.fix}\n`);
+    }
+    const failed = checks.filter((c) => c.status === 'fail').length;
+    process.stdout.write(`\n${checks.length - failed}/${checks.length} checks passed\n`);
+  }
+
+  return checks.some((c) => c.status === 'fail') ? 1 : 0;
+}

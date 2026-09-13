@@ -12,8 +12,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "start": "bun run src/cli.ts",
-    "dev": "bun --watch src/cli.ts",
+    "start": "bun --env-file=/dev/null src/cli.ts",
+    "dev": "bun --env-file=/dev/null --watch src/cli.ts",
     "build": "tsc --noEmit",
     "test": "bun test"
   },

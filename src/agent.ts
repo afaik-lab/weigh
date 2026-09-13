@@ -67,7 +67,7 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
     options?.onEvent?.({ type: 'memory_recall', count: memories.length, backend: store.backend });
   }
 
-  const instructions = [formatMemories(memories), config.systemPrompt.replace('{cwd}', process.cwd())]
+  const instructions = [formatMemories(memories), config.systemPrompt.replace('{repoRoot}', process.cwd())]
     .filter(Boolean)
     .join('\n\n');
 

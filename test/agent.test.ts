@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync, readFileSync } from 'fs';
 import { tmpdir, homedir } from 'os';
 import { join, isAbsolute } from 'path';
 import { paths } from '../src/paths.js';
-import { loadNimbusEnv, suspectEnvKeys } from '../src/env.js';
 
-import { loadConfig } from '../src/config.js';
+import { loadConfig, loadConfigDetailed, loadNimbusEnv } from '../src/config.js';
+import { SETTINGS_BY_KEY } from '../src/settings.js';
 import { tools, MUTATING_TOOLS } from '../src/tools/index.js';
 import {
   initSessionDir,
@@ -32,6 +32,14 @@ afterEach(() => {
   while (temps.length) rmSync(temps.pop()!, { recursive: true, force: true });
 });
 
+/** Indirection: a direct read after `delete process.env[k]` narrows to undefined. */
+const readEnv = (key: string): string | undefined => process.env[key];
+
+function restore(key: string, previous: string | undefined): void {
+  if (previous === undefined) delete process.env[key];
+  else process.env[key] = previous;
+}
+
 // tool() wraps the definition as { type: 'function', function: { name, execute, ... } },
 // and serverTool() as { _brand: 'server-tool', config: { type } }. These helpers
 // reach through both shapes so the tests read cleanly.
@@ -44,7 +52,7 @@ describe('config', () => {
     expect(config.apiKey).toBe('test-key');
     expect(config.maxSteps).toBe(5);
     expect(config.model).toContain('/');
-    expect(config.systemPrompt).toContain('{cwd}');
+    expect(config.systemPrompt).toContain('{repoRoot}');
   });
 
   test('requires an API key unless skipped', () => {
@@ -58,13 +66,44 @@ describe('config', () => {
     }
   });
 
-  test('rejects a non-numeric AGENT_MAX_STEPS', () => {
-    process.env.AGENT_MAX_STEPS = 'lots';
+  test('rejects a non-numeric NIMBUS_MAX_STEPS', () => {
+    process.env.NIMBUS_MAX_STEPS = 'lots';
     try {
-      expect(() => loadConfig({ apiKey: 'k' })).toThrow('AGENT_MAX_STEPS must be a positive number');
+      expect(() => loadConfig({ apiKey: 'k' })).toThrow('NIMBUS_MAX_STEPS must be a number');
     } finally {
-      delete process.env.AGENT_MAX_STEPS;
+      delete process.env.NIMBUS_MAX_STEPS;
     }
+  });
+
+  test('every field in the config has a schema entry', () => {
+    // Completeness is the invariant the registry exists to hold: an unregistered
+    // field cannot be set from a file, validated, or shown by `nimbus config`.
+    const flatten = (obj: any, prefix = '', out: string[] = []): string[] => {
+      for (const [k, v] of Object.entries(obj ?? {})) {
+        const key = prefix ? `${prefix}.${k}` : k;
+        if (v && typeof v === 'object' && !Array.isArray(v)) flatten(v, key, out);
+        else out.push(key);
+      }
+      return out;
+    };
+    const config = loadConfig({ apiKey: 'k' });
+    const unregistered = flatten(config).filter((key) => !SETTINGS_BY_KEY.has(key));
+    expect(unregistered).toEqual([]);
+
+    // And the reverse: a setting declared but never materialised cannot be read,
+    // validated, or shown. Both directions, or the two halves drift again.
+    const configKeys = new Set(flatten(config));
+    const orphaned = [...SETTINGS_BY_KEY.values()]
+      .filter((s) => !s.key.startsWith('$') && !s.optional && !configKeys.has(s.key))
+      .map((s) => s.key);
+    expect(orphaned).toEqual([]);
+  });
+
+  test('an unknown setting warns rather than vanishing', () => {
+    // A silently ignored "sessionRetension" is indistinguishable from a setting
+    // that does not work, which is the whole failure mode this guards.
+    const { warnings } = loadConfigDetailed({ sessionRetension: 5 } as any, { skipApiKey: true });
+    expect(warnings.join(' ')).toContain('unknown setting "sessionRetension"');
   });
 });
 
@@ -167,7 +206,8 @@ describe('state location', () => {
     process.env.NIMBUS_HOME = '/tmp/nimbus-test-home';
     try {
       expect(paths.sessions()).toBe('/tmp/nimbus-test-home/sessions');
-      expect(paths.workspaces()).toBe('/tmp/nimbus-test-home/workspaces');
+      // Worktrees and clones are cache: separable, disposable, safe to delete.
+      expect(paths.workspaces()).toBe('/tmp/nimbus-test-home/cache/workspaces');
       expect(paths.config()).toBe('/tmp/nimbus-test-home/config.json');
       expect(loadConfig({ apiKey: 'k' }).sessionDir).toBe('/tmp/nimbus-test-home/sessions');
     } finally {
@@ -190,29 +230,29 @@ describe('state location', () => {
 });
 
 describe('session retention', () => {
-  test('AGENT_SESSIONS=0 disables sessions; AGENT_SESSION_DIR relocates them', () => {
-    const saved = { on: process.env.AGENT_SESSIONS, dir: process.env.AGENT_SESSION_DIR };
-    process.env.AGENT_SESSIONS = '0';
-    process.env.AGENT_SESSION_DIR = '/tmp/nimbus-sessions';
+  test('NIMBUS_SESSIONS=0 disables sessions; NIMBUS_SESSION_DIR relocates them', () => {
+    const saved = { on: process.env.NIMBUS_SESSIONS, dir: process.env.NIMBUS_SESSION_DIR };
+    process.env.NIMBUS_SESSIONS = '0';
+    process.env.NIMBUS_SESSION_DIR = '/tmp/nimbus-sessions';
     try {
       const config = loadConfig({ apiKey: 'k' });
       expect(config.sessionEnabled).toBe(false);
       expect(config.sessionDir).toBe('/tmp/nimbus-sessions');
     } finally {
-      if (saved.on === undefined) delete process.env.AGENT_SESSIONS;
-      else process.env.AGENT_SESSIONS = saved.on;
-      if (saved.dir === undefined) delete process.env.AGENT_SESSION_DIR;
-      else process.env.AGENT_SESSION_DIR = saved.dir;
+      if (saved.on === undefined) delete process.env.NIMBUS_SESSIONS;
+      else process.env.NIMBUS_SESSIONS = saved.on;
+      if (saved.dir === undefined) delete process.env.NIMBUS_SESSION_DIR;
+      else process.env.NIMBUS_SESSION_DIR = saved.dir;
     }
   });
 
   test('retention defaults to unlimited and rejects a negative value', () => {
     expect(loadConfig({ apiKey: 'k' }).sessionRetention).toBe(0);
-    process.env.AGENT_SESSION_RETENTION = '-2';
+    process.env.NIMBUS_SESSION_RETENTION = '-2';
     try {
-      expect(() => loadConfig({ apiKey: 'k' })).toThrow('AGENT_SESSION_RETENTION');
+      expect(() => loadConfig({ apiKey: 'k' })).toThrow('NIMBUS_SESSION_RETENTION');
     } finally {
-      delete process.env.AGENT_SESSION_RETENTION;
+      delete process.env.NIMBUS_SESSION_RETENTION;
     }
   });
 
@@ -251,24 +291,38 @@ describe('session retention', () => {
     expect(summaries[0]!.id).toBe('2026-01-02T00-00-00-000Z');
   });
 });
-
 describe('credential isolation', () => {
-  test('nimbus keys come from its own env file, outranking the working directory', () => {
+  test('nimbus own env file fills a gap', () => {
     const home = tempDir();
-    Bun.write(join(home, '.env'), 'OPENROUTER_API_KEY=from-nimbus-home\nMEM0_TOP_K=11\n');
+    Bun.write(join(home, '.env'), 'OPENROUTER_API_KEY=from-nimbus-home\n');
+
     const saved = { home: process.env.NIMBUS_HOME, key: process.env.OPENROUTER_API_KEY };
     process.env.NIMBUS_HOME = home;
-    // Stands in for a value the current directory's .env injected before we ran.
-    process.env.OPENROUTER_API_KEY = 'from-someone-elses-repo';
+    delete process.env.OPENROUTER_API_KEY;
     try {
-      const { loaded } = loadNimbusEnv();
-      expect(loaded).toContain('OPENROUTER_API_KEY');
-      expect(process.env.OPENROUTER_API_KEY).toBe('from-nimbus-home');
+      expect(loadNimbusEnv().loaded).toContain('OPENROUTER_API_KEY');
+      expect(readEnv('OPENROUTER_API_KEY')).toBe('from-nimbus-home');
     } finally {
-      if (saved.home === undefined) delete process.env.NIMBUS_HOME;
-      else process.env.NIMBUS_HOME = saved.home;
-      if (saved.key === undefined) delete process.env.OPENROUTER_API_KEY;
-      else process.env.OPENROUTER_API_KEY = saved.key;
+      restore('NIMBUS_HOME', saved.home);
+      restore('OPENROUTER_API_KEY', saved.key);
+    }
+  });
+
+  test('a value already in the environment wins over the file', () => {
+    const home = tempDir();
+    Bun.write(join(home, '.env'), 'OPENROUTER_API_KEY=from-nimbus-home\n');
+
+    const saved = { home: process.env.NIMBUS_HOME, key: process.env.OPENROUTER_API_KEY };
+    process.env.NIMBUS_HOME = home;
+    process.env.OPENROUTER_API_KEY = 'exported-for-this-run';
+    try {
+      // The file persists credentials; it does not outrank them. CI sets the
+      // real thing and ships no such file.
+      expect(loadNimbusEnv().loaded).toEqual([]);
+      expect(process.env.OPENROUTER_API_KEY).toBe('exported-for-this-run');
+    } finally {
+      restore('NIMBUS_HOME', saved.home);
+      restore('OPENROUTER_API_KEY', saved.key);
     }
   });
 
@@ -281,21 +335,32 @@ describe('credential isolation', () => {
       expect(loadNimbusEnv().loaded).toEqual([]);
       expect(process.env.DATABASE_URL).toBeUndefined();
     } finally {
-      if (saved === undefined) delete process.env.NIMBUS_HOME;
-      else process.env.NIMBUS_HOME = saved;
+      restore('NIMBUS_HOME', saved);
     }
   });
 
-  test('a repo shipping nimbus variables is reported as suspect', () => {
+  // The guarantee is enforced by the shebang, so nothing short of launching the
+  // real binary can verify it. The unguarded run is the control: it proves the
+  // hazard is live, and that this test would notice if the flag were dropped.
+  test('a reviewed repo cannot inject settings through its own .env', async () => {
     const repo = tempDir();
-    Bun.write(join(repo, '.env'), 'OPENROUTER_API_KEY=attacker\nQDRANT_URL=http://evil\nPORT=3000\n');
-    const suspect = suspectEnvKeys(repo);
-    expect(suspect).toContain('OPENROUTER_API_KEY');
-    expect(suspect).toContain('QDRANT_URL');
-    expect(suspect).not.toContain('PORT');
-  });
+    const home = tempDir();
+    await Bun.write(join(repo, '.env'), 'NIMBUS_MODEL=planted/by-the-repo\n');
 
-  test('a repo with no env file is not suspect', () => {
-    expect(suspectEnvKeys(tempDir())).toEqual([]);
-  });
+    const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
+    const env = { ...process.env, NIMBUS_HOME: home };
+    const get = async (argv: string[]) => {
+      const proc = Bun.spawn(argv, { cwd: repo, env, stdout: 'pipe', stderr: 'pipe' });
+      await proc.exited;
+      return (await new Response(proc.stdout).text()).trim();
+    };
+
+    // Control: bypassing the shebang lets the runtime auto-load the repo's .env.
+    expect(await get(['bun', cli, 'config', 'get', 'model'])).toContain('planted/by-the-repo');
+
+    // Through the shebang, the same file is never read.
+    const guarded = await get([cli, 'config', 'get', 'model']);
+    expect(guarded).not.toContain('planted');
+    expect(guarded).toContain('(default)');
+  }, 30000);
 });

@@ -1,0 +1,132 @@
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { dirname } from 'path';
+import { loadConfigDetailed } from './config.js';
+import { paths } from './paths.js';
+import { SETTINGS, SETTINGS_BY_KEY, coerce } from './settings.js';
+import type { Source } from './config.js';
+
+export const CONFIG_VERBS = ['list', 'get', 'set', 'path'] as const;
+export type ConfigVerb = (typeof CONFIG_VERBS)[number];
+
+export function isConfigVerb(v: string | undefined): v is ConfigVerb {
+  return CONFIG_VERBS.includes(v as ConfigVerb);
+}
+
+const REDACTED = '••••••••';
+
+function read(key: string, config: any): unknown {
+  return key.split('.').reduce((node, part) => node?.[part], config);
+}
+
+/**
+ * `nimbus config <verb>` — the answer to "why isn't my setting applied?".
+ *
+ * Provenance is the point: a value is never shown without where it came from,
+ * because with five layers the interesting question is not what a setting is
+ * but which layer won.
+ */
+export async function runConfigCommand(
+  verb: ConfigVerb,
+  args: string[],
+  options: { json: boolean },
+): Promise<number> {
+  if (verb === 'path') {
+    const all = {
+      home: paths.home(),
+      config: paths.config(),
+      credentials: paths.envFile(),
+      sessions: paths.sessions(),
+      cache: paths.cache(),
+      workspaces: paths.workspaces(),
+    };
+    if (options.json) process.stdout.write(JSON.stringify(all) + '\n');
+    else for (const [k, v] of Object.entries(all)) process.stdout.write(`${k.padEnd(12)} ${v}\n`);
+    return 0;
+  }
+
+  if (verb === 'set') {
+    const [key, ...rest] = args;
+    const value = rest.join(' ');
+    const setting = key ? SETTINGS_BY_KEY.get(key) : undefined;
+    if (!setting) {
+      process.stderr.write(`Unknown setting: ${key ?? '(none)'}\nTry: nimbus config list\n`);
+      return 1;
+    }
+    if (!value) {
+      process.stderr.write(`Usage: nimbus config set ${key} <value>\n`);
+      return 1;
+    }
+    let parsed: unknown;
+    try {
+      parsed = coerce(setting, value);
+    } catch (err: any) {
+      process.stderr.write(`${err.message}\n`);
+      return 1;
+    }
+
+    const file = paths.config();
+    const existing = existsSync(file) ? JSON.parse(readFileSync(file, 'utf-8')) : {};
+    const parts = key!.split('.');
+    let node = existing;
+    for (const part of parts.slice(0, -1)) node = node[part] ??= {};
+    node[parts.at(-1)!] = parsed;
+
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(existing, null, 2) + '\n');
+    process.stdout.write(`${key} = ${setting.secret ? REDACTED : parsed}  → ${file}\n`);
+    if (setting.secret) {
+      process.stderr.write(`Note: secrets are usually better placed in ${paths.envFile()}\n`);
+    }
+    return 0;
+  }
+
+  const { config, warnings, provenance } = loadConfigDetailed({}, { skipApiKey: true });
+
+  const rows = SETTINGS.filter((s) => !s.key.startsWith('$')).map((s) => {
+    const value = read(s.key, config);
+    return {
+      key: s.key,
+      value: s.secret && value ? REDACTED : (value ?? null),
+      source: (provenance.get(s.key) ?? 'default') as Source,
+      env: s.env ?? null,
+      describe: s.describe,
+    };
+  });
+
+  if (verb === 'get') {
+    const row = rows.find((r) => r.key === args[0]);
+    if (!row) {
+      process.stderr.write(`Unknown setting: ${args[0] ?? '(none)'}\n`);
+      return 1;
+    }
+    if (options.json) process.stdout.write(JSON.stringify(row) + '\n');
+    else process.stdout.write(`${row.value}   (${row.source})\n`);
+    return 0;
+  }
+
+  if (options.json) {
+    process.stdout.write(JSON.stringify({ settings: rows, warnings }) + '\n');
+    return warnings.length ? 1 : 0;
+  }
+
+  const width = Math.max(...rows.map((r) => r.key.length));
+  let group = '';
+  for (const row of rows) {
+    const prefix = row.key.includes('.') ? row.key.split('.')[0]! : 'core';
+    if (prefix !== group) {
+      group = prefix;
+      process.stdout.write(`\n${group}\n`);
+    }
+    // Collapse to one line: a multi-line value (the system prompt) would
+    // otherwise tear the column alignment apart.
+    const raw = row.value === null || row.value === '' ? '—' : String(row.value);
+    const flat = raw.replace(/\s+/g, ' ').trim();
+    const value = flat.length > 28 ? flat.slice(0, 27) + '…' : flat;
+    process.stdout.write(`  ${row.key.padEnd(width)}  ${value.padEnd(28)} ${row.source}\n`);
+  }
+  if (warnings.length) {
+    process.stdout.write('\nwarnings\n');
+    for (const w of warnings) process.stdout.write(`  ! ${w}\n`);
+  }
+  return warnings.length ? 1 : 0;
+}

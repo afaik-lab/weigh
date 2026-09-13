@@ -1,19 +1,7 @@
-import { readFileSync, existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { userInfo } from 'os';
 import { paths } from './paths.js';
-
-function positiveNumber(name: string, raw: string): number {
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) {
-    throw new Error(`${name} must be a positive number, got: ${JSON.stringify(raw)}`);
-  }
-  return n;
-}
-
-function boolEnv(raw: string | undefined): boolean | undefined {
-  if (raw === undefined) return undefined;
-  return !['0', 'false', 'no', 'off', ''].includes(raw.toLowerCase());
-}
+import { SETTINGS, SETTINGS_BY_KEY, coerce, isOwnedEnvKey } from './settings.js';
 
 export type MemoryBackendName = 'platform' | 'oss';
 export type EmbedderProvider = 'ollama' | 'openai';
@@ -78,7 +66,56 @@ export interface AgentConfig {
   sessionRetention: number;
   outputMode: 'text' | 'json' | 'quiet';
   memory: MemorySettings;
+  github: { token: string };
+  linear: { apiKey: string };
 }
+
+// ── Credentials ─────────────────────────────────────────────────────
+
+/** Minimal KEY=VALUE parser: no interpolation, no exports, no surprises. */
+export function parseEnvFile(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq < 1) continue;
+    const key = line.slice(0, eq).trim();
+    let value = line.slice(eq + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Loads `~/.nimbus/.env` into the environment, filling gaps only.
+ *
+ * This is not a separate precedence layer — it is how you persist environment
+ * variables locally, so CI, which sets them for real, needs no such file. A
+ * value already in the environment therefore wins.
+ *
+ * It writes into `process.env` rather than staying private so that anything
+ * nimbus spawns (`git`, `gh`) inherits the same credentials, and it only sets
+ * variables nimbus owns: this file configures nimbus, not the whole process.
+ */
+export function loadNimbusEnv(): { loaded: string[]; from: string | null } {
+  const file = paths.envFile();
+  if (!existsSync(file)) return { loaded: [], from: null };
+
+  const loaded: string[] = [];
+  for (const [key, value] of Object.entries(parseEnvFile(readFileSync(file, 'utf-8')))) {
+    if (!isOwnedEnvKey(key)) continue;
+    if (process.env[key] !== undefined && process.env[key] !== '') continue;
+    process.env[key] = value;
+    loaded.push(key);
+  }
+  return { loaded, from: file };
+}
+
+// ── Defaults ────────────────────────────────────────────────────────
 
 function defaultUserId(): string {
   try {
@@ -92,25 +129,24 @@ const DEFAULTS: AgentConfig = {
   apiKey: '',
   model: 'anthropic/claude-sonnet-4.6',
   name: 'nimbus',
+  // Placeholder. The reviewer's real instructions arrive with the review
+  // engine in P2; what matters now is that it stops advertising tools that no
+  // longer exist — a prompt promising file edits to an agent that cannot edit
+  // produces confident claims about work it never did.
   systemPrompt: [
-    'You are a coding assistant with access to tools for reading, writing, editing, and searching files, and running shell commands.',
+    'You are a code reviewer with read-only access to a repository.',
     '',
-    'Current working directory: {cwd}',
+    'Repository under review: {repoRoot}',
+    '',
+    'You can read files, list directories, and search by glob and by regex. You cannot',
+    'modify anything and you cannot run commands — propose changes as suggested patches',
+    'rather than describing them as done.',
     '',
     'Guidelines:',
-    '- Use your tools proactively. Explore the codebase to find answers instead of asking the user.',
-    '- Keep working until the task is fully resolved before responding.',
-    '- Do not guess or make up information — use your tools to verify.',
-    '- Be concise and direct.',
-    '- Show file paths clearly when working with files.',
-    '- Prefer grep and glob tools over shell commands for file search.',
-    '- When editing code, make minimal targeted changes consistent with the existing style.',
-    '',
-    'Memory:',
-    '- Durable facts about this user are recalled for you automatically and appear above as "Memories".',
-    '- Use memory_search when you need something older or more specific than what was recalled.',
-    '- Use memory_add for a durable preference, decision, or fact the user would expect you to know next',
-    '  session. Do not record transient details — file contents, command output, or this task\'s scratch work.',
+    '- Investigate before judging: read the definition, the callers, and the tests.',
+    '- Cite file and line for every claim you make.',
+    '- Prefer grep and glob over guessing at file locations.',
+    '- Say plainly when the evidence is insufficient rather than inferring.',
   ].join('\n'),
   maxSteps: 20,
   maxCost: 1.0,
@@ -127,7 +163,7 @@ const DEFAULTS: AgentConfig = {
     // Auto-detected below: the hosted platform when a Mem0 key is present,
     // otherwise the self-hosted store.
     backend: 'platform',
-    userId: defaultUserId(),
+    userId: '',
     agentId: 'nimbus',
     topK: 8,
     autoCapture: true,
@@ -147,110 +183,149 @@ const DEFAULTS: AgentConfig = {
       openAiApiKey: '',
     },
   },
+  github: { token: '' },
+  linear: { apiKey: '' },
 };
 
+// ── Layering ────────────────────────────────────────────────────────
+
+/**
+ * Lowest to highest precedence.
+ *
+ *   default  <  ~/.nimbus/config.json  <  environment  <  flag
+ *
+ * Three layers and an explicit override. Nothing inside the repository under
+ * review appears here: a reviewed repo can tell the reviewer things — what to
+ * ignore, which conventions it holds — but it does so as input the reviewer
+ * weighs, never as settings that reconfigure the tool. That keeps config off
+ * the attack surface entirely instead of policing it.
+ */
+export type Source = 'default' | 'file' | 'env' | 'flag';
+
+export interface Resolved {
+  key: string;
+  value: unknown;
+  source: Source;
+}
+
+function flatten(obj: any, prefix = '', out: Record<string, unknown> = {}): Record<string, unknown> {
+  for (const [k, v] of Object.entries(obj ?? {})) {
+    const key = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === 'object' && !Array.isArray(v)) flatten(v, key, out);
+    else if (v !== undefined) out[key] = v;
+  }
+  return out;
+}
+
+/** Rebuilds the nested config object from resolved dotted keys. */
+function toNested(values: Map<string, Resolved>): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const { key, value } of values.values()) {
+    if (key.startsWith('$')) continue; // bootstrap-only, not part of AgentConfig
+    const parts = key.split('.');
+    let node = out;
+    for (const part of parts.slice(0, -1)) node = node[part] ??= {};
+    node[parts.at(-1)!] = value;
+  }
+  return out;
+}
+
+export interface LoadResult {
+  config: AgentConfig;
+  warnings: string[];
+  /** Where each setting's value came from, for `nimbus config list`. */
+  provenance: Map<string, Source>;
+}
+
+/**
+ * Resolves settings through the layers and fills in the defaults that can only
+ * be computed once the layers have settled.
+ *
+ * Unknown keys warn rather than being ignored: a silently dropped
+ * `sessionRetension` is indistinguishable from a setting that does not work.
+ */
+export function loadConfigDetailed(
+  overrides: Partial<AgentConfig> = {},
+  opts?: { skipApiKey?: boolean },
+): LoadResult {
+  loadNimbusEnv();
+
+  const values = new Map<string, Resolved>();
+  const warnings: string[] = [];
+  const set = (key: string, value: unknown, source: Source) => values.set(key, { key, value, source });
+
+  for (const [key, value] of Object.entries(flatten(DEFAULTS))) set(key, value, 'default');
+
+  const apply = (data: Record<string, unknown>, source: Source, origin: string) => {
+    for (const [key, raw] of Object.entries(data)) {
+      const setting = SETTINGS_BY_KEY.get(key);
+      if (!setting) {
+        warnings.push(`${origin}: unknown setting "${key}" — ignored`);
+        continue;
+      }
+      try {
+        set(key, typeof raw === 'string' ? coerce(setting, raw) : raw, source);
+      } catch (err: any) {
+        warnings.push(`${origin}: ${err.message}`);
+      }
+    }
+  };
+
+  const file = paths.config();
+  if (existsSync(file)) {
+    try {
+      apply(flatten(JSON.parse(readFileSync(file, 'utf-8'))), 'file', file);
+    } catch (err: any) {
+      warnings.push(`${file}: ${err.message}`);
+    }
+  }
+
+  for (const setting of SETTINGS) {
+    if (!setting.env) continue;
+    const raw = process.env[setting.env];
+    if (raw === undefined || raw === '') continue;
+    try {
+      set(setting.key, coerce(setting, raw), 'env');
+    } catch (err: any) {
+      warnings.push(err.message);
+    }
+  }
+
+  // Overrides are validated like every other layer. The schema is asserted
+  // complete against the defaults, so anything unrecognised here is a typo
+  // rather than a legitimate field.
+  apply(flatten(overrides), 'flag', 'override');
+
+  const config = toNested(values) as unknown as AgentConfig;
+
+  // Derived defaults: each depends on a layer having already been applied, so
+  // none of them can live in the DEFAULTS table above.
+  if (!config.sessionDir) config.sessionDir = paths.sessions();
+  if (!config.memory.userId) config.memory.userId = defaultUserId();
+  if (!config.memory.oss.openRouterApiKey) config.memory.oss.openRouterApiKey = config.apiKey;
+
+  // No Mem0 key anywhere, and nothing pinned a backend: the self-hosted store
+  // is the only one that can work.
+  const backendPinned = values.get('memory.backend')?.source !== 'default';
+  if (!backendPinned && !config.memory.platform.apiKey) config.memory.backend = 'oss';
+
+  const embedder = EMBEDDER_DEFAULTS[config.memory.oss.embeddingProvider];
+  if (!config.memory.oss.embeddingModel) config.memory.oss.embeddingModel = embedder.model;
+  if (!config.memory.oss.embeddingDims) config.memory.oss.embeddingDims = embedder.dims;
+
+  if (!config.apiKey && !opts?.skipApiKey) throw new Error('OPENROUTER_API_KEY is required.');
+
+  const provenance = new Map([...values.values()].map((r) => [r.key, r.source]));
+  return { config, warnings, provenance };
+}
+
+/** Throws on the first validation problem, so callers need not inspect warnings. */
 export function loadConfig(
   overrides: Partial<AgentConfig> = {},
   opts?: { skipApiKey?: boolean },
 ): AgentConfig {
-  let config: AgentConfig = structuredClone(DEFAULTS);
-
-  const configPath = paths.config();
-  if (existsSync(configPath)) {
-    const file = JSON.parse(readFileSync(configPath, 'utf-8'));
-    config = mergeConfig(config, file);
-  }
-
-  if (process.env.OPENROUTER_API_KEY) config.apiKey = process.env.OPENROUTER_API_KEY;
-  if (process.env.AGENT_MODEL) config.model = process.env.AGENT_MODEL;
-  if (process.env.AGENT_MAX_STEPS) config.maxSteps = positiveNumber('AGENT_MAX_STEPS', process.env.AGENT_MAX_STEPS);
-  if (process.env.AGENT_MAX_COST) config.maxCost = positiveNumber('AGENT_MAX_COST', process.env.AGENT_MAX_COST);
-
-  const sessionsEnabled = boolEnv(process.env.AGENT_SESSIONS);
-  if (sessionsEnabled !== undefined) config.sessionEnabled = sessionsEnabled;
-  if (process.env.AGENT_SESSION_DIR) config.sessionDir = process.env.AGENT_SESSION_DIR;
-  if (process.env.AGENT_SESSION_RETENTION) {
-    // 0 is meaningful here ("keep everything"), so this one allows zero.
-    const n = Number(process.env.AGENT_SESSION_RETENTION);
-    if (!Number.isFinite(n) || n < 0) {
-      throw new Error(`AGENT_SESSION_RETENTION must be zero or a positive number, got: ${process.env.AGENT_SESSION_RETENTION}`);
-    }
-    config.sessionRetention = n;
-  }
-
-  // ── Memory environment ────────────────────────────────────────────
-  const memoryEnabled = boolEnv(process.env.AGENT_MEMORY);
-  if (memoryEnabled !== undefined) config.memory.enabled = memoryEnabled;
-  if (process.env.MEM0_API_KEY) config.memory.platform.apiKey = process.env.MEM0_API_KEY;
-  if (process.env.MEM0_HOST) config.memory.platform.host = process.env.MEM0_HOST;
-  if (process.env.MEM0_USER_ID) config.memory.userId = process.env.MEM0_USER_ID;
-  if (process.env.MEM0_AGENT_ID) config.memory.agentId = process.env.MEM0_AGENT_ID;
-  if (process.env.MEM0_TOP_K) config.memory.topK = positiveNumber('MEM0_TOP_K', process.env.MEM0_TOP_K);
-  if (process.env.OPENAI_API_KEY) config.memory.oss.openAiApiKey = process.env.OPENAI_API_KEY;
-  if (process.env.QDRANT_URL) config.memory.oss.qdrantUrl = process.env.QDRANT_URL;
-  if (process.env.QDRANT_API_KEY) config.memory.oss.qdrantApiKey = process.env.QDRANT_API_KEY;
-  if (process.env.OLLAMA_URL) config.memory.oss.ollamaUrl = process.env.OLLAMA_URL;
-  if (process.env.MEM0_EMBEDDING_MODEL) config.memory.oss.embeddingModel = process.env.MEM0_EMBEDDING_MODEL;
-  if (process.env.MEM0_EMBEDDING_DIMS) {
-    config.memory.oss.embeddingDims = positiveNumber('MEM0_EMBEDDING_DIMS', process.env.MEM0_EMBEDDING_DIMS);
-  }
-
-  const embedderEnv = process.env.MEM0_EMBEDDER?.toLowerCase();
-  if (embedderEnv === 'ollama' || embedderEnv === 'openai') {
-    config.memory.oss.embeddingProvider = embedderEnv;
-  } else if (embedderEnv) {
-    throw new Error(`MEM0_EMBEDDER must be "ollama" or "openai", got: ${JSON.stringify(embedderEnv)}`);
-  }
-
-  const backendEnv = process.env.MEM0_BACKEND?.toLowerCase();
-  if (backendEnv === 'platform' || backendEnv === 'oss') {
-    config.memory.backend = backendEnv;
-  } else if (backendEnv) {
-    throw new Error(`MEM0_BACKEND must be "platform" or "oss", got: ${JSON.stringify(backendEnv)}`);
-  } else if (!config.memory.platform.apiKey && !hasExplicitBackend()) {
-    // No Mem0 key anywhere — the self-hosted store is the only one that can work.
-    config.memory.backend = 'oss';
-  }
-
-  config = mergeConfig(config, overrides);
-
-  // The OSS extractor reuses the agent's OpenRouter credentials.
-  if (!config.memory.oss.openRouterApiKey) config.memory.oss.openRouterApiKey = config.apiKey;
-
-  if (!config.sessionDir) config.sessionDir = paths.sessions();
-
-  // Fill the embedder defaults last, once the provider is finally known — so
-  // switching provider does not strand you with the other one's dimensions.
-  const embedderDefaults = EMBEDDER_DEFAULTS[config.memory.oss.embeddingProvider];
-  if (!config.memory.oss.embeddingModel) config.memory.oss.embeddingModel = embedderDefaults.model;
-  if (!config.memory.oss.embeddingDims) config.memory.oss.embeddingDims = embedderDefaults.dims;
-
-  if (!config.apiKey && !opts?.skipApiKey) throw new Error('OPENROUTER_API_KEY is required.');
+  const { config, warnings } = loadConfigDetailed(overrides, opts);
+  const fatal = warnings.find((w) => w.includes('must be'));
+  if (fatal) throw new Error(fatal);
   return config;
-}
-
-/** Did agent.config.json pin a backend? Env/CLI still win over it. */
-function hasExplicitBackend(): boolean {
-  const configPath = paths.config();
-  if (!existsSync(configPath)) return false;
-  try {
-    return Boolean(JSON.parse(readFileSync(configPath, 'utf-8'))?.memory?.backend);
-  } catch {
-    return false;
-  }
-}
-
-/** Shallow merge, one level deep into `memory` so partial overrides work. */
-function mergeConfig(base: AgentConfig, patch: Partial<AgentConfig>): AgentConfig {
-  const { memory, ...rest } = patch;
-  const merged: AgentConfig = { ...base, ...rest };
-  if (memory) {
-    merged.memory = {
-      ...base.memory,
-      ...memory,
-      platform: { ...base.memory.platform, ...memory.platform },
-      oss: { ...base.memory.oss, ...memory.oss },
-    };
-  }
-  return merged;
 }

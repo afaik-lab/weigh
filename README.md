@@ -6,14 +6,19 @@ A headless agent built on [`@openrouter/agent`](https://openrouter.ai/docs/agent
 
 ```bash
 bun install
-cp .env.example .env   # add your key from https://openrouter.ai/settings/keys
-export OPENROUTER_API_KEY=sk-or-v1-...
+mkdir -p ~/.nimbus && cp .env.example ~/.nimbus/.env   # add your key from
+                                                       # openrouter.ai/settings/keys
+nimbus doctor                                          # says what is still missing
 ```
+
+Credentials live in `~/.nimbus/.env`, not in the project. nimbus runs against *other*
+people's repositories, so it never reads a `.env` from the directory it is pointed at —
+including this one. Exporting the variables yourself works too, and is what CI does.
 
 For long-term memory, pick a backend — see [Memory](#memory). The fastest path:
 
 ```bash
-export MEM0_API_KEY=m0-...   # hosted Mem0, nothing else to run
+echo 'MEM0_API_KEY=m0-...' >> ~/.nimbus/.env   # hosted Mem0, nothing else to run
 ```
 
 ## CLI
@@ -77,7 +82,7 @@ nimbus --no-session "one-off"          # write no transcript for this run
 Transcripts accumulate indefinitely unless you set a retention:
 
 ```bash
-export AGENT_SESSION_RETENTION=200     # keep the newest 200, pruned on each run
+export NIMBUS_SESSION_RETENTION=200     # keep the newest 200, pruned on each run
 ```
 
 `0` (the default) keeps everything — silently deleting the only local record of a run is
@@ -87,7 +92,7 @@ something to opt into, not inherit. `nimbus sessions prune` likewise refuses to 
 > **`--no-session` has a memory side effect.** With no transcript there is no session id, so
 > memories from that run are still written and still recalled, but carry no `runId` — they
 > cannot be traced back to a conversation, and `memory list --session` will never surface them.
-> Use `AGENT_MEMORY=0` if what you actually want is to skip memory.
+> Use `NIMBUS_MEMORY=0` if what you actually want is to skip memory.
 
 In `--json` mode the first line announces the session, which is otherwise unknowable from the
 outside:
@@ -128,7 +133,7 @@ nimbus --user alice "..."                 # act for a different identity
 
 Both implement the same `MemoryStore` interface, so nothing above changes when you switch.
 The backend is auto-detected — hosted when `MEM0_API_KEY` is set, self-hosted otherwise — and
-`MEM0_BACKEND` or `--memory-backend` overrides that.
+`NIMBUS_MEMORY_BACKEND` or `--memory-backend` overrides that.
 
 **`platform` — hosted Mem0.** One key, no infrastructure. Conversation content is sent to
 api.mem0.ai for extraction and storage.
@@ -162,11 +167,11 @@ Ollama app (smaller, GPU-accelerated), point the agent at it and skip the contai
 To use OpenAI embeddings instead:
 
 ```bash
-export MEM0_EMBEDDER=openai OPENAI_API_KEY=sk-...
+export NIMBUS_EMBEDDER=openai OPENAI_API_KEY=sk-...
 ```
 
 Each provider brings its own model and dimensions (`nomic-embed-text`/768, `text-embedding-3-small`/1536);
-override either with `MEM0_EMBEDDING_MODEL` / `MEM0_EMBEDDING_DIMS`. **Dimensions must match the
+override either with `NIMBUS_EMBEDDING_MODEL` / `NIMBUS_EMBEDDING_DIMS`. **Dimensions must match the
 model.** Qdrant fixes vector size when it creates a collection, so changing embedding model means
 a new `collectionName` or a dropped collection — not a config tweak.
 
@@ -183,25 +188,48 @@ a new `collectionName` or a dropped collection — not a config tweak.
 
 ## Configuration
 
-Resolution order, last wins: defaults → `agent.config.json` → environment → explicit overrides.
+Three layers, last wins:
+
+```
+defaults  <  ~/.nimbus/config.json  <  environment        ( --flags override, explicitly )
+```
+
+`~/.nimbus/.env` is not a fourth layer — it is how you persist environment variables
+locally, so a value already exported wins over it and CI needs no such file at all.
+
+Nothing inside the repository under review takes part. A reviewed repo can tell the
+reviewer things — what to ignore, which conventions it holds — but as input the
+reviewer weighs, never as settings that reconfigure the tool. Its `.env` is not read:
+the CLI shebang passes `--env-file=/dev/null`, because Bun would otherwise auto-load
+it before any of our code runs.
+
+```
+nimbus config list     every setting, its value, and which layer set it
+nimbus config path     where config, credentials, sessions and cache live
+nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixes
+```
 
 | Env var | Default |
 |---|---|
 | `OPENROUTER_API_KEY` | *(required)* |
-| `AGENT_MODEL` | `anthropic/claude-sonnet-4.6` |
-| `AGENT_MAX_STEPS` | `20` |
-| `AGENT_MAX_COST` | `1.0` |
-| `AGENT_SESSIONS` | `1` — set `0` to stop writing transcripts |
-| `AGENT_SESSION_DIR` | `.sessions` |
-| `AGENT_SESSION_RETENTION` | `0` — keep every transcript |
-| `AGENT_MEMORY` | `1` — set `0` to disable memory |
-| `MEM0_BACKEND` | auto (`platform` when `MEM0_API_KEY` is set, else `oss`) |
+| `NIMBUS_MODEL` | `anthropic/claude-sonnet-4.6` |
+| `NIMBUS_MAX_STEPS` | `20` |
+| `NIMBUS_MAX_COST` | `1.0` |
+| `NIMBUS_SESSIONS` | `1` — set `0` to stop writing transcripts |
+| `NIMBUS_SESSION_DIR` | `~/.nimbus/sessions` |
+| `NIMBUS_SESSION_RETENTION` | `0` — keep every transcript |
+| `NIMBUS_MEMORY` | `1` — set `0` to disable memory |
+| `NIMBUS_MEMORY_BACKEND` | auto (`platform` when `MEM0_API_KEY` is set, else `oss`) |
 | `MEM0_API_KEY` | *(hosted backend)* |
-| `MEM0_USER_ID` | `$USER` |
-| `MEM0_AGENT_ID` | `nimbus` |
-| `MEM0_TOP_K` | `8` |
+| `NIMBUS_USER_ID` | `$USER` |
+| `NIMBUS_AGENT_ID` | `nimbus` |
+| `NIMBUS_MEMORY_TOP_K` | `8` |
 | `QDRANT_URL` | `http://localhost:6333` *(oss backend)* |
 | `OPENAI_API_KEY` | *(oss backend — embeddings only)* |
+| `GH_TOKEN` | *(falls back to the `gh` CLI keyring)* |
+| `LINEAR_API_KEY` | *(spec assessment is skipped without it)* |
+| `NIMBUS_HOME` | `~/.nimbus` — config, credentials, sessions |
+| `NIMBUS_CACHE_DIR` | `~/.nimbus/cache` — worktrees and clones, safe to delete |
 
 ## Layout
 
@@ -210,7 +238,10 @@ src/
   cli.ts          CLI entry point (shebang + bin target)
   index.ts        library entry point
   agent.ts        core runner — recall, streaming, events, capture, retry
-  config.ts       config resolution
+  config.ts       layering, credentials, derived defaults
+  settings.ts     the settings table every other part is derived from
+  config-cli.ts   `nimbus config <verb>`
+  doctor.ts       `nimbus doctor`
   session.ts      JSONL conversation log, summaries, pruning
   memory-cli.ts   `nimbus memory <verb>`
   session-cli.ts  `nimbus sessions <verb>`
@@ -220,18 +251,21 @@ src/
     platform.ts   hosted Mem0 adapter
     oss.ts        self-hosted adapter (Qdrant)
     index.ts      factory, recall/capture helpers, null store
-  tools/          file_read, file_write, file_edit, glob, grep, list_dir,
-                  shell, memory_search, memory_add, custom template,
-                  + OpenRouter server tools
+  tools/          file_read, glob, grep, list_dir + OpenRouter server tools.
+                  Read-only by construction: MUTATING_TOOLS is empty and a test
+                  asserts it stays that way.
 test/
   agent.test.ts       tools, config, sessions, retention
   memory.test.ts      adapters, wire format, tools, CLI
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
 ```
 
-Tools live in `src/tools/`. Copy `custom.ts`, rename it, and register it in `src/tools/index.ts` — that array is the agent's entire capability surface. Web search, web fetch, and datetime are OpenRouter **server tools**: declared in the same array, executed server-side, no client implementation.
+Tools live in `src/tools/`. That array is the agent's entire capability surface, and it
+holds nothing that writes. Web search and web fetch are OpenRouter **server tools**:
+declared in the same array, executed server-side, no client implementation.
 
-Sessions are appended to `.sessions/*.jsonl` (one JSON entry per line). Disable per-run with `--no-session`.
+Sessions are appended to `~/.nimbus/sessions/*.jsonl` (one JSON entry per line) — never
+into the repository under review. Disable per-run with `--no-session`.
 
 ## Development
 

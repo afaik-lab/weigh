@@ -1,13 +1,16 @@
-#!/usr/bin/env bun
-// Must be first: it silences a dependency's stdout banner, and only works if it
-// runs before the modules below are evaluated. See src/quiet.ts.
+#!/usr/bin/env -S bun --env-file=/dev/null
+// The flag is the whole of nimbus's defence against the repository it reviews.
+// Bun auto-loads `.env` from the current directory before any of our code runs,
+// so a repo shipping `OPENROUTER_API_KEY` or `NIMBUS_HOME` would otherwise
+// decide where prompts, memory and config go. `/dev/null` suppresses that while
+// leaving the real environment — exports, CI secrets — untouched. `env -S` is
+// required: Linux passes everything after the interpreter as one argument.
+// Bun-specific; node never auto-loads .env, so the port drops this.
+//
+// Must be first: quiet.js silences a dependency's stdout banner, and only works
+// if it runs before the modules below are evaluated. See src/quiet.ts.
 import './quiet.js';
-import { loadNimbusEnv } from './env.js';
 import { parseArgs } from 'util';
-
-// Before any config is read: nimbus's own credentials outrank whatever the
-// working directory's .env injected. See src/env.ts.
-loadNimbusEnv();
 
 import { loadConfig } from './config.js';
 import { runAgentWithRetry, type AgentEvent } from './agent.js';
@@ -15,6 +18,8 @@ import { initSessionDir, loadSession, saveMessage, newSessionPath, sessionId, pr
 import type { ChatMessage } from './agent.js';
 import { isMemoryVerb, runMemoryCommand } from './memory-cli.js';
 import { isSessionVerb, runSessionCommand } from './session-cli.js';
+import { isConfigVerb, runConfigCommand } from './config-cli.js';
+import { runDoctor } from './doctor.js';
 
 // ── Argument parsing ────────────────────────────────────────────────
 // Pre-scan argv for output mode so the catch below can format errors
@@ -79,6 +84,8 @@ if (values.help) {
   console.log(`Usage: nimbus [options] [prompt]
        nimbus memory <status|list|search|clear> [options]
        nimbus sessions <list|prune> [options]
+       nimbus config <list|get|set|path> [key] [value]
+       nimbus doctor
 
 Options:
   -p, --prompt <text>       Prompt to send to the agent
@@ -156,6 +163,26 @@ if (isMemoryCommand) {
       yes: Boolean(values.yes),
     });
     process.exit(code);
+  } catch (err) {
+    reportError(err);
+  }
+}
+
+if (positionals[0] === 'doctor') {
+  try {
+    process.exit(await runDoctor({ json: Boolean(values.json) }));
+  } catch (err) {
+    reportError(err);
+  }
+}
+
+if (positionals[0] === 'config' && isConfigVerb(positionals[1])) {
+  try {
+    process.exit(
+      await runConfigCommand(positionals[1] as any, positionals.slice(2), {
+        json: Boolean(values.json),
+      }),
+    );
   } catch (err) {
     reportError(err);
   }

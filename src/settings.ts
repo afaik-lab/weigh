@@ -1,0 +1,163 @@
+/**
+ * The single source of truth for every setting nimbus has.
+ *
+ * Environment parsing, validation and `nimbus config` output are all derived
+ * from this table. An earlier design kept a hand-written list of environment
+ * variables beside the code that read them; the two copies drifted within a
+ * day, and the variable that went missing was the one selecting nimbus's own
+ * home directory. Adding an integration is one entry here, not three edits
+ * across three files.
+ */
+
+export type SettingType = 'string' | 'number' | 'boolean' | 'enum' | 'json';
+
+export interface Setting {
+  /** Dotted path into AgentConfig, e.g. `memory.oss.qdrantUrl`. */
+  key: string;
+  env?: string;
+  type: SettingType;
+  /** Never printed by `config list`; steered towards ~/.nimbus/.env. */
+  secret?: boolean;
+  values?: readonly string[];
+  /** Has no default and is absent until set, so it is not asserted present. */
+  optional?: boolean;
+  /** Rejects zero as well as negatives. Some counts legitimately allow zero. */
+  positive?: boolean;
+  describe: string;
+}
+
+/**
+ * Naming rule: a vendor's own credential or endpoint keeps the vendor's name,
+ * because that is what users already have exported. Everything that is a nimbus
+ * concept is namespaced — `AGENT_MODEL` would collide the first time nimbus
+ * runs in CI beside another agent.
+ */
+export const SETTINGS: readonly Setting[] = [
+  // ── Bootstrap ─────────────────────────────────────────────────────
+  { key: '$home', env: 'NIMBUS_HOME', type: 'string',
+    describe: 'Root for config, credentials and sessions. Must be absolute.' },
+  { key: '$cache', env: 'NIMBUS_CACHE_DIR', type: 'string',
+    describe: 'Where worktrees and repo clones live. Safe to delete at any time.' },
+
+  // ── Model ─────────────────────────────────────────────────────────
+  { key: 'apiKey', env: 'OPENROUTER_API_KEY', type: 'string', secret: true,
+    describe: 'OpenRouter credential used for every model call.' },
+  { key: 'model', env: 'NIMBUS_MODEL', type: 'string',
+    describe: 'Model used for review passes.' },
+  { key: 'maxSteps', env: 'NIMBUS_MAX_STEPS', type: 'number', positive: true,
+    describe: 'Ceiling on agent steps per run.' },
+  { key: 'maxCost', env: 'NIMBUS_MAX_COST', type: 'number', positive: true,
+    describe: 'Ceiling on spend per run, in dollars.' },
+  { key: 'systemPrompt', type: 'string', describe: 'Reviewer instructions.' },
+  { key: 'name', type: 'string', describe: 'Display name.' },
+  { key: 'outputMode', type: 'enum', values: ['text', 'json', 'quiet'],
+    describe: 'How findings are rendered.' },
+
+  // ── Sessions ──────────────────────────────────────────────────────
+  { key: 'sessionEnabled', env: 'NIMBUS_SESSIONS', type: 'boolean',
+    describe: 'Write a JSONL transcript per run.' },
+  { key: 'sessionDir', env: 'NIMBUS_SESSION_DIR', type: 'string',
+    describe: 'Where transcripts are written.' },
+  { key: 'sessionRetention', env: 'NIMBUS_SESSION_RETENTION', type: 'number',
+    describe: 'Keep only the newest N transcripts. 0 keeps every one.' },
+
+  // ── Memory ────────────────────────────────────────────────────────
+  { key: 'memory.enabled', env: 'NIMBUS_MEMORY', type: 'boolean',
+    describe: 'Recall and capture long-term memory.' },
+  { key: 'memory.backend', env: 'NIMBUS_MEMORY_BACKEND', type: 'enum',
+    values: ['platform', 'oss'], describe: 'Hosted Mem0, or self-hosted Qdrant.' },
+  { key: 'memory.userId', env: 'NIMBUS_USER_ID', type: 'string',
+    describe: 'Identity memories are keyed on across every repository.' },
+  { key: 'memory.agentId', env: 'NIMBUS_AGENT_ID', type: 'string',
+    describe: 'Lets several agents share one user namespace.' },
+  { key: 'memory.topK', env: 'NIMBUS_MEMORY_TOP_K', type: 'number', positive: true,
+    describe: 'Memories recalled into the prompt per run.' },
+  { key: 'memory.threshold', env: 'NIMBUS_MEMORY_THRESHOLD', type: 'number', optional: true,
+    describe: 'Minimum relevance score for a recalled memory.' },
+  { key: 'memory.autoCapture', env: 'NIMBUS_MEMORY_CAPTURE', type: 'boolean',
+    describe: 'Write what each run taught us back to memory.' },
+
+  { key: 'memory.platform.apiKey', env: 'MEM0_API_KEY', type: 'string', secret: true,
+    describe: 'Hosted Mem0 credential.' },
+  { key: 'memory.platform.host', env: 'MEM0_HOST', type: 'string', optional: true,
+    describe: 'Hosted Mem0 endpoint.' },
+
+  { key: 'memory.oss.openRouterApiKey', type: 'string', secret: true,
+    describe: 'Credential for fact extraction. Inherits apiKey when unset.' },
+  { key: 'memory.oss.qdrantUrl', env: 'QDRANT_URL', type: 'string',
+    describe: 'Qdrant endpoint for the self-hosted backend.' },
+  { key: 'memory.oss.qdrantApiKey', env: 'QDRANT_API_KEY', type: 'string', secret: true,
+    optional: true, describe: 'Qdrant credential.' },
+  { key: 'memory.oss.overrides', type: 'json', optional: true,
+    describe: 'Raw mem0 MemoryConfig fragments, merged last.' },
+  { key: 'memory.oss.collectionName', env: 'NIMBUS_QDRANT_COLLECTION', type: 'string',
+    describe: 'Qdrant collection holding memories.' },
+  { key: 'memory.oss.extractionModel', env: 'NIMBUS_EXTRACTION_MODEL', type: 'string',
+    describe: 'Model Mem0 uses to distil facts, via OpenRouter.' },
+  { key: 'memory.oss.embeddingProvider', env: 'NIMBUS_EMBEDDER', type: 'enum',
+    values: ['ollama', 'openai'], describe: 'Where embeddings come from.' },
+  { key: 'memory.oss.embeddingModel', env: 'NIMBUS_EMBEDDING_MODEL', type: 'string',
+    describe: 'Embedding model. Must agree with the dimensions below.' },
+  { key: 'memory.oss.embeddingDims', env: 'NIMBUS_EMBEDDING_DIMS', type: 'number',
+    positive: true, describe: 'Vector size. Qdrant fixes this at collection creation.' },
+  { key: 'memory.oss.ollamaUrl', env: 'OLLAMA_URL', type: 'string',
+    describe: 'Ollama endpoint for local embeddings.' },
+  { key: 'memory.oss.openAiApiKey', env: 'OPENAI_API_KEY', type: 'string', secret: true,
+    describe: 'OpenAI credential, used only for embeddings.' },
+
+  // ── Integrations (read before they are wired, so the key set is complete) ──
+  { key: 'github.token', env: 'GH_TOKEN', type: 'string', secret: true,
+    describe: 'GitHub token. Falls back to the gh CLI keyring.' },
+  { key: 'linear.apiKey', env: 'LINEAR_API_KEY', type: 'string', secret: true,
+    describe: 'Read-scoped Linear key for acceptance-criteria assessment.' },
+];
+
+export const SETTINGS_BY_KEY = new Map(SETTINGS.map((s) => [s.key, s]));
+const SETTINGS_BY_ENV = new Map(SETTINGS.filter((s) => s.env).map((s) => [s.env as string, s]));
+
+/**
+ * Every environment variable nimbus reads. Derived, so it cannot drift from the
+ * settings it describes — which is the whole point of this file. It scopes what
+ * `~/.nimbus/.env` is allowed to inject: that file configures nimbus, not the
+ * process it happens to be running in.
+ */
+export const OWNED_ENV_KEYS: readonly string[] = SETTINGS.map((s) => s.env).filter(
+  (e): e is string => Boolean(e),
+);
+
+export function isOwnedEnvKey(key: string): boolean {
+  return SETTINGS_BY_ENV.has(key);
+}
+
+export function coerce(setting: Setting, raw: string): unknown {
+  switch (setting.type) {
+    case 'number': {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) throw new Error(`${setting.env ?? setting.key} must be a number, got: ${raw}`);
+      if (setting.positive && n <= 0) {
+        throw new Error(`${setting.env ?? setting.key} must be a positive number, got: ${raw}`);
+      }
+      if (!setting.positive && n < 0) {
+        throw new Error(`${setting.env ?? setting.key} must be zero or positive, got: ${raw}`);
+      }
+      return n;
+    }
+    case 'boolean':
+      return !['0', 'false', 'no', 'off', ''].includes(raw.toLowerCase());
+    case 'enum':
+      if (!setting.values?.includes(raw)) {
+        throw new Error(
+          `${setting.env ?? setting.key} must be one of ${setting.values?.join(' | ')}, got: ${raw}`,
+        );
+      }
+      return raw;
+    case 'json':
+      try {
+        return JSON.parse(raw);
+      } catch {
+        throw new Error(`${setting.env ?? setting.key} must be valid JSON`);
+      }
+    default:
+      return raw;
+  }
+}
