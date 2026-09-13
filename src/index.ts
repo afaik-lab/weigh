@@ -9,9 +9,11 @@
 export { runAgent, runAgentWithRetry } from './agent.js';
 export type { AgentEvent, ChatMessage } from './agent.js';
 export { loadConfig } from './config.js';
+export { paths, nimbusHome, ensureDir } from './paths.js';
+export { loadNimbusEnv, suspectEnvKeys } from './env.js';
 export type { AgentConfig } from './config.js';
 export type { RunOptions } from './agent.js';
-export { tools, createTools } from './tools/index.js';
+export { tools, MUTATING_TOOLS } from './tools/index.js';
 export {
   initSessionDir,
   loadSession,

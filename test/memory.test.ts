@@ -11,8 +11,6 @@ import {
   resolveScope,
 } from '../src/memory/index.js';
 import type { MemoryRecord, MemoryScope, MemoryStore } from '../src/memory/index.js';
-import { createMemoryTools } from '../src/tools/memory.js';
-import { createTools } from '../src/tools/index.js';
 import { runMemoryCommand } from '../src/memory-cli.js';
 
 const SCOPE: MemoryScope = { userId: 'ada', agentId: 'nimbus', runId: 'session-1' };
@@ -291,55 +289,6 @@ describe('recall and capture', () => {
   });
 });
 
-describe('memory tools', () => {
-  test('memory_search returns scored memories', async () => {
-    const store = new FakeMemoryStore();
-    store.records = [{ id: '1', memory: 'deploys from release', score: 0.912345 }];
-    const tools = createMemoryTools(store, SCOPE);
-
-    const result: any = await run(byName(tools, 'memory_search'), { query: 'deploys', limit: 5 });
-    expect(result.count).toBe(1);
-    expect(result.memories[0]).toEqual({ memory: 'deploys from release', score: 0.912 });
-  });
-
-  test('memory_add stores verbatim, skipping a second extraction pass', async () => {
-    const store = new FakeMemoryStore();
-    const tools = createMemoryTools(store, SCOPE);
-
-    const result: any = await run(byName(tools, 'memory_add'), { content: 'prefers pnpm', category: 'preferences' });
-    expect(result.stored).toBe(true);
-
-    const [messages, scope, options] = store.calls[0]!.args;
-    expect(messages).toEqual([{ role: 'assistant', content: 'prefers pnpm' }]);
-    expect(scope).toEqual(SCOPE);
-    expect(options.infer).toBe(false);
-    expect(options.metadata).toMatchObject({ source: 'memory_add', category: 'preferences' });
-  });
-
-  test('tools report backend failures to the model rather than throwing', async () => {
-    const store = new FakeMemoryStore();
-    store.failWith = new Error('rate limited');
-    const tools = createMemoryTools(store, SCOPE);
-
-    expect((await run(byName(tools, 'memory_search'), { query: 'x' })).error).toContain('rate limited');
-    expect((await run(byName(tools, 'memory_add'), { content: 'x' })).error).toContain('rate limited');
-  });
-
-  test('a disabled store explains itself instead of silently returning nothing', async () => {
-    const tools = createMemoryTools(new NullMemoryStore('MEM0_API_KEY is not set'), SCOPE);
-    const result: any = await run(byName(tools, 'memory_search'), { query: 'x' });
-    expect(result.error).toContain('MEM0_API_KEY is not set');
-  });
-
-  test('createTools appends the memory tools to the base set', () => {
-    const all = createTools(new FakeMemoryStore(), SCOPE);
-    const names = all.map((t: any) => t.function?.name ?? t.config?.type);
-    expect(names).toContain('file_read');
-    expect(names).toContain('memory_search');
-    expect(names).toContain('memory_add');
-    expect(new Set(names).size).toBe(names.length);
-  });
-});
 
 describe('memory command', () => {
   const captureStdout = () => {

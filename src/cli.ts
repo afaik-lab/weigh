@@ -2,7 +2,13 @@
 // Must be first: it silences a dependency's stdout banner, and only works if it
 // runs before the modules below are evaluated. See src/quiet.ts.
 import './quiet.js';
+import { loadNimbusEnv } from './env.js';
 import { parseArgs } from 'util';
+
+// Before any config is read: nimbus's own credentials outrank whatever the
+// working directory's .env injected. See src/env.ts.
+loadNimbusEnv();
+
 import { loadConfig } from './config.js';
 import { runAgentWithRetry, type AgentEvent } from './agent.js';
 import { initSessionDir, loadSession, saveMessage, newSessionPath, sessionId, pruneSessions } from './session.js';

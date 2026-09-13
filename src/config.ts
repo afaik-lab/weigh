@@ -1,6 +1,6 @@
 import { readFileSync, existsSync } from 'fs';
-import { resolve } from 'path';
 import { userInfo } from 'os';
+import { paths } from './paths.js';
 
 function positiveNumber(name: string, raw: string): number {
   const n = Number(raw);
@@ -114,7 +114,9 @@ const DEFAULTS: AgentConfig = {
   ].join('\n'),
   maxSteps: 20,
   maxCost: 1.0,
-  sessionDir: '.sessions',
+  // Resolved lazily below — the default must follow NIMBUS_HOME, and a literal
+  // here would write transcripts into whatever repo you happened to run in.
+  sessionDir: '',
   sessionEnabled: true,
   // Unlimited by default — transcripts are small, and silently deleting the
   // only local record of a run should be something you opt into.
@@ -153,7 +155,7 @@ export function loadConfig(
 ): AgentConfig {
   let config: AgentConfig = structuredClone(DEFAULTS);
 
-  const configPath = resolve('agent.config.json');
+  const configPath = paths.config();
   if (existsSync(configPath)) {
     const file = JSON.parse(readFileSync(configPath, 'utf-8'));
     config = mergeConfig(config, file);
@@ -215,6 +217,8 @@ export function loadConfig(
   // The OSS extractor reuses the agent's OpenRouter credentials.
   if (!config.memory.oss.openRouterApiKey) config.memory.oss.openRouterApiKey = config.apiKey;
 
+  if (!config.sessionDir) config.sessionDir = paths.sessions();
+
   // Fill the embedder defaults last, once the provider is finally known — so
   // switching provider does not strand you with the other one's dimensions.
   const embedderDefaults = EMBEDDER_DEFAULTS[config.memory.oss.embeddingProvider];
@@ -227,7 +231,7 @@ export function loadConfig(
 
 /** Did agent.config.json pin a backend? Env/CLI still win over it. */
 function hasExplicitBackend(): boolean {
-  const configPath = resolve('agent.config.json');
+  const configPath = paths.config();
   if (!existsSync(configPath)) return false;
   try {
     return Boolean(JSON.parse(readFileSync(configPath, 'utf-8'))?.memory?.backend);

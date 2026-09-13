@@ -2,7 +2,7 @@ import { OpenRouter } from '@openrouter/agent';
 import type { Item } from '@openrouter/agent';
 import { stepCountIs, maxCost } from '@openrouter/agent/stop-conditions';
 import type { AgentConfig } from './config.js';
-import { createTools } from './tools/index.js';
+import { tools } from './tools/index.js';
 import { capture, createMemoryStore, formatMemories, recall, resolveScope } from './memory/index.js';
 import type { MemoryStore } from './memory/index.js';
 
@@ -75,7 +75,7 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
     model: config.model,
     instructions,
     input: input as string | Item[],
-    tools: createTools(store, scope),
+    tools,
     stopWhen: [stepCountIs(config.maxSteps), maxCost(config.maxCost)],
   });
 

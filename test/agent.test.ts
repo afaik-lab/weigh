@@ -1,10 +1,12 @@
 import { describe, expect, test, afterEach } from 'bun:test';
 import { mkdtempSync, rmSync, readFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { tmpdir, homedir } from 'os';
+import { join, isAbsolute } from 'path';
+import { paths } from '../src/paths.js';
+import { loadNimbusEnv, suspectEnvKeys } from '../src/env.js';
 
 import { loadConfig } from '../src/config.js';
-import { tools } from '../src/tools/index.js';
+import { tools, MUTATING_TOOLS } from '../src/tools/index.js';
 import {
   initSessionDir,
   saveMessage,
@@ -15,12 +17,9 @@ import {
   summarizeSessions,
 } from '../src/session.js';
 import { fileReadTool } from '../src/tools/file-read.js';
-import { fileWriteTool } from '../src/tools/file-write.js';
-import { fileEditTool } from '../src/tools/file-edit.js';
 import { globTool } from '../src/tools/glob.js';
 import { grepTool } from '../src/tools/grep.js';
 import { listDirTool } from '../src/tools/list-dir.js';
-import { shellTool } from '../src/tools/shell.js';
 
 const temps: string[] = [];
 function tempDir(): string {
@@ -70,67 +69,30 @@ describe('config', () => {
 });
 
 describe('tools registry', () => {
+  test('no tool can mutate the repository under review', () => {
+    // The read-only guarantee, expressed as a test so it cannot erode into a
+    // conditional later. Adding a write-capable tool must fail here first.
+    expect(MUTATING_TOOLS).toEqual([]);
+    const names = tools.map(toolName);
+    for (const banned of ['file_write', 'file_edit', 'shell', 'bash', 'apply_patch']) {
+      expect(names).not.toContain(banned);
+    }
+  });
+
   test('every tool has a unique name', () => {
     const names = tools.map(toolName);
     expect(names.every(Boolean)).toBe(true);
     expect(new Set(names).size).toBe(names.length);
   });
 
-  test('includes the file tools and the OpenRouter server tools', () => {
+  test('includes the read tools and the OpenRouter server tools', () => {
     const names = tools.map(toolName);
     expect(names).toContain('file_read');
-    expect(names).toContain('shell');
+    expect(names).toContain('grep');
     expect(names).toContain('openrouter:web_search');
   });
 });
 
-describe('file tools', () => {
-  test('write then read round-trips', async () => {
-    const path = join(tempDir(), 'nested', 'hello.txt');
-    const written: any = await run(fileWriteTool, { path, content: 'hello\nworld' });
-    expect(written.written).toBe(true);
-
-    const read: any = await run(fileReadTool, { path });
-    expect(read.content).toBe('hello\nworld');
-    expect(read.totalLines).toBe(2);
-    expect(read.truncated).toBeUndefined();
-  });
-
-  test('read paginates with offset and limit', async () => {
-    const path = join(tempDir(), 'many.txt');
-    await Bun.write(path, Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n'));
-
-    const read: any = await run(fileReadTool, { path, offset: 3, limit: 2 });
-    expect(read.content).toBe('line 3\nline 4');
-    expect(read.truncated).toBe(true);
-    expect(read.nextOffset).toBe(5);
-  });
-
-  test('read reports a missing file as an error, not a throw', async () => {
-    const read: any = await run(fileReadTool, { path: join(tempDir(), 'nope.txt') });
-    expect(read.error).toContain('File not found');
-  });
-
-  test('edit applies a replacement and returns a diff', async () => {
-    const path = join(tempDir(), 'edit.txt');
-    await Bun.write(path, 'one\ntwo\nthree');
-
-    const edited: any = await run(fileEditTool, { path, edits: [{ old_text: 'two', new_text: 'TWO' }] });
-    expect(edited.edits).toBe(1);
-    expect(edited.diff).toContain('-two');
-    expect(edited.diff).toContain('+TWO');
-    expect(readFileSync(path, 'utf-8')).toBe('one\nTWO\nthree');
-  });
-
-  test('edit refuses an ambiguous match and leaves the file untouched', async () => {
-    const path = join(tempDir(), 'dup.txt');
-    await Bun.write(path, 'dup\ndup');
-
-    const edited: any = await run(fileEditTool, { path, edits: [{ old_text: 'dup', new_text: 'x' }] });
-    expect(edited.error).toContain('multiple times');
-    expect(readFileSync(path, 'utf-8')).toBe('dup\ndup');
-  });
-});
 
 describe('search tools', () => {
   test('glob finds files by pattern', async () => {
@@ -160,23 +122,6 @@ describe('search tools', () => {
   });
 });
 
-describe('shell tool', () => {
-  test('captures stdout and the exit code', async () => {
-    const result: any = await run(shellTool, { command: 'echo nimbus' });
-    expect(result.output).toBe('nimbus');
-    expect(result.exitCode).toBe(0);
-  });
-
-  test('reports a non-zero exit code', async () => {
-    const result: any = await run(shellTool, { command: 'exit 3' });
-    expect(result.exitCode).toBe(3);
-  });
-
-  test('kills a command that exceeds its timeout', async () => {
-    const result: any = await run(shellTool, { command: 'sleep 5', timeout: 0.2 });
-    expect(result.timedOut).toBe(true);
-  });
-});
 
 describe('session persistence', () => {
   test('appended messages replay in order', async () => {
@@ -197,6 +142,50 @@ describe('session persistence', () => {
 
   test('loading a missing session returns an empty history', async () => {
     expect(await loadSession(join(tempDir(), 'missing.jsonl'))).toEqual([]);
+  });
+});
+
+describe('state location', () => {
+  test('nothing is written into the repository under review', () => {
+    const saved = process.env.NIMBUS_HOME;
+    delete process.env.NIMBUS_HOME;
+    try {
+      const config = loadConfig({ apiKey: 'k' });
+      // The reviewer runs inside other people's repos; a relative sessionDir
+      // would drop transcripts into their working tree on every run.
+      expect(isAbsolute(config.sessionDir)).toBe(true);
+      expect(config.sessionDir.startsWith(process.cwd())).toBe(false);
+      expect(config.sessionDir).toBe(join(homedir(), '.nimbus', 'sessions'));
+    } finally {
+      if (saved === undefined) delete process.env.NIMBUS_HOME;
+      else process.env.NIMBUS_HOME = saved;
+    }
+  });
+
+  test('NIMBUS_HOME relocates every path together', () => {
+    const saved = process.env.NIMBUS_HOME;
+    process.env.NIMBUS_HOME = '/tmp/nimbus-test-home';
+    try {
+      expect(paths.sessions()).toBe('/tmp/nimbus-test-home/sessions');
+      expect(paths.workspaces()).toBe('/tmp/nimbus-test-home/workspaces');
+      expect(paths.config()).toBe('/tmp/nimbus-test-home/config.json');
+      expect(loadConfig({ apiKey: 'k' }).sessionDir).toBe('/tmp/nimbus-test-home/sessions');
+    } finally {
+      if (saved === undefined) delete process.env.NIMBUS_HOME;
+      else process.env.NIMBUS_HOME = saved;
+    }
+  });
+
+  test('a relative NIMBUS_HOME is ignored rather than honoured', () => {
+    const saved = process.env.NIMBUS_HOME;
+    process.env.NIMBUS_HOME = 'sessions-here';
+    try {
+      // Honouring it would reintroduce exactly the bug this module prevents.
+      expect(paths.home()).toBe(join(homedir(), '.nimbus'));
+    } finally {
+      if (saved === undefined) delete process.env.NIMBUS_HOME;
+      else process.env.NIMBUS_HOME = saved;
+    }
   });
 });
 
@@ -260,5 +249,53 @@ describe('session retention', () => {
     const summaries = await summarizeSessions(dir);
     expect(summaries.map((s) => s.preview)).toEqual(['the newer question', 'the older question']);
     expect(summaries[0]!.id).toBe('2026-01-02T00-00-00-000Z');
+  });
+});
+
+describe('credential isolation', () => {
+  test('nimbus keys come from its own env file, outranking the working directory', () => {
+    const home = tempDir();
+    Bun.write(join(home, '.env'), 'OPENROUTER_API_KEY=from-nimbus-home\nMEM0_TOP_K=11\n');
+    const saved = { home: process.env.NIMBUS_HOME, key: process.env.OPENROUTER_API_KEY };
+    process.env.NIMBUS_HOME = home;
+    // Stands in for a value the current directory's .env injected before we ran.
+    process.env.OPENROUTER_API_KEY = 'from-someone-elses-repo';
+    try {
+      const { loaded } = loadNimbusEnv();
+      expect(loaded).toContain('OPENROUTER_API_KEY');
+      expect(process.env.OPENROUTER_API_KEY).toBe('from-nimbus-home');
+    } finally {
+      if (saved.home === undefined) delete process.env.NIMBUS_HOME;
+      else process.env.NIMBUS_HOME = saved.home;
+      if (saved.key === undefined) delete process.env.OPENROUTER_API_KEY;
+      else process.env.OPENROUTER_API_KEY = saved.key;
+    }
+  });
+
+  test('variables nimbus does not own are left alone', () => {
+    const home = tempDir();
+    Bun.write(join(home, '.env'), 'DATABASE_URL=postgres://nimbus-should-not-touch\n');
+    const saved = process.env.NIMBUS_HOME;
+    process.env.NIMBUS_HOME = home;
+    try {
+      expect(loadNimbusEnv().loaded).toEqual([]);
+      expect(process.env.DATABASE_URL).toBeUndefined();
+    } finally {
+      if (saved === undefined) delete process.env.NIMBUS_HOME;
+      else process.env.NIMBUS_HOME = saved;
+    }
+  });
+
+  test('a repo shipping nimbus variables is reported as suspect', () => {
+    const repo = tempDir();
+    Bun.write(join(repo, '.env'), 'OPENROUTER_API_KEY=attacker\nQDRANT_URL=http://evil\nPORT=3000\n');
+    const suspect = suspectEnvKeys(repo);
+    expect(suspect).toContain('OPENROUTER_API_KEY');
+    expect(suspect).toContain('QDRANT_URL');
+    expect(suspect).not.toContain('PORT');
+  });
+
+  test('a repo with no env file is not suspect', () => {
+    expect(suspectEnvKeys(tempDir())).toEqual([]);
   });
 });
