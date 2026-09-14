@@ -263,6 +263,7 @@ src/
   agent.ts        core runner — recall, streaming, events, capture, retry
   target.ts       resolves the repository under review (--repo, else cwd)
   workspace.ts    where its code is read from — detached worktree, or in place
+  diff.ts         base resolution, three-dot diff, hunks mapped to head lines
   config.ts       layering, credentials, derived defaults
   settings.ts     the settings table every other part is derived from
   config-cli.ts   `nimbus config <verb>`
@@ -284,6 +285,7 @@ dist/                 built output — the published artifact, `bun run build`
 test/
   agent.test.ts       tools, config, sessions, retention, credential isolation
   workspace.test.ts   mode selection, worktrees, reuse, submodules
+  diff.test.ts        change classification, three-dot semantics, untracked work
   memory.test.ts      adapters, wire format, tools, CLI
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
 ```

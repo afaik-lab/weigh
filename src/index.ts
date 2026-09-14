@@ -24,6 +24,8 @@ export { createTools, MUTATING_TOOLS } from './tools/index.js';
 export { confine, display } from './tools/root.js';
 export { resolveTarget } from './target.js';
 export type { Target } from './target.js';
+export { collectDiff, defaultBase, workingState } from './diff.js';
+export type { Diff, DiffRequest, ChangedFile, Hunk, FileStatus, WorkingState } from './diff.js';
 export { createWorkspace } from './workspace.js';
 export type { Workspace, WorkspaceMode, WorkspaceRequest } from './workspace.js';
 export {
