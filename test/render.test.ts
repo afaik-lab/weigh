@@ -1,0 +1,278 @@
+import { describe, expect, test } from 'bun:test';
+import { Finding, FindingSet, StaticFiles, Verdict, type ReportedFinding } from '../src/findings.js';
+import { Palette, ReviewRenderer, ellipsise, packSegments, wrap, type RunFooter } from '../src/render.js';
+
+const PATH = 'src/total.ts';
+const FILE = ['export function total(items: Item[]): number {', '  let sum = 0;', '  return sum;', '}'].join('\n');
+
+function reported(over: Partial<ReportedFinding> = {}): ReportedFinding {
+  return {
+    severity: 'high',
+    category: 'correctness',
+    title: 'Integer overflow on large quantities',
+    body: 'price times qty can exceed Number.MAX_SAFE_INTEGER, and the result is silently wrong rather than an error the caller can see.',
+    path: PATH,
+    line: 3,
+    evidence: [{ path: PATH, line: 3, snippet: '  return sum;' }],
+    confidence: 0.8,
+    ...over,
+  };
+}
+
+const finding = (over: Partial<ReportedFinding> = {}) =>
+  Finding.from(reported(over), new StaticFiles({ [PATH]: FILE }));
+
+const footer: RunFooter = {
+  coverage: 'read 1 of 1 changed files',
+  coverageRatio: 1,
+  model: 'openai/gpt-5-mini',
+  channel: 'report_tool',
+  modelCalls: 3,
+  inputTokens: 1000,
+  outputTokens: 200,
+  cachedTokens: 0,
+  cost: 0.01,
+  durationMs: 4000,
+  base: 'main',
+  baseSha: 'abcdef1234567890',
+  head: 'working tree',
+};
+
+const plain = (columns = 80) => new ReviewRenderer(Palette.plain(), columns);
+const groups = (...findings: Finding[]) => new FindingSet(findings).bySeverity();
+const verdictOf = (...findings: Finding[]) => Verdict.from(undefined, new FindingSet(findings));
+
+/** `review()` with the verdict the findings themselves imply. */
+function render(renderer: ReviewRenderer, summary: string, findings: Finding[], over: Partial<RunFooter> = {}) {
+  return renderer.review(summary, groups(...findings), verdictOf(...findings), { ...footer, ...over });
+}
+
+describe('colour, and when to use it', () => {
+  test('a TTY gets colour', () => {
+    expect(Palette.for({ isTTY: true }, {}).bold('x')).toContain('[1m');
+  });
+
+  test('a pipe does not', () => {
+    expect(Palette.for({ isTTY: false }, {}).bold('x')).toBe('x');
+  });
+
+  test('NO_COLOR wins over a TTY, whatever its value', () => {
+    // The convention is presence, not truthiness: NO_COLOR= counts.
+    expect(Palette.for({ isTTY: true }, { NO_COLOR: '' }).bold('x')).toBe('x');
+  });
+
+  test('FORCE_COLOR wins over a pipe, so `| less -R` keeps its colour', () => {
+    expect(Palette.for({ isTTY: false }, { FORCE_COLOR: '1' }).bold('x')).toContain('[1m');
+  });
+
+  test('FORCE_COLOR=0 is not a request for colour', () => {
+    expect(Palette.for({ isTTY: false }, { FORCE_COLOR: '0' }).bold('x')).toBe('x');
+  });
+
+  test('severity is the colour, so the two cannot disagree', () => {
+    const p = Palette.for({ isTTY: true }, {});
+    expect(p.severity('critical', 'x')).not.toBe(p.severity('nit', 'x'));
+  });
+});
+
+describe('wrapping', () => {
+  test('breaks on the last word that fits', () => {
+    expect(wrap('one two three four', 9)).toEqual(['one two', 'three', 'four']);
+  });
+
+  test('a word wider than the column is left whole rather than cut', () => {
+    // A 40-character identifier is still the identifier it names.
+    expect(wrap('see averyveryverylongidentifierindeed now', 10)).toEqual([
+      'see',
+      'averyveryverylongidentifierindeed',
+      'now',
+    ]);
+  });
+
+  test('paragraph breaks survive, single newlines do not', () => {
+    expect(wrap('one\ntwo\n\nthree', 40)).toEqual(['one two', '', 'three']);
+  });
+
+  test('nothing in, nothing out', () => {
+    expect(wrap('   ', 40)).toEqual([]);
+  });
+});
+
+describe('packing a footer row', () => {
+  test('breaks on the separator, so no fact is split down the middle', () => {
+    expect(packSegments(['3 call(s)', '75,027 in', '2,171 out', '$0.0089'], 24)).toEqual([
+      '3 call(s) · 75,027 in ·',
+      '2,171 out · $0.0089',
+    ]);
+  });
+
+  test('a segment wider than the column gets its own line rather than a break', () => {
+    expect(packSegments(['short', 'a-very-long-single-segment-indeed'], 10)).toEqual([
+      'short ·',
+      'a-very-long-single-segment-indeed',
+    ]);
+  });
+});
+
+describe('trimming to fit', () => {
+  test('a title loses its end', () => {
+    expect(ellipsise('Coverage credits a failed read', 12)).toBe('Coverage cr…');
+  });
+
+  test('a path loses its start, because the tail is what identifies it', () => {
+    expect(ellipsise('src/tools/file-read.ts:34', 16, 'tail')).toBe('…file-read.ts:34');
+  });
+
+  test('what already fits is left alone', () => {
+    expect(ellipsise('short', 20)).toBe('short');
+  });
+});
+
+describe('the recommendation', () => {
+  test('leads the report, so it is not buried in prose', () => {
+    const out = render(plain(), 'Summary.', [finding()]);
+    expect(out.split('\n')[0]).toContain('BLOCK');
+  });
+
+  test('nothing to fix reads as an approval, not an empty section', () => {
+    const out = render(plain(), '', []);
+    expect(out.split('\n')[0]).toContain('APPROVE');
+    expect(out.split('\n')[0]).toContain('nothing to fix');
+  });
+
+  test('the banner counts what the recommendation rests on', () => {
+    const out = render(plain(), '', [finding(), finding({ severity: 'nit', title: 'Naming' })]);
+    expect(out.split('\n')[0]).toContain('1 high, 1 nit');
+  });
+
+  test('a recommendation its own findings contradict is raised, and said so', () => {
+    // Nobody can act on "approve" printed above a high-severity finding.
+    const set = new FindingSet([finding()]);
+    const verdict = Verdict.from('approve', set);
+    const out = plain().review('', set.bySeverity(), verdict, footer);
+    expect(out).toContain('BLOCK');
+    expect(out).toContain('raised from "approve"');
+  });
+
+  test('a recommendation harsher than the findings is left alone', () => {
+    // The model may know something the severities do not carry.
+    const set = new FindingSet([finding({ severity: 'nit', title: 'Naming' })]);
+    const out = plain().review('', set.bySeverity(), Verdict.from('block', set), footer);
+    expect(out).toContain('BLOCK');
+    expect(out).not.toContain('raised from');
+  });
+});
+
+describe('the headline and the index', () => {
+  test('the first finding is lifted out of the summary prose', () => {
+    const out = render(plain(), 'Some prose that buries the point.', [finding()]);
+    const headline = out.split('\n').find((l) => l.includes('▸'));
+    expect(headline).toContain('#1');
+    expect(headline).toContain('Integer overflow on large quantities');
+  });
+
+  test('one finding needs no index: the headline already named it', () => {
+    const out = render(plain(), '', [finding()]);
+    expect(out.split('Integer overflow').length - 1).toBe(2);
+  });
+
+  test('more than one gets an index, in the order the detail follows', () => {
+    const out = render(plain(), '', [
+      finding({ severity: 'nit', title: 'Naming is inconsistent' }),
+      finding({ severity: 'critical', title: 'Secret in the log line' }),
+    ]);
+    const index = out.split('\n').filter((l) => /^\s*\d\s+(critical|nit)\s/.test(l));
+    expect(index).toHaveLength(2);
+    // Most severe first, and the numbering runs with it.
+    expect(index[0]).toContain('critical');
+    expect(index[0]).toContain('Secret in the log line');
+    expect(index[1]).toContain('nit');
+  });
+
+  test('the index is headed, so its columns need no explaining', () => {
+    const out = render(plain(), '', [finding(), finding({ severity: 'nit', title: 'Naming' })]);
+    expect(out).toContain('severity');
+    expect(out).toContain('location');
+  });
+
+  test('a long path keeps the end that identifies it', () => {
+    const out = render(plain(60), '', [
+      finding({ path: 'packages/server/src/infrastructure/persistence/repository.ts', line: 412 }),
+      finding({ severity: 'nit', title: 'Naming' }),
+    ]);
+    expect(out).toContain('repository.ts:412');
+  });
+});
+
+describe('a recommendation reached without reading', () => {
+  test('is qualified, because an approval is the answer that ends the conversation', () => {
+    const out = plain().review('', groups(), verdictOf(), {
+      ...footer,
+      coverage: 'read 0 of 11 changed files',
+      coverageRatio: 0,
+    });
+    expect(out).toContain('APPROVE');
+    expect(out).toContain('thin ground for a recommendation');
+  });
+
+  test('a review that read its changes is not second-guessed', () => {
+    expect(render(plain(), '', [])).not.toContain('thin ground');
+  });
+});
+
+describe('rendering a review', () => {
+  test('an empty review says so rather than showing an empty section', () => {
+    const out = render(plain(), 'Nothing to report.', []);
+    expect(out).toContain('Nothing to report.');
+    expect(out).toContain('No findings.');
+  });
+
+  test('a finding carries its location, claim, evidence, fix and identity', () => {
+    const out = render(plain(), 'One problem.', [finding({ suggestion: 'add a guard' })]);
+    expect(out).toContain('src/total.ts:3');
+    expect(out).toContain('Integer overflow on large quantities');
+    expect(out).toContain('│   return sum;');
+    expect(out).toContain('fix  add a guard');
+    // The fingerprint is the finding's name across runs; showing it is the
+    // only way anyone notices when it moves.
+    expect(out).toContain(finding().id);
+  });
+
+  test('the body is wrapped, not left to the terminal', () => {
+    const out = render(plain(60), '', [finding()]);
+    const body = out.split('\n').filter((l) => l.includes('MAX_SAFE_INTEGER'));
+    expect(body).toHaveLength(1);
+    expect(body[0]!.length).toBeLessThanOrEqual(60);
+  });
+
+  test('every line fits the terminal, however narrow', () => {
+    for (const columns of [40, 60, 100, 200]) {
+      const out = render(plain(columns), 'A summary that runs on for a while and must fold.', [finding()]);
+      const widest = Math.max(...out.split('\n').map((l) => l.length));
+      expect(widest).toBeLessThanOrEqual(Math.max(48, Math.min(96, columns)));
+    }
+  });
+
+  test('severity groups are headed and counted', () => {
+    const out = render(plain(), '', [finding(), finding({ line: 2, title: 'Another' })]);
+    expect(out).toContain('── high ');
+    expect(out).toContain('2 findings');
+  });
+
+  test('findings are numbered across groups, not within them', () => {
+    // "#3" has to mean one thing, so the counter cannot restart per severity.
+    const out = render(plain(), '', [finding(), finding({ severity: 'nit', title: 'Naming' })]);
+    expect(out).toContain(' 1  src/total.ts');
+    expect(out).toContain(' 2  src/total.ts');
+  });
+
+  test('the footer reports the channel, because the channel is not a given', () => {
+    expect(render(plain(), '', [])).toContain('via report_review tool');
+    expect(render(plain(), '', [], { channel: 'final_answer' })).toContain('via final answer');
+  });
+
+  test('an unreported cost is absent, not $0.0000', () => {
+    const { cost, ...withoutCost } = footer;
+    expect(plain().review('', groups(), verdictOf(), withoutCost)).toContain('cost unreported');
+  });
+});

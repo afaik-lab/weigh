@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   CodeAnchor,
+  Verdict,
   Finding,
   FindingSet,
   StaticFiles,
@@ -218,5 +219,57 @@ describe('normalisation', () => {
     const a = CodeAnchor.of('const a = 1;').fingerprint('x.ts', 'style');
     const b = CodeAnchor.of('  const   a = 1;  ').fingerprint('x.ts', 'style');
     expect(a).toBe(b);
+  });
+});
+
+describe('what the review recommends', () => {
+  const set = (...severities: Array<ReportedFinding['severity']>) =>
+    new FindingSet(severities.map((severity, i) => Finding.from(reported({ severity, line: i + 1 }), files(FILE))));
+
+  test('no findings is an approval', () => {
+    expect(Verdict.from(undefined, set()).level).toBe('approve');
+  });
+
+  test('nits and lows do not hold up a change', () => {
+    expect(Verdict.from(undefined, set('low', 'nit')).level).toBe('approve');
+  });
+
+  test('a medium is work, not a blocker', () => {
+    expect(Verdict.from(undefined, set('medium', 'nit')).level).toBe('needs_work');
+  });
+
+  test('a high is a blocker: it is behaviour a caller will hit', () => {
+    expect(Verdict.from(undefined, set('high')).level).toBe('block');
+  });
+
+  test('a critical blocks however small the rest of the review is', () => {
+    expect(Verdict.from(undefined, set('nit', 'critical')).level).toBe('block');
+  });
+
+  test('the model is taken at its word when its findings allow it', () => {
+    const verdict = Verdict.from('needs_work', set('nit'));
+    expect(verdict.level).toBe('needs_work');
+    expect(verdict.raised).toBe(false);
+  });
+
+  test('a verdict softer than its own findings is raised to them', () => {
+    // "approve" printed above a critical is not a recommendation anyone can
+    // act on, whatever the model meant by it.
+    const verdict = Verdict.from('approve', set('critical'));
+    expect(verdict.level).toBe('block');
+    expect(verdict.reported).toBe('approve');
+    expect(verdict.raised).toBe(true);
+  });
+
+  test('a missing verdict is derived, not a reason to lose the review', () => {
+    const verdict = Verdict.from(undefined, set('medium'));
+    expect(verdict.level).toBe('needs_work');
+    expect(verdict.reported).toBeUndefined();
+    expect(verdict.raised).toBe(false);
+  });
+
+  test('needs_work is spelled for a human in the report', () => {
+    expect(Verdict.from('needs_work', set()).label).toBe('NEEDS WORK');
+    expect(Verdict.from(undefined, set('high')).label).toBe('BLOCK');
   });
 });

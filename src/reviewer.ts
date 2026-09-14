@@ -4,7 +4,7 @@ import { hasToolCall, maxCost, stepCountIs } from '@openrouter/agent/stop-condit
 import { z } from 'zod';
 import type { AgentConfig } from './config.js';
 import { renderContext, type ReviewContext } from './context.js';
-import { FindingSet, WorkspaceFiles, reviewOutputSchema, type ReviewOutput } from './findings.js';
+import { FindingSet, Verdict, WorkspaceFiles, reviewOutputSchema, type ReviewOutput } from './findings.js';
 import { createTools } from './tools/index.js';
 
 /**
@@ -69,6 +69,7 @@ export interface ReviewUsage {
 export interface ReviewResult {
   findings: FindingSet;
   summary: string;
+  verdict: Verdict;
   coverage: CoverageLedger;
   /**
    * Totals across every call the run made, not just the last one.
@@ -94,9 +95,29 @@ export interface ReviewRunOptions {
 }
 
 export type ReviewEvent =
-  | { type: 'tool_call'; name: string; path?: string }
-  | { type: 'reasoning'; delta: string }
+  | { type: 'tool_call'; name: string; detail?: string }
   | { type: 'done'; findings: number };
+
+/**
+ * What a tool call was pointed at, in one line.
+ *
+ * Only what identifies the call: a reader watching a run wants to know which
+ * file is being opened, not the pagination arguments around it.
+ */
+export function describeCall(name: string, rawArguments: string | undefined): string | undefined {
+  if (!rawArguments) return undefined;
+  let args: Record<string, unknown>;
+  try {
+    args = JSON.parse(rawArguments);
+  } catch {
+    // A model that garbles its arguments still made a call worth showing.
+    return undefined;
+  }
+  const path = typeof args.path === 'string' ? args.path : undefined;
+  const pattern = typeof args.pattern === 'string' ? args.pattern : undefined;
+  if (pattern) return path ? `${pattern}  in ${path}` : pattern;
+  return path;
+}
 
 
 /**
@@ -235,6 +256,16 @@ export class Reviewer {
       'Confidence is your own estimate that the finding is real and that you have understood',
       'the code correctly. Below 0.5, you are guessing — investigate further or drop it.',
       '',
+      'Finish with a recommendation on the change as a whole:',
+      '- block: something here will break, lose data, or open a hole. Do not merge as it stands.',
+      '- needs_work: real problems worth fixing, none of them dangerous.',
+      '- approve: nothing to fix, or nothing beyond taste.',
+      'Judge the change, not the count — three nits are an approve, and one critical is a block',
+      'however small the diff.',
+      '',
+      'Open the summary with the thing that matters most. Someone who reads one sentence and',
+      'stops should still know what it is.',
+      '',
       'When you have finished investigating, report every finding with a short summary —',
       'either by calling report_review once, or as your final answer. Do not write the',
       'review as prose. No findings is reported as an empty list, not as silence.',
@@ -242,6 +273,31 @@ export class Reviewer {
       `Repository root: ${context.repo.root}`,
       'Paths you pass to tools are relative to that root.',
     ].join('\n');
+  }
+
+  /**
+   * Reports each completed tool call as the model makes it.
+   *
+   * Never rejects. It is watched by a `Promise.all` that the review also
+   * depends on, so a failure here would take the review down with it — and a
+   * run that produced findings but could not narrate itself is still a good
+   * run. The same catch covers the case where the model call fails: this
+   * reader is left waiting on a stream nobody will close, and its eventual
+   * error must not surface as an unhandled rejection.
+   */
+  private async _streamCalls(
+    result: { getItemsStream(): AsyncIterable<any> },
+    onEvent: (event: ReviewEvent) => void,
+  ): Promise<void> {
+    try {
+      for await (const item of result.getItemsStream()) {
+        if (item.type !== 'function_call' || item.status !== 'completed') continue;
+        const detail = describeCall(item.name, item.arguments);
+        onEvent({ type: 'tool_call', name: item.name, ...(detail && { detail }) });
+      }
+    } catch {
+      // Progress is commentary. Losing it is not losing the review.
+    }
   }
 
   async review(context: ReviewContext, options: ReviewRunOptions = {}): Promise<ReviewResult> {
@@ -287,7 +343,15 @@ export class Reviewer {
       // getText() drives the run to completion, and is also the fallback below.
       // outputText on the response object is undefined on this SDK, which would
       // turn a perfectly good review into "the model returned nothing".
-      const text = await result.getText();
+      //
+      // The item stream is drained alongside it rather than after, because
+      // "after" is when the run has already finished and there is nothing left
+      // to report the progress of. The SDK's stream is reusable, so both
+      // consumers see every item. Only started when someone is listening: an
+      // unwatched run should not pay for a second reader.
+      const text = options.onEvent
+        ? (await Promise.all([result.getText(), this._streamCalls(result, options.onEvent)]))[0]
+        : await result.getText();
       const viaTool = report.output !== undefined;
       const output = report.output ?? new ReviewOutputParser().parse(text);
       const findings = FindingSet.from(output.findings, new WorkspaceFiles(context.repo.root)).deduped();
@@ -297,6 +361,7 @@ export class Reviewer {
       return {
         findings,
         summary: output.summary,
+        verdict: Verdict.from(output.verdict, findings),
         coverage,
         usage: await result.getUsage(),
         durationMs: Date.now() - startedAt,

@@ -70,11 +70,70 @@ export const reportedFindingSchema = z.object({
 });
 export type ReportedFinding = z.infer<typeof reportedFindingSchema>;
 
+/** What the review recommends, mildest first. */
+export const VERDICTS = ['approve', 'needs_work', 'block'] as const;
+export type VerdictLevel = (typeof VERDICTS)[number];
+
 export const reviewOutputSchema = z.object({
   findings: z.array(reportedFindingSchema),
   summary: z.string().describe('Two or three sentences on the change as a whole'),
+  verdict: z
+    .enum(VERDICTS)
+    .optional()
+    .describe('block: do not merge as is. needs_work: real problems, none dangerous. approve: nothing to fix.'),
 });
 export type ReviewOutput = z.infer<typeof reviewOutputSchema>;
+
+/**
+ * The review's recommendation, and the floor its own findings put under it.
+ *
+ * Asked for rather than computed, because whether a change should ship is a
+ * judgement about consequence and the model has the context a rule does not.
+ * But a recommendation that contradicts the findings beneath it is worse than
+ * no recommendation at all — nobody can act on "approve" printed above a
+ * critical — so the findings set a floor the answer is raised to.
+ *
+ * Optional in the schema on purpose. A missing recommendation is derived from
+ * the findings; it is never the reason an otherwise complete review is thrown
+ * away.
+ */
+export class Verdict {
+  private constructor(
+    readonly level: VerdictLevel,
+    /** What the model said, when it said anything. */
+    readonly reported: VerdictLevel | undefined,
+  ) {}
+
+  static from(reported: VerdictLevel | undefined, findings: FindingSet): Verdict {
+    const floor = Verdict._floor(findings);
+    if (!reported) return new Verdict(floor, undefined);
+    const level = VERDICTS.indexOf(reported) >= VERDICTS.indexOf(floor) ? reported : floor;
+    return new Verdict(level, reported);
+  }
+
+  /** The mildest recommendation the findings themselves can support. */
+  private static _floor(findings: FindingSet): VerdictLevel {
+    let floor: VerdictLevel = 'approve';
+    for (const finding of findings) {
+      if (finding.severity === 'critical' || finding.severity === 'high') return 'block';
+      if (finding.severity === 'medium') floor = 'needs_work';
+    }
+    return floor;
+  }
+
+  /** True when the findings overruled a softer answer. */
+  get raised(): boolean {
+    return this.reported !== undefined && this.reported !== this.level;
+  }
+
+  get label(): string {
+    return this.level === 'needs_work' ? 'NEEDS WORK' : this.level.toUpperCase();
+  }
+
+  toJSON(): Record<string, unknown> {
+    return { level: this.level, ...(this.reported && { reported: this.reported }), raised: this.raised };
+  }
+}
 
 /** Where a finding's anchor text is read from. */
 export interface FileSource {

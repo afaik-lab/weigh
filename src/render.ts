@@ -1,0 +1,358 @@
+/**
+ * Turning a review into something readable in a terminal.
+ *
+ * Findings are the product, so the rendering is not cosmetic: a wall of
+ * unwrapped text at a fixed indent is a review nobody reads past the third
+ * entry. Colour carries severity, indentation carries structure, and the
+ * evidence is set apart from the claim so a reader can check one against the
+ * other without parsing prose.
+ */
+import type { Finding, Severity, Verdict, VerdictLevel } from './findings.js';
+
+/** Below this share of changed files read, a recommendation is qualified. */
+const LOW_COVERAGE = 0.5;
+
+/** Widest line we will produce, regardless of how wide the terminal is. */
+const MAX_WIDTH = 96;
+const MIN_WIDTH = 48;
+
+/**
+ * ANSI styling, or nothing at all.
+ *
+ * Every method is a no-op on a plain palette, so callers never branch on
+ * whether colour is in play — the decision is made once, here.
+ */
+export class Palette {
+  private constructor(private readonly _enabled: boolean) {}
+
+  /**
+   * Colour when a human is watching and has not asked us not to.
+   *
+   * NO_COLOR is honoured whatever its value, per the convention; FORCE_COLOR
+   * wins over a non-TTY so `nimbus review | less -R` still has colour when
+   * asked for.
+   */
+  static for(stream: { isTTY?: boolean }, env: NodeJS.ProcessEnv = process.env): Palette {
+    if (env.NO_COLOR !== undefined) return new Palette(false);
+    if (env.FORCE_COLOR !== undefined && env.FORCE_COLOR !== '0') return new Palette(true);
+    return new Palette(Boolean(stream.isTTY));
+  }
+
+  static plain(): Palette {
+    return new Palette(false);
+  }
+
+  private _wrap(code: string, text: string): string {
+    return this._enabled ? `\u001b[${code}m${text}\u001b[0m` : text;
+  }
+
+  bold(text: string): string {
+    return this._wrap('1', text);
+  }
+
+  dim(text: string): string {
+    return this._wrap('2', text);
+  }
+
+  path(text: string): string {
+    return this._wrap('36', text);
+  }
+
+  good(text: string): string {
+    return this._wrap('32', text);
+  }
+
+  /** The recommendation, in the colour of what it recommends. */
+  verdict(level: VerdictLevel, text: string): string {
+    const code: Record<VerdictLevel, string> = { block: '1;31', needs_work: '1;33', approve: '1;32' };
+    return this._wrap(code[level], text);
+  }
+
+  /** Consequence, not decoration: the colour is the severity. */
+  severity(severity: Severity, text: string): string {
+    const code: Record<Severity, string> = {
+      critical: '1;31',
+      high: '31',
+      medium: '33',
+      low: '34',
+      nit: '2',
+    };
+    return this._wrap(code[severity], text);
+  }
+}
+
+/**
+ * Greedy pack of pre-formed segments.
+ *
+ * A footer row is several facts joined by a separator, not prose. Folding it
+ * on spaces puts the break inside "2,171 out"; folding it on the separator
+ * keeps each fact whole.
+ */
+export function packSegments(segments: readonly string[], width: number, separator = ' · '): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const segment of segments) {
+    const candidate = line === '' ? segment : line + separator + segment;
+    if (line !== '' && candidate.length > width) {
+      lines.push(line + separator.trimEnd());
+      line = segment;
+    } else line = candidate;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** Greedy wrap. Words longer than the width are left alone rather than cut. */
+export function wrap(text: string, width: number): string[] {
+  const lines: string[] = [];
+  for (const paragraph of text.split(/\n{2,}/)) {
+    const words = paragraph.split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+    let line = '';
+    for (const word of words) {
+      if (line === '') line = word;
+      else if (line.length + 1 + word.length <= width) line += ` ${word}`;
+      else {
+        lines.push(line);
+        line = word;
+      }
+    }
+    if (line) lines.push(line);
+    lines.push('');
+  }
+  if (lines[lines.length - 1] === '') lines.pop();
+  return lines;
+}
+
+/** Trims to fit, keeping the end — the tail of a path is what identifies it. */
+export function ellipsise(text: string, width: number, keep: 'head' | 'tail' = 'head'): string {
+  if (text.length <= width) return text;
+  if (width <= 1) return '…';
+  return keep === 'head' ? text.slice(0, width - 1) + '…' : '…' + text.slice(text.length - width + 1);
+}
+
+export interface RunFooter {
+  coverage: string;
+  /** Changed files opened, over changed files. Qualifies the recommendation. */
+  coverageRatio: number;
+  model: string;
+  channel: string;
+  modelCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  cost?: number;
+  durationMs: number;
+  base: string;
+  baseSha: string;
+  head: string;
+}
+
+/**
+ * Lays out one review.
+ *
+ * Width and palette are fixed at construction so every method below can treat
+ * them as settled — the alternative is threading a "should I colour this"
+ * question through every call that formats a string.
+ */
+export class ReviewRenderer {
+  private readonly _width: number;
+
+  constructor(
+    private readonly _palette: Palette,
+    columns: number | undefined,
+  ) {
+    this._width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, columns ?? 80));
+  }
+
+  static for(stream: { isTTY?: boolean; columns?: number }): ReviewRenderer {
+    return new ReviewRenderer(Palette.for(stream), stream.columns);
+  }
+
+  review(
+    summary: string,
+    groups: Map<Severity, Finding[]>,
+    verdict: Verdict,
+    footer: RunFooter,
+  ): string {
+    // Numbered once, here, so the index and the detail below cannot disagree
+    // about which finding is #3.
+    const numbered: Array<[number, Finding]> = [];
+    for (const findings of groups.values()) for (const finding of findings) numbered.push([numbered.length + 1, finding]);
+
+    const out: string[] = [this._banner(verdict, numbered.length, groups, footer), ''];
+
+    if (summary.trim()) out.push(...wrap(summary.trim(), this._width), '');
+
+    if (numbered.length === 0) {
+      out.push(this._palette.good('No findings.'), '');
+    } else {
+      // The headline, lifted out of the summary prose. The first finding is
+      // the most severe by construction, and a reader who stops after one line
+      // should be looking at the right one.
+      out.push(...this._headline(numbered[0]![1], numbered[0]![0]), '');
+      // An index earns its space once there is more than one thing to index.
+      if (numbered.length > 1) out.push(...this._index(numbered), '');
+
+      for (const [severity, findings] of groups) {
+        out.push(this._heading(severity, findings.length), '');
+        for (const finding of findings) {
+          const n = numbered.find(([, f]) => f === finding)![0];
+          out.push(...this._finding(finding, n), '');
+        }
+      }
+    }
+
+    out.push(...this._footer(footer));
+    return out.join('\n') + '\n';
+  }
+
+  /** `BLOCK · 1 high, 2 medium` — the recommendation, and what it rests on. */
+  private _banner(
+    verdict: Verdict,
+    total: number,
+    groups: Map<Severity, Finding[]>,
+    footer: RunFooter,
+  ): string {
+    const counts = [...groups].map(([severity, findings]) => `${findings.length} ${severity}`).join(', ');
+    const tail = total === 0 ? 'nothing to fix' : counts;
+    const lines = [`${this._palette.verdict(verdict.level, verdict.label)}  ${this._palette.dim(tail)}`];
+
+    // Saying so is the point: a reader who disagrees needs to know the
+    // recommendation was not the one the reviewer gave.
+    if (verdict.raised) {
+      lines.push(this._palette.dim(`  raised from "${verdict.reported}" — the findings below do not support it`));
+    }
+
+    // A recommendation is only as good as what was read to reach it, and an
+    // approval is where that matters most — it is the answer that ends the
+    // conversation. The coverage line in the footer says the same thing, but
+    // by then the reader has already taken the verdict at face value.
+    if (footer.coverageRatio < LOW_COVERAGE) {
+      lines.push(this._palette.dim(`  ${footer.coverage} — thin ground for a recommendation`));
+    }
+    return lines.join('\n');
+  }
+
+  /** The one finding to read first, set apart from the prose. */
+  private _headline(finding: Finding, n: number): string[] {
+    const marker = this._palette.severity(finding.severity, '▸');
+    const lines = [`${marker} ${this._palette.bold(`#${n}`)} ${this._palette.bold(finding.title)}`];
+    for (const line of wrap(`${finding.path}:${finding.line}`, this._width - 2)) {
+      lines.push(`  ${this._palette.path(line)}`);
+    }
+    return lines;
+  }
+
+  /**
+   * Every finding on one screen, before any of them is argued.
+   *
+   * A reader deciding whether to read the detail wants the shape of the review
+   * first: how many, how bad, and where.
+   */
+  private _index(numbered: ReadonlyArray<[number, Finding]>): string[] {
+    // Never narrower than its own heading: a column labelled "sev" is a column
+    // nobody reads twice.
+    const severityWidth = Math.max(...numbered.map(([, f]) => f.severity.length), 'severity'.length);
+    const gutterWidth = Math.max(...numbered.map(([n]) => `${n}`.length));
+    // The location gets whatever a title needs least, within reason: a path
+    // truncated to nothing is not a location anyone can act on.
+    const fixed = gutterWidth + 2 + severityWidth + 2;
+    const locationWidth = Math.max(16, Math.min(34, this._width - fixed - 24));
+    const titleWidth = this._width - fixed - locationWidth - 2;
+
+    const header = this._palette.dim(
+      `${'#'.padStart(gutterWidth)}  ${'severity'.padEnd(severityWidth)}  ${'location'.padEnd(locationWidth)}  finding`,
+    );
+
+    const rows = numbered.map(([n, finding]) => {
+      const gutter = this._palette.dim(`${n}`.padStart(gutterWidth));
+      const severity = this._palette.severity(finding.severity, finding.severity.padEnd(severityWidth));
+      const where = ellipsise(`${finding.path}:${finding.line}`, locationWidth, 'tail');
+      const title = ellipsise(finding.title, titleWidth);
+      return `${gutter}  ${severity}  ${this._palette.path(where.padEnd(locationWidth))}  ${title}`;
+    });
+    return [header, ...rows];
+  }
+
+  /** `── high ──────────────── 2 findings ──`, severity-coloured. */
+  private _heading(severity: Severity, count: number): string {
+    const tail = `${count} finding${count === 1 ? '' : 's'}`;
+    const label = `── ${severity} `;
+    const fill = Math.max(2, this._width - label.length - tail.length - 4);
+    return (
+      this._palette.severity(severity, this._palette.bold(label)) +
+      this._palette.dim('─'.repeat(fill)) +
+      this._palette.dim(` ${tail} ──`)
+    );
+  }
+
+  /**
+   * One finding: a numbered location line, the claim, the evidence, the fix.
+   *
+   * The number is how a finding is referred to afterwards — "#3 is
+   * intentional" has to mean the same thing here and in a PR comment — so it
+   * sits in the margin where it can be found without reading.
+   */
+  private _finding(finding: Finding, n: number): string[] {
+    const gutter = `${n}`.padStart(2);
+    const indent = ' '.repeat(6);
+    const body = this._width - indent.length;
+    const lines: string[] = [];
+
+    lines.push(
+      `  ${this._palette.bold(gutter)}  ${this._palette.path(`${finding.path}:${finding.line}`)}`,
+      `${indent}${this._palette.bold(finding.title)}`,
+      '',
+    );
+
+    for (const line of wrap(finding.body.trim(), body)) lines.push(line ? indent + line : '');
+
+    for (const cited of finding.evidence) {
+      lines.push('', `${indent}${this._palette.dim(`${cited.path}:${cited.line}`)}`);
+      for (const snippet of cited.snippet.replace(/\t/g, '  ').split('\n')) {
+        lines.push(`${indent}${this._palette.dim('│ ')}${snippet.trimEnd()}`);
+      }
+    }
+
+    if (finding.suggestion) {
+      lines.push('');
+      const wrapped = wrap(finding.suggestion.trim(), body - 5);
+      wrapped.forEach((line, i) => {
+        lines.push(line ? `${indent}${i === 0 ? this._palette.good('fix  ') : '     '}${line}` : '');
+      });
+    }
+
+    // The fingerprint is shown because it is the finding's name across runs.
+    // When P3 starts suppressing what has already been answered, a fingerprint
+    // that moved is the first thing anyone will want to see.
+    lines.push('');
+    const meta = `${finding.category} · confidence ${finding.confidence.toFixed(2)} · ${finding.id}`;
+    for (const line of wrap(meta, body)) lines.push(`${indent}${this._palette.dim(line)}`);
+    return lines;
+  }
+
+  private _footer(f: RunFooter): string[] {
+    const cached = f.cachedTokens ? ` (${f.cachedTokens.toLocaleString()} cached)` : '';
+    const tokens = `${f.inputTokens.toLocaleString()} in${cached} / ${f.outputTokens.toLocaleString()} out`;
+    // Absent rather than zero when the server reported no cost accounting —
+    // a displayed $0.0000 would read as "this was free".
+    const cost = f.cost !== undefined ? `$${f.cost.toFixed(4)}` : 'cost unreported';
+    const rows: Array<[string, string]> = [
+      ['coverage', f.coverage],
+      ['run', `${f.model} · ${f.modelCalls} call(s) · ${tokens} · ${cost} · ${(f.durationMs / 1000).toFixed(1)}s`],
+      ['reported', `via ${f.channel === 'report_tool' ? 'report_review tool' : 'final answer'}`],
+      ['reviewed', `${f.base} ${f.baseSha.slice(0, 8)} → ${f.head}`],
+    ];
+    // Wrapped with a hanging indent like everything else: the run line is the
+    // longest thing nimbus prints, and a terminal narrower than it would fold
+    // it mid-number where the label column gives no clue what it belongs to.
+    const gutter = 11;
+    return rows.flatMap(([label, value]) => {
+      const lines = value.includes(' · ')
+        ? packSegments(value.split(' · '), this._width - gutter)
+        : wrap(value, this._width - gutter);
+      return lines.map((line, i) => this._palette.dim(`${(i === 0 ? label : '').padEnd(gutter)}${line}`));
+    });
+  }
+}

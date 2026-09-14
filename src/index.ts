@@ -27,6 +27,8 @@ export type { Target } from './target.js';
 export {
   SEVERITIES,
   SEVERITY_ORDER,
+  VERDICTS,
+  Verdict,
   CATEGORIES,
   reportedFindingSchema,
   reviewOutputSchema,
@@ -37,7 +39,7 @@ export {
   WorkspaceFiles,
   StaticFiles,
 } from './findings.js';
-export type { ReportedFinding, ReviewOutput, Evidence, Severity, Category, FileSource } from './findings.js';
+export type { ReportedFinding, ReviewOutput, Evidence, Severity, VerdictLevel, Category, FileSource } from './findings.js';
 export { readProfile } from './profile.js';
 export type { RepoProfile } from './profile.js';
 export { buildContext, renderContext } from './context.js';
@@ -47,6 +49,10 @@ export { Reviewer, CoverageLedger, ReviewOutputParser } from './reviewer.js';
 export type { ReviewResult, ReviewRunOptions, ReviewEvent } from './reviewer.js';
 export type { ReviewOptions } from './review-cli.js';
 export { writeOut } from './stdout.js';
+export { Palette, ReviewRenderer, wrap, packSegments, ellipsise } from './render.js';
+export type { RunFooter } from './render.js';
+export { ProgressReporter } from './progress.js';
+export type { ProgressOptions } from './progress.js';
 export { collectDiff, defaultBase, workingState } from './diff.js';
 export type { Diff, DiffRequest, ChangedFile, Hunk, FileStatus, WorkingState } from './diff.js';
 export { createWorkspace } from './workspace.js';

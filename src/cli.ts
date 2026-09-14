@@ -73,6 +73,7 @@ try {
       head: { type: 'string' },
       uncommitted: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
+      'no-progress': { type: 'boolean', default: false },
       'max-steps': { type: 'string' },
       'max-cost': { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
@@ -107,6 +108,7 @@ Options:
       --base <ref>          Compare against this ref (default: the repo's default branch)
       --uncommitted         Review the working tree, uncommitted changes included
       --dry-run             Assemble the review context and print it; no model call
+      --no-progress         Silence the running commentary a review writes to stderr
   -m, --model <model>       Override the model (e.g. anthropic/claude-sonnet-4.6)
       --max-steps <n>       Maximum number of agent steps
       --max-cost <n>        Maximum cost in dollars
@@ -207,6 +209,8 @@ if (positionals[0] === 'review') {
         uncommitted: Boolean(values.uncommitted),
         dryRun: Boolean(values['dry-run']),
         json: Boolean(values.json),
+        quiet: Boolean(values.quiet),
+        noProgress: Boolean(values['no-progress']),
       }),
     );
   } catch (err) {

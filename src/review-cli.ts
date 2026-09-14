@@ -1,7 +1,9 @@
 import { loadConfig, type AgentConfig } from './config.js';
+import { ProgressReporter } from './progress.js';
+import { ReviewRenderer } from './render.js';
 import { buildContext, renderContext, type ReviewContext } from './context.js';
 import { collectDiff, workingState } from './diff.js';
-import type { Finding, Severity } from './findings.js';
+import type { Severity } from './findings.js';
 import { readProfile } from './profile.js';
 import { Reviewer, type ReviewResult } from './reviewer.js';
 import { writeOut } from './stdout.js';
@@ -18,6 +20,9 @@ export interface ReviewOptions {
   model?: string;
   maxSteps?: number;
   maxCost?: number;
+  quiet?: boolean;
+  /** Skip the running commentary on stderr. `--quiet` implies it. */
+  noProgress?: boolean;
 }
 
 /**
@@ -88,6 +93,7 @@ export class ReviewCommand {
   // ── Dry run ───────────────────────────────────────────────────────
 
   private async _showContext(context: ReviewContext): Promise<number> {
+    if (this._options.quiet) return 0;
     if (this._options.json) {
       await writeOut(JSON.stringify({ ...context, rendered: renderContext(context) }) + '\n');
       return 0;
@@ -116,8 +122,21 @@ export class ReviewCommand {
 
   private async _review(context: ReviewContext): Promise<number> {
     const config = this._config();
-    const result = await new Reviewer(config).review(context);
+    const progress = ProgressReporter.for({
+      ...(this._options.quiet !== undefined && { quiet: this._options.quiet }),
+      ...(this._options.noProgress !== undefined && { noProgress: this._options.noProgress }),
+    });
+    progress?.start(
+      `${context.totals.files} file(s) against ${context.repo.base} · ${config.model}`,
+    );
 
+    const result = await new Reviewer(config).review(context, {
+      ...(progress && { onEvent: (event) => progress.handle(event) }),
+    });
+
+    // `--quiet` documents itself as no output and an exit code; the review
+    // still runs, so a caller using it as a gate gets the same answer.
+    if (this._options.quiet) return 0;
     if (this._options.json) {
       await writeOut(JSON.stringify(this._asJson(context, result)) + '\n');
       return 0;
@@ -129,6 +148,7 @@ export class ReviewCommand {
   private _asJson(context: ReviewContext, result: ReviewResult): Record<string, unknown> {
     return {
       repo: context.repo,
+      verdict: result.verdict.toJSON(),
       summary: result.summary,
       findings: result.findings.toJSON(),
       coverage: {
@@ -146,57 +166,23 @@ export class ReviewCommand {
     };
   }
 
-  /**
-   * Findings, grouped by severity and numbered.
-   *
-   * Numbered because the number is how a finding is referred to later —
-   * "#3 is intentional" has to mean the same thing here and in a PR comment.
-   */
+  /** Layout lives in ReviewRenderer; this only supplies the facts. */
   private _render(context: ReviewContext, result: ReviewResult): string {
-    const out: string[] = [];
-    out.push(result.summary.trim(), '');
-
-    if (result.findings.isEmpty) {
-      out.push('No findings.', '');
-    } else {
-      let n = 0;
-      for (const [severity, findings] of result.findings.bySeverity()) {
-        out.push(`${severity}`);
-        for (const finding of findings) out.push(this._renderFinding(finding, ++n));
-        out.push('');
-      }
-    }
-
-    out.push(this._runSummary(context, result));
-    return out.join('\n') + '\n';
-  }
-
-  private _renderFinding(finding: Finding, n: number): string {
-    const lines = [`  ${n}. ${finding.path}:${finding.line}  ${finding.title}`];
-    lines.push(`     ${finding.body.replace(/\n+/g, ' ').trim()}`);
-    for (const cited of finding.evidence) {
-      lines.push(`     ${cited.path}:${cited.line}  ${cited.snippet.trim()}`);
-    }
-    if (finding.suggestion) lines.push(`     suggested: ${finding.suggestion.replace(/\n+/g, ' ').trim()}`);
-    lines.push(`     ${finding.category} · confidence ${finding.confidence.toFixed(2)} · ${finding.id}`);
-    return lines.join('\n');
-  }
-
-  private _runSummary(context: ReviewContext, result: ReviewResult): string {
-    const usage = result.usage;
-    const cached = usage.cachedTokens ? ` (${usage.cachedTokens.toLocaleString()} cached)` : '';
-    const tokens = `${usage.inputTokens.toLocaleString()} in${cached} / ${usage.outputTokens.toLocaleString()} out`;
-    // Absent rather than zero when the server reported no cost accounting —
-    // a displayed $0.0000 would read as "this was free".
-    const cost = usage.cost !== undefined ? `$${usage.cost.toFixed(4)}` : 'cost unreported';
-    return [
-      `coverage    ${result.coverage.describe()}`,
-      `run         ${result.model} · ${usage.modelCalls} call(s) · ${tokens} · ${cost} · ${(result.durationMs / 1000).toFixed(1)}s`,
-      `reported    via ${result.channel === 'report_tool' ? 'report_review tool' : 'final answer'}`,
-      `reviewed    ${context.repo.base} ${context.repo.baseSha.slice(0, 8)} → ${
-        context.repo.uncommitted ? 'working tree' : (context.repo.headSha?.slice(0, 8) ?? '—')
-      }`,
-    ].join('\n');
+    return ReviewRenderer.for(process.stdout).review(result.summary, result.findings.bySeverity(), result.verdict, {
+      coverage: result.coverage.describe(),
+      coverageRatio: result.coverage.ratio,
+      model: result.model,
+      channel: result.channel,
+      modelCalls: result.usage.modelCalls,
+      inputTokens: result.usage.inputTokens,
+      outputTokens: result.usage.outputTokens,
+      cachedTokens: result.usage.cachedTokens,
+      ...(result.usage.cost !== undefined && { cost: result.usage.cost }),
+      durationMs: result.durationMs,
+      base: context.repo.base,
+      baseSha: context.repo.baseSha,
+      head: context.repo.uncommitted ? 'working tree' : (context.repo.headSha?.slice(0, 8) ?? '—'),
+    });
   }
 }
 
