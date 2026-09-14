@@ -243,7 +243,7 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | Env var | Default |
 |---|---|
 | `OPENROUTER_API_KEY` | *(required)* |
-| `NIMBUS_MODEL` | `anthropic/claude-sonnet-4.6` |
+| `NIMBUS_MODEL` | `anthropic/claude-sonnet-5` |
 | `NIMBUS_MAX_STEPS` | `20` |
 | `NIMBUS_MAX_COST` | `1.0` |
 | `NIMBUS_SESSIONS` | `1` — set `0` to stop writing transcripts |
@@ -274,6 +274,7 @@ src/
   diff.ts         base resolution, three-dot diff, hunks mapped to head lines
   profile.ts      what kind of repository this is, read from files on disk
   context.ts      the bundle a review is handed, and how it renders
+  findings.ts     what a review returns, and how a finding identifies itself
   review-cli.ts   `nimbus review`
   stdout.ts       writes that survive a pipe
   config.ts       layering, credentials, derived defaults
@@ -299,6 +300,7 @@ test/
   workspace.test.ts   mode selection, worktrees, reuse, submodules
   diff.test.ts        change classification, three-dot semantics, untracked work
   context.test.ts     repo profile, context assembly, budget and coverage
+  findings.test.ts    anchoring, fingerprint stability, dedupe, output schema
   memory.test.ts      adapters, wire format, tools, CLI
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
 ```

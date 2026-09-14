@@ -127,7 +127,7 @@ function defaultUserId(): string {
 
 const DEFAULTS: AgentConfig = {
   apiKey: '',
-  model: 'anthropic/claude-sonnet-4.6',
+  model: 'anthropic/claude-sonnet-5',
   name: 'nimbus',
   // Placeholder. The reviewer's real instructions arrive with the review
   // engine in P2; what matters now is that it stops advertising tools that no

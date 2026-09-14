@@ -1,0 +1,222 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  CodeAnchor,
+  Finding,
+  FindingSet,
+  StaticFiles,
+  reportedFindingSchema,
+  reviewOutputSchema,
+  type FileSource,
+  type ReportedFinding,
+} from '../src/findings.js';
+
+const PATH = 'src/total.ts';
+const FILE = [
+  'export function total(items: Item[]): number {',
+  '  let sum = 0;',
+  '  for (const item of items) {',
+  '    sum += item.price * item.qty;',
+  '  }',
+  '  return sum;',
+  '}',
+].join('\n');
+
+function reported(over: Partial<ReportedFinding> = {}): ReportedFinding {
+  return {
+    severity: 'high',
+    category: 'correctness',
+    title: 'Integer overflow on large quantities',
+    body: 'price * qty can exceed Number.MAX_SAFE_INTEGER.',
+    path: PATH,
+    line: 4,
+    evidence: [{ path: PATH, line: 4, snippet: 'sum += item.price * item.qty;' }],
+    confidence: 0.8,
+    ...over,
+  };
+}
+
+const files = (content: string) => new StaticFiles({ [PATH]: content });
+const noFiles: FileSource = { read: () => null };
+
+describe('anchoring', () => {
+  test('a meaningful line anchors to itself', () => {
+    expect(CodeAnchor.at(FILE, 4).text).toBe('sum += item.price * item.qty;');
+  });
+
+  test('a line that says nothing widens upward until it does', () => {
+    // Anchoring to `}` alone would give every closing brace in the file one
+    // identity. It widens by one line here and stops, because that is already
+    // enough to tell this brace from the others.
+    expect(CodeAnchor.at(FILE, 5).text).toBe('sum += item.price * item.qty; }');
+    expect(CodeAnchor.at(FILE, 7).text).toBe('return sum; }');
+    expect(CodeAnchor.at(FILE, 5).text).not.toBe(CodeAnchor.at(FILE, 7).text);
+  });
+
+  test('formatting is collapsed, so a reformat is not a different anchor', () => {
+    const reformatted = FILE.replace('  sum += item.price * item.qty;', '\tsum   +=  item.price * item.qty;');
+    expect(CodeAnchor.at(reformatted, 4).text).toBe(CodeAnchor.at(FILE, 4).text);
+  });
+
+  test('a line past the end of the file anchors to nothing rather than throwing', () => {
+    expect(CodeAnchor.at(FILE, 999).isEmpty).toBe(true);
+  });
+});
+
+describe('fingerprints', () => {
+  test('survive the code moving', () => {
+    // One commit on the base branch and every line number shifts. A finding
+    // that cannot recognise itself afterwards is reported again forever.
+    const shifted = ['// a new header comment', '', FILE].join('\n');
+    const before = Finding.from(reported(), files(FILE));
+    const after = Finding.from(reported({ line: 6 }), files(shifted));
+
+    expect(CodeAnchor.at(shifted, 6).text).toBe(CodeAnchor.at(FILE, 4).text);
+    expect(after.id).toBe(before.id);
+    expect(after.isSameAs(before)).toBe(true);
+  });
+
+  test('survive the model rewording the same finding', () => {
+    const first = Finding.from(reported(), files(FILE));
+    const second = Finding.from(
+      reported({ title: 'Possible overflow when multiplying price by quantity', confidence: 0.6 }),
+      files(FILE),
+    );
+    expect(second.isSameAs(first)).toBe(true);
+  });
+
+  test('change when the code the claim rests on changes', () => {
+    const fixed = FILE.replace('sum += item.price * item.qty;', 'sum = safeAdd(sum, item.price * item.qty);');
+    const before = Finding.from(reported(), files(FILE));
+    const after = Finding.from(reported(), files(fixed));
+    expect(after.isSameAs(before)).toBe(false);
+  });
+
+  test('separate two kinds of claim about the same code', () => {
+    const correctness = Finding.from(reported(), files(FILE));
+    const performance = Finding.from(reported({ category: 'performance' }), files(FILE));
+    expect(performance.isSameAs(correctness)).toBe(false);
+  });
+
+  test('separate the same code in two files', () => {
+    const here = Finding.from(reported(), files(FILE));
+    const there = Finding.from(reported({ path: 'src/other.ts' }), new StaticFiles({ 'src/other.ts': FILE }));
+    expect(there.isSameAs(here)).toBe(false);
+  });
+
+  test('a finding citing an unreadable file still gets a stable identity', () => {
+    const first = Finding.from(reported({ path: 'deleted.ts' }), noFiles);
+    const second = Finding.from(reported({ path: 'deleted.ts' }), noFiles);
+    expect(first.isSameAs(second)).toBe(true);
+  });
+
+  test('are derived, never taken from the model', () => {
+    // reportedFindingSchema is what the model must return; an id it chose
+    // would change with its wording, which is what the fingerprint exists to
+    // survive.
+    expect(Object.keys(reportedFindingSchema.shape)).not.toContain('id');
+  });
+});
+
+describe('a set of findings', () => {
+  const make = (over: Partial<ReportedFinding>) => Finding.from(reported(over), files(FILE));
+
+  test('the same defect reported twice is reported once, at its worst', () => {
+    const set = new FindingSet([make({ severity: 'medium', confidence: 0.5 }), make({ severity: 'critical', confidence: 0.4 })]);
+    const deduped = set.deduped();
+    expect(deduped.size).toBe(1);
+    expect(deduped.ranked()[0]!.severity).toBe('critical');
+  });
+
+  test('equally severe duplicates keep the more confident wording', () => {
+    const set = new FindingSet([make({ confidence: 0.4 }), make({ confidence: 0.9 })]);
+    expect(set.deduped().ranked()[0]!.confidence).toBe(0.9);
+  });
+
+  test('different findings are left alone', () => {
+    expect(new FindingSet([make({}), make({ category: 'performance' })]).deduped().size).toBe(2);
+  });
+
+  test('ranking is severity, then confidence, then location', () => {
+    const set = new FindingSet([
+      make({ severity: 'low', category: 'style' }),
+      make({ severity: 'critical', category: 'security' }),
+      make({ severity: 'medium', category: 'testing' }),
+    ]);
+    expect(set.ranked().map((f) => f.severity)).toEqual(['critical', 'medium', 'low']);
+  });
+
+  test('a set is immutable — every operation returns a new one', () => {
+    const set = new FindingSet([make({ confidence: 0.2 }), make({ category: 'performance', confidence: 0.9 })]);
+    const filtered = set.atLeastConfident(0.5);
+    expect(filtered.size).toBe(1);
+    expect(set.size).toBe(2);
+  });
+
+  test('groups by severity for output that leads with what matters', () => {
+    const set = new FindingSet([
+      make({ severity: 'nit', category: 'style' }),
+      make({ severity: 'critical', category: 'security' }),
+      make({ severity: 'nit', category: 'maintainability' }),
+    ]);
+    const groups = set.bySeverity();
+    expect([...groups.keys()]).toEqual(['critical', 'nit']);
+    expect(groups.get('nit')).toHaveLength(2);
+  });
+
+  test('is iterable, and serialises ranked with its identities', () => {
+    const set = new FindingSet([make({ severity: 'low', category: 'style' }), make({ severity: 'critical', category: 'security' })]);
+    expect([...set]).toHaveLength(2);
+    const json = set.toJSON();
+    expect(json[0]!.severity).toBe('critical');
+    expect(json[0]!.id).toHaveLength(16);
+    expect(json[0]!.anchor).toBe('sum += item.price * item.qty;');
+  });
+
+  test('an empty set is a valid answer', () => {
+    const empty = new FindingSet();
+    expect(empty.isEmpty).toBe(true);
+    expect(empty.ranked()).toEqual([]);
+  });
+
+  test('builds straight from what the model reported', () => {
+    const set = FindingSet.from([reported(), reported({ category: 'performance' })], files(FILE));
+    expect(set.size).toBe(2);
+    expect([...set].every((f) => f.id.length === 16)).toBe(true);
+  });
+});
+
+describe('the shape the model must return', () => {
+  test('accepts a well-formed finding', () => {
+    expect(reportedFindingSchema.safeParse(reported()).success).toBe(true);
+  });
+
+  test('refuses a severity or category it was not offered', () => {
+    expect(reportedFindingSchema.safeParse(reported({ severity: 'blocker' as any })).success).toBe(false);
+    expect(reportedFindingSchema.safeParse(reported({ category: 'vibes' as any })).success).toBe(false);
+  });
+
+  test('refuses confidence outside 0 to 1', () => {
+    expect(reportedFindingSchema.safeParse(reported({ confidence: 1.5 })).success).toBe(false);
+  });
+
+  test('requires evidence to be present, even when empty', () => {
+    const { evidence, ...without } = reported();
+    expect(reportedFindingSchema.safeParse(without).success).toBe(false);
+  });
+
+  test('a review with no findings is valid — silence is an answer', () => {
+    expect(reviewOutputSchema.safeParse({ findings: [], summary: 'Small, well-tested change.' }).success).toBe(true);
+  });
+});
+
+describe('normalisation', () => {
+  test('collapses whitespace and trims', () => {
+    expect(CodeAnchor.normalise('  a\t\tb\n  c  ')).toBe('a b c');
+  });
+
+  test('is what makes two spellings of one line one fingerprint', () => {
+    const a = CodeAnchor.of('const a = 1;').fingerprint('x.ts', 'style');
+    const b = CodeAnchor.of('  const   a = 1;  ').fingerprint('x.ts', 'style');
+    expect(a).toBe(b);
+  });
+});

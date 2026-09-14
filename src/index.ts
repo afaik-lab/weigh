@@ -24,6 +24,20 @@ export { createTools, MUTATING_TOOLS } from './tools/index.js';
 export { confine, display } from './tools/root.js';
 export { resolveTarget } from './target.js';
 export type { Target } from './target.js';
+export {
+  SEVERITIES,
+  SEVERITY_ORDER,
+  CATEGORIES,
+  reportedFindingSchema,
+  reviewOutputSchema,
+  evidenceSchema,
+  CodeAnchor,
+  Finding,
+  FindingSet,
+  WorkspaceFiles,
+  StaticFiles,
+} from './findings.js';
+export type { ReportedFinding, ReviewOutput, Evidence, Severity, Category, FileSource } from './findings.js';
 export { readProfile } from './profile.js';
 export type { RepoProfile } from './profile.js';
 export { buildContext, renderContext } from './context.js';
