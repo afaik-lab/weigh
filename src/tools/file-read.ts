@@ -1,7 +1,7 @@
 import { tool } from '@openrouter/agent/tool';
 import { readFile } from 'fs/promises';
 import { z } from 'zod';
-import { confine, display } from './root.js';
+import { confine, type PathRecorder } from './root.js';
 
 const DEFAULT_LINE_LIMIT = 2000;
 const MAX_LINE_CHARS = 2000;
@@ -14,7 +14,7 @@ const IMAGE_MIME: Record<string, string> = {
   webp: 'image/webp',
 };
 
-export const makeFileReadTool = (root: string) =>
+export const makeFileReadTool = (root: string, recorder?: PathRecorder) =>
   tool({
     name: 'file_read',
     description:
@@ -32,6 +32,7 @@ export const makeFileReadTool = (root: string) =>
         const ext = file.split('.').pop()?.toLowerCase() ?? '';
         if (IMAGE_MIME[ext]) {
           const buf = await readFile(file);
+          recorder?.record(path);
           return {
             type: 'image' as const,
             data: buf.toString('base64'),
@@ -40,6 +41,9 @@ export const makeFileReadTool = (root: string) =>
         }
 
         const content = await readFile(file, 'utf-8');
+        // Only now: the path was inside the repo *and* there was something
+        // there to read. A deleted file resolves fine and throws below.
+        recorder?.record(path);
         const lines = content.split('\n');
         const start = offset ? offset - 1 : 0;
         const end = Math.min(start + (limit ?? DEFAULT_LINE_LIMIT), lines.length);
@@ -67,8 +71,8 @@ export const makeFileReadTool = (root: string) =>
           }),
         };
       } catch (err: any) {
-        if (err.code === 'ENOENT') return { error: `File not found: ${display(root, file)}` };
-        if (err.code === 'EACCES') return { error: `Permission denied: ${display(root, file)}` };
+        if (err.code === 'ENOENT') return { error: `File not found: ${path}` };
+        if (err.code === 'EACCES') return { error: `Permission denied: ${path}` };
         return { error: err.message };
       }
     },

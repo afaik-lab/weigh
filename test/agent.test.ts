@@ -244,6 +244,56 @@ describe('path confinement', () => {
     expect(r.ok).toBe(false);
   });
 
+  test('a read that fails does not count as coverage', async () => {
+    const { root } = fixture();
+    const opened: string[] = [];
+    const recorder = { record: (p: string) => opened.push(p) };
+
+    // A deleted file is in the changed set by construction, and confine()
+    // proves only that a path stays inside the repo — not that anything is
+    // there. Crediting it on resolution alone would report a file as read
+    // when nothing was ever seen.
+    const read = makeFileReadTool(root, recorder);
+    expect((await run(read, { path: 'src/deleted.ts' })).error).toContain('File not found');
+    expect(opened).toEqual([]);
+
+    expect((await run(read, { path: 'src/a.ts' })).content).toBe('export const a = 1;');
+    expect(opened).toEqual(['src/a.ts']);
+  });
+
+  test('a grep that fails does not count as coverage', async () => {
+    const { root } = fixture();
+    const opened: string[] = [];
+    const grep = makeGrepTool(root, { record: (p: string) => opened.push(p) });
+
+    expect((await run(grep, { pattern: 'x', path: 'no-such.ts' })).error).toContain('Path not found: no-such.ts');
+    expect(opened).toEqual([]);
+
+    await run(grep, { pattern: 'const', path: 'src/a.ts' });
+    expect(opened).toEqual(['src/a.ts']);
+  });
+
+  test('listing names is not reading content, so it claims no coverage', async () => {
+    // glob and list_dir never see a file's contents. Crediting coverage from
+    // them would report a changed file as looked at on the strength of its
+    // name appearing in a directory listing.
+    const { root } = fixture();
+    expect(makeListDirTool.length).toBe(1);
+    expect(makeGlobTool.length).toBe(1);
+
+    const listed: any = await run(makeListDirTool(root), { path: 'src' });
+    expect(listed.entries).toContain('a.ts');
+  });
+
+  test('a failed read names the path that was asked for', async () => {
+    // display() resolves the longest *existing* prefix, so a missing file came
+    // back as "File not found: src" — true of the directory, useless to a model
+    // trying to work out which path it got wrong.
+    const { root } = fixture();
+    const read = makeFileReadTool(root);
+    expect((await run(read, { path: 'src/deleted.ts' })).error).toBe('File not found: src/deleted.ts');
+  });
+
   test('the tools refuse it too, not just the helper', async () => {
     const { root, outside } = fixture();
     symlinkSync(outside, join(root, 'escape'));

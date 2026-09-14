@@ -275,6 +275,7 @@ src/
   profile.ts      what kind of repository this is, read from files on disk
   context.ts      the bundle a review is handed, and how it renders
   findings.ts     what a review returns, and how a finding identifies itself
+  reviewer.ts     the review loop, coverage accounting, reading the answer
   review-cli.ts   `nimbus review`
   stdout.ts       writes that survive a pipe
   config.ts       layering, credentials, derived defaults
@@ -301,6 +302,7 @@ test/
   diff.test.ts        change classification, three-dot semantics, untracked work
   context.test.ts     repo profile, context assembly, budget and coverage
   findings.test.ts    anchoring, fingerprint stability, dedupe, output schema
+  reviewer.test.ts    coverage accounting, and reading whatever the model sent
   memory.test.ts      adapters, wire format, tools, CLI
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
 ```

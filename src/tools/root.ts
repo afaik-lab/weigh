@@ -15,6 +15,17 @@ import { dirname, isAbsolute, resolve, sep } from 'path';
  */
 export type Confined = { ok: true; path: string } | { ok: false; error: string };
 
+/**
+ * Notified of every path a tool was asked for.
+ *
+ * Coverage has to be counted somewhere, and counting it here — where the path
+ * is already being resolved — makes it a fact about what the tools did rather
+ * than an inference from how the SDK happens to report tool calls.
+ */
+export interface PathRecorder {
+  record(path: string): void;
+}
+
 /** Realpath of the longest existing prefix — the part symlinks can act on. */
 function realExistingPrefix(path: string): string {
   let current = path;

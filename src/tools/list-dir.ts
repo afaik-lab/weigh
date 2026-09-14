@@ -5,6 +5,7 @@ import { confine, display } from './root.js';
 
 const MAX_ENTRIES = 500;
 
+// No recorder, for the same reason as glob: names are not contents.
 export const makeListDirTool = (root: string) =>
   tool({
     name: 'list_dir',
@@ -29,9 +30,10 @@ export const makeListDirTool = (root: string) =>
           ...(truncated && { truncated: true }),
         };
       } catch (err: any) {
-        if (err.code === 'ENOENT') return { error: `Directory not found: ${display(root, dir)}` };
-        if (err.code === 'ENOTDIR') return { error: `Not a directory: ${display(root, dir)}` };
-        if (err.code === 'EACCES') return { error: `Permission denied: ${display(root, dir)}` };
+        const asked = path ?? '.';
+        if (err.code === 'ENOENT') return { error: `Directory not found: ${asked}` };
+        if (err.code === 'ENOTDIR') return { error: `Not a directory: ${asked}` };
+        if (err.code === 'EACCES') return { error: `Permission denied: ${asked}` };
         return { error: err.message };
       }
     },

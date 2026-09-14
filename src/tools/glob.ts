@@ -5,6 +5,8 @@ import { confine } from './root.js';
 
 const MAX_RESULTS = 1000;
 
+// No recorder: listing names is not reading content, so a glob can never
+// establish that a changed file was actually looked at.
 export const makeGlobTool = (root: string) =>
   tool({
     name: 'glob',

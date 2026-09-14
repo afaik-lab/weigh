@@ -197,6 +197,13 @@ if (positionals[0] === 'review') {
         ...(values.repo && { repo: values.repo }),
         ...(values.base && { base: values.base }),
         ...(values.head && { head: values.head }),
+        ...(values.model && { model: values.model }),
+        ...(values['max-steps'] !== undefined && {
+          maxSteps: parsePositive('--max-steps', values['max-steps']),
+        }),
+        ...(values['max-cost'] !== undefined && {
+          maxCost: parsePositive('--max-cost', values['max-cost']),
+        }),
         uncommitted: Boolean(values.uncommitted),
         dryRun: Boolean(values['dry-run']),
         json: Boolean(values.json),
