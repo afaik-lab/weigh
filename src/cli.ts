@@ -21,6 +21,8 @@ import { isSessionVerb, runSessionCommand } from './session-cli.js';
 import { isConfigVerb, runConfigCommand } from './config-cli.js';
 import { runDoctor } from './doctor.js';
 import { resolveTarget, type Target } from './target.js';
+import { runReviewCommand } from './review-cli.js';
+import { exitAfterFlush } from './stdout.js';
 
 // ── Argument parsing ────────────────────────────────────────────────
 // Pre-scan argv for output mode so the catch below can format errors
@@ -67,6 +69,10 @@ try {
       yes: { type: 'boolean', short: 'y', default: false },
       model: { type: 'string', short: 'm' },
       repo: { type: 'string' },
+      base: { type: 'string' },
+      head: { type: 'string' },
+      uncommitted: { type: 'boolean', default: false },
+      'dry-run': { type: 'boolean', default: false },
       'max-steps': { type: 'string' },
       'max-cost': { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
@@ -84,6 +90,7 @@ try {
 
 if (values.help) {
   console.log(`Usage: nimbus [options] [prompt]
+       nimbus review [--base <ref>] [--uncommitted] --dry-run
        nimbus memory <status|list|search|clear> [options]
        nimbus sessions <list|prune> [options]
        nimbus config <list|get|set|path> [key] [value]
@@ -97,6 +104,9 @@ Options:
                             still written, but without a session to attribute them to
       --resume <file>       Continue a previous session (.sessions/*.jsonl)
       --repo <path>         Repository to review (default: the working directory)
+      --base <ref>          Compare against this ref (default: the repo's default branch)
+      --uncommitted         Review the working tree, uncommitted changes included
+      --dry-run             Assemble the review context and print it; no model call
   -m, --model <model>       Override the model (e.g. anthropic/claude-sonnet-4.6)
       --max-steps <n>       Maximum number of agent steps
       --max-cost <n>        Maximum cost in dollars
@@ -174,7 +184,24 @@ try {
       ...(values.session && { session: values.session }),
       yes: Boolean(values.yes),
     });
-    process.exit(code);
+    await exitAfterFlush(code);
+  } catch (err) {
+    reportError(err);
+  }
+}
+
+if (positionals[0] === 'review') {
+  try {
+    await exitAfterFlush(
+      await runReviewCommand({
+        ...(values.repo && { repo: values.repo }),
+        ...(values.base && { base: values.base }),
+        ...(values.head && { head: values.head }),
+        uncommitted: Boolean(values.uncommitted),
+        dryRun: Boolean(values['dry-run']),
+        json: Boolean(values.json),
+      }),
+    );
   } catch (err) {
     reportError(err);
   }
@@ -182,7 +209,7 @@ try {
 
 if (positionals[0] === 'doctor') {
   try {
-    process.exit(await runDoctor({ json: Boolean(values.json) }));
+    await exitAfterFlush(await runDoctor({ json: Boolean(values.json) }));
   } catch (err) {
     reportError(err);
   }
@@ -190,7 +217,7 @@ if (positionals[0] === 'doctor') {
 
 if (positionals[0] === 'config' && isConfigVerb(positionals[1])) {
   try {
-    process.exit(
+    await exitAfterFlush(
       await runConfigCommand(positionals[1] as any, positionals.slice(2), {
         json: Boolean(values.json),
       }),
@@ -209,7 +236,7 @@ if (isSessionCommand) {
       ...(values.keep !== undefined && { keep: parsePositive('--keep', values.keep) }),
       yes: Boolean(values.yes),
     });
-    process.exit(code);
+    await exitAfterFlush(code);
   } catch (err) {
     reportError(err);
   }
@@ -324,7 +351,9 @@ try {
 
   if (sessionPath) saveMessage(sessionPath, { role: 'assistant', content: result.text });
 
-  process.exit(0);
+  // The NDJSON stream and a long text answer both routinely exceed a pipe
+  // buffer, and `nimbus --json | jq` is how this is meant to be used.
+  await exitAfterFlush(0);
 } catch (err: any) {
   reportError(err);
 }

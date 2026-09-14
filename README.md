@@ -45,7 +45,15 @@ nimbus --quiet "Fix the lint errors" && echo ok   # exit code only
 nimbus -m openai/gpt-5 --max-cost 0.25 -p "Review src/agent.ts"
 nimbus --resume .sessions/<file>.jsonl -p "And the tests?"
 nimbus --repo ~/code/other-project "What changed on this branch?"
+
+nimbus review --base main --dry-run          # what a review would be handed
+nimbus review --base main --dry-run --json | jq .estimate
 ```
+
+`nimbus review` assembles the context a review runs on — repository profile, the full list
+of changed files, and as much of the diff as fits a budget — and `--dry-run` prints it
+without calling a model, so the cost is visible before it is spent. The review engine
+itself lands next.
 
 `--repo` names the repository to review; without it, nimbus resolves the one containing
 the working directory (a subdirectory resolves to its root, and a linked worktree to that
@@ -264,6 +272,10 @@ src/
   target.ts       resolves the repository under review (--repo, else cwd)
   workspace.ts    where its code is read from — detached worktree, or in place
   diff.ts         base resolution, three-dot diff, hunks mapped to head lines
+  profile.ts      what kind of repository this is, read from files on disk
+  context.ts      the bundle a review is handed, and how it renders
+  review-cli.ts   `nimbus review`
+  stdout.ts       writes that survive a pipe
   config.ts       layering, credentials, derived defaults
   settings.ts     the settings table every other part is derived from
   config-cli.ts   `nimbus config <verb>`
@@ -286,6 +298,7 @@ test/
   agent.test.ts       tools, config, sessions, retention, credential isolation
   workspace.test.ts   mode selection, worktrees, reuse, submodules
   diff.test.ts        change classification, three-dot semantics, untracked work
+  context.test.ts     repo profile, context assembly, budget and coverage
   memory.test.ts      adapters, wire format, tools, CLI
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
 ```
