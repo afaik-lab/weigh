@@ -139,6 +139,7 @@ export class ReviewCommand {
       },
       run: {
         model: result.model,
+        channel: result.channel,
         durationMs: result.durationMs,
         usage: result.usage,
       },
@@ -191,6 +192,7 @@ export class ReviewCommand {
     return [
       `coverage    ${result.coverage.describe()}`,
       `run         ${result.model} · ${usage.modelCalls} call(s) · ${tokens} · ${cost} · ${(result.durationMs / 1000).toFixed(1)}s`,
+      `reported    via ${result.channel === 'report_tool' ? 'report_review tool' : 'final answer'}`,
       `reviewed    ${context.repo.base} ${context.repo.baseSha.slice(0, 8)} → ${
         context.repo.uncommitted ? 'working tree' : (context.repo.headSha?.slice(0, 8) ?? '—')
       }`,

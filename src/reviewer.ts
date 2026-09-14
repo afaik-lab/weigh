@@ -78,6 +78,12 @@ export interface ReviewResult {
   usage: ReviewUsage;
   durationMs: number;
   model: string;
+  /**
+   * Which of the two output channels the model actually used. Providers differ
+   * here and the catalogue's capability flag does not predict it, so this
+   * records what happened rather than what was advertised.
+   */
+  channel: 'report_tool' | 'final_answer';
 }
 
 export interface ReviewRunOptions {
@@ -282,6 +288,7 @@ export class Reviewer {
       // outputText on the response object is undefined on this SDK, which would
       // turn a perfectly good review into "the model returned nothing".
       const text = await result.getText();
+      const viaTool = report.output !== undefined;
       const output = report.output ?? new ReviewOutputParser().parse(text);
       const findings = FindingSet.from(output.findings, new WorkspaceFiles(context.repo.root)).deduped();
 
@@ -294,6 +301,7 @@ export class Reviewer {
         usage: await result.getUsage(),
         durationMs: Date.now() - startedAt,
         model,
+        channel: viaTool ? 'report_tool' : 'final_answer',
       };
     } finally {
       options.signal?.removeEventListener('abort', onAbort);
