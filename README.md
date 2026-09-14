@@ -261,6 +261,8 @@ src/
   cli.ts          CLI entry point (shebang + bin target)
   index.ts        library entry point
   agent.ts        core runner — recall, streaming, events, capture, retry
+  target.ts       resolves the repository under review (--repo, else cwd)
+  workspace.ts    where its code is read from — detached worktree, or in place
   config.ts       layering, credentials, derived defaults
   settings.ts     the settings table every other part is derived from
   config-cli.ts   `nimbus config <verb>`
@@ -275,11 +277,13 @@ src/
     oss.ts        self-hosted adapter (Qdrant)
     index.ts      factory, recall/capture helpers, null store
   tools/          file_read, glob, grep, list_dir + OpenRouter server tools.
+                  root.ts confines every path to the repository under review.
                   Read-only by construction: MUTATING_TOOLS is empty and a test
                   asserts it stays that way.
 dist/                 built output — the published artifact, `bun run build`
 test/
   agent.test.ts       tools, config, sessions, retention, credential isolation
+  workspace.test.ts   mode selection, worktrees, reuse, submodules
   memory.test.ts      adapters, wire format, tools, CLI
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
 ```

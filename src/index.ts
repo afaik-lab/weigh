@@ -24,6 +24,8 @@ export { createTools, MUTATING_TOOLS } from './tools/index.js';
 export { confine, display } from './tools/root.js';
 export { resolveTarget } from './target.js';
 export type { Target } from './target.js';
+export { createWorkspace } from './workspace.js';
+export type { Workspace, WorkspaceMode, WorkspaceRequest } from './workspace.js';
 export {
   initSessionDir,
   loadSession,
