@@ -1,6 +1,4 @@
-import { OpenRouter } from '@openrouter/agent';
-import { tool } from '@openrouter/agent/tool';
-import { hasToolCall, maxCost, stepCountIs } from '@openrouter/agent/stop-conditions';
+import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentConfig } from './config.js';
 import { renderContext, type ReviewContext } from './context.js';
 import {
@@ -11,7 +9,7 @@ import {
   strictJsonSchema,
   type ReviewOutput,
 } from './findings.js';
-import { createTools } from './tools/index.js';
+import { harnessOptions } from './harness.js';
 
 /**
  * Which changed files the reviewer actually opened.
@@ -105,14 +103,15 @@ export type ReviewEvent =
   | { type: 'done'; findings: number };
 
 /**
- * Reads whatever the model sent back.
+ * Reads a review out of whatever text is left when the structured channel
+ * produced nothing.
  *
- * Two channels are offered — a JSON-schema-constrained final answer and a
- * report tool — because neither is reliable on its own. Measured through
- * OpenRouter: Sonnet 5 honours the schema and returns clean JSON but will not
- * call the tool; Haiku 4.5 ignores the schema and answers in markdown, but does
- * call the tool. A model that does neither still usually emits the object
- * inside prose or a fence, and recovering it beats discarding a review that was
+ * It used to be the main path, back when the schema was a request a provider
+ * could decline. It is not any more — `outputFormat` returns the review as a
+ * parsed object, and a measured run wrote zero characters outside it. What
+ * keeps this here is the run that ends early: hit the turn ceiling or the
+ * budget and there is no structured output, only the prose the model had
+ * written by then. Recovering a review from that beats discarding one that was
  * actually carried out.
  */
 export class ReviewOutputParser {
@@ -157,41 +156,6 @@ export class ReviewOutputParser {
       }
     }
     return undefined;
-  }
-}
-
-/**
- * Collects the review, and is the reason the run ends.
- *
- * The obvious channel is `text.format` with a JSON schema, and it was the first
- * attempt. Measured through OpenRouter: Sonnet 5 honours it and returns clean
- * JSON, while Haiku 4.5 ignores it completely and answers in markdown — from
- * which no amount of brace-matching recovers a review. Tool calling is the one
- * capability every model here already demonstrates, since the same run reads
- * files with it, so the review comes back as tool arguments and the schema is
- * enforced by the tool rather than by the provider's goodwill.
- */
-class ReviewReport {
-  private _received: ReviewOutput | undefined;
-
-  get output(): ReviewOutput | undefined {
-    return this._received;
-  }
-
-  tool(onEvent?: (event: ReviewEvent) => void) {
-    return tool({
-      name: 'report_review',
-      description:
-        'Submit the completed review. Call this exactly once, after you have finished investigating. This is the only way to report findings — prose written outside this tool is discarded.',
-      inputSchema: reviewOutputSchema,
-      execute: async (output) => {
-        onEvent?.({ type: 'tool_call', name: 'report_review' });
-        // Last call wins: a model that corrects itself should be taken at its
-        // final word rather than its first.
-        this._received = output;
-        return { received: true, findings: output.findings.length };
-      },
-    });
   }
 }
 
@@ -263,76 +227,133 @@ export class Reviewer {
   async review(context: ReviewContext, options: ReviewRunOptions = {}): Promise<ReviewResult> {
     const startedAt = Date.now();
     const model = options.model ?? this._config.model;
-    const client = new OpenRouter({ apiKey: this._config.apiKey });
     const coverage = new CoverageLedger(context.files.map((f) => f.path));
-    const report = new ReviewReport();
 
-    const result = client.callModel({
-      model,
-      instructions: this._instructions(context),
-      input: renderContext(context),
-      tools: [
-        ...createTools(context.repo.root, {
-          recorder: coverage,
-          ...(options.onEvent && {
-            onCall: (name, detail) => options.onEvent!({ type: 'tool_call', name, ...(detail && { detail }) }),
-          }),
-        }),
-        report.tool(options.onEvent),
-      ] as const,
-      stopWhen: [
-        // Reporting is the natural end of a review; the ceilings are what stop
-        // one that never gets there.
-        hasToolCall('report_review'),
-        stepCountIs(this._config.maxSteps),
-        maxCost(this._config.maxCost),
-      ],
-      // Both channels, because neither is reliable alone. Measured through
-      // OpenRouter: Sonnet 5 honours this format and returns clean JSON but
-      // will not call the report tool; Haiku 4.5 ignores the format entirely
-      // and answers in markdown, but does call the tool. Offering both means
-      // the review survives whichever habit the model has, and the parser
-      // below takes whichever arrived.
-      text: {
-        format: {
-          type: 'json_schema',
-          name: 'review',
-          strict: true,
-          schema: strictJsonSchema(reviewOutputSchema),
-        },
-      },
-    });
-
-    const onAbort = () => result.cancel();
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
     options.signal?.addEventListener('abort', onAbort);
-    if (options.signal?.aborted) result.cancel();
+    if (options.signal?.aborted) controller.abort();
+
+    let result: Extract<SDKMessage, { type: 'result' }> | undefined;
+    let text = '';
 
     try {
-      // getText() drives the run to completion, and is also the fallback below.
-      // outputText on the response object is undefined on this SDK, which would
-      // turn a perfectly good review into "the model returned nothing".
-      //
-      const text = await result.getText();
-      const viaTool = report.output !== undefined;
-      const output = report.output ?? new ReviewOutputParser().parse(text);
-      const findings = FindingSet.from(output.findings, new WorkspaceFiles(context.repo.root)).deduped();
-
-      options.onEvent?.({ type: 'done', findings: findings.size });
-
-      return {
-        findings,
-        summary: output.summary,
-        verdict: Verdict.from(output.verdict, findings),
-        coverage,
-        usage: await result.getUsage(),
-        durationMs: Date.now() - startedAt,
-        model,
-        channel: viaTool ? 'report_tool' : 'final_answer',
-      };
+      for await (const message of query({
+        prompt: renderContext(context),
+        options: {
+          ...harnessOptions({
+            root: context.repo.root,
+            instructions: this._instructions(context),
+            model,
+            maxSteps: this._config.maxSteps,
+            maxCost: this._config.maxCost,
+            hooks: {
+              recorder: coverage,
+              ...(options.onEvent && {
+                onCall: (name, detail) =>
+                  options.onEvent!({ type: 'tool_call', name, ...(detail && { detail }) }),
+              }),
+            },
+          }),
+          // The review comes back as a parsed object rather than as prose to
+          // be mined for one. The same schema the findings model defines, so
+          // there is no second description of a finding to drift from it.
+          outputFormat: { type: 'json_schema', schema: strictJsonSchema(reviewOutputSchema) },
+          abortController: controller,
+        },
+      })) {
+        if (message.type === 'assistant') {
+          for (const block of message.message.content) {
+            if (block.type === 'text') text += block.text;
+          }
+        } else if (message.type === 'result') {
+          result = message;
+        }
+      }
     } finally {
       options.signal?.removeEventListener('abort', onAbort);
     }
+
+    if (!result) throw new Error('The review ended without a result. This is a bug in the harness.');
+
+    // A run that stopped on its ceilings still did work, and the prose it had
+    // written may hold a review. Say which limit was hit either way — silence
+    // here reads as a clean review that found nothing.
+    const structured = result.subtype === 'success' ? result.structured_output : undefined;
+    if (structured === undefined && !text) {
+      throw new Error(this._describeFailure(result));
+    }
+
+    const output = structured !== undefined ? this._parseStructured(structured) : new ReviewOutputParser().parse(text);
+    const findings = FindingSet.from(output.findings, new WorkspaceFiles(context.repo.root)).deduped();
+
+    options.onEvent?.({ type: 'done', findings: findings.size });
+
+    return {
+      findings,
+      summary: output.summary,
+      verdict: Verdict.from(output.verdict, findings),
+      coverage,
+      usage: this._usage(result),
+      durationMs: Date.now() - startedAt,
+      model,
+      channel: structured !== undefined ? 'report_tool' : 'final_answer',
+    };
   }
 
+  /** The structured channel is schema-constrained, not schema-guaranteed. */
+  private _parseStructured(data: unknown): ReviewOutput {
+    const parsed = reviewOutputSchema.safeParse(data);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new Error(
+        `The model's review did not match the schema: ${issue?.message}${
+          issue?.path.length ? ` at ${issue.path.join('.')}` : ''
+        }`,
+      );
+    }
+    return parsed.data;
+  }
 
+  private _describeFailure(result: Extract<SDKMessage, { type: 'result' }>): string {
+    switch (result.subtype) {
+      case 'error_max_turns':
+        return `The review hit the ceiling of ${this._config.maxSteps} steps without reporting. Raise --max-steps.`;
+      case 'error_max_budget_usd':
+        return `The review hit the ceiling of $${this._config.maxCost} without reporting. Raise --max-cost.`;
+      default:
+        return `The review did not complete: ${result.subtype}${
+          'errors' in result && result.errors.length ? ` — ${result.errors[0]}` : ''
+        }`;
+    }
+  }
+
+  /**
+   * Totals across every call the run made.
+   *
+   * `modelUsage` rather than `usage`, because `usage` covers the main loop
+   * alone. The SDK makes auxiliary calls of its own — measured: 80k input
+   * tokens through Haiku on a single review — and a report that omits them
+   * understates what the run cost by more than a rounding error.
+   */
+  private _usage(result: Extract<SDKMessage, { type: 'result' }>): ReviewUsage {
+    const models = Object.values(result.modelUsage ?? {});
+    const sum = (pick: (m: (typeof models)[number]) => number | undefined) =>
+      models.reduce((total, m) => total + (pick(m) ?? 0), 0);
+
+    const inputTokens = sum((m) => m.inputTokens);
+    const outputTokens = sum((m) => m.outputTokens);
+    const cachedTokens = sum((m) => m.cacheReadInputTokens);
+
+    return {
+      inputTokens,
+      outputTokens,
+      totalTokens: inputTokens + outputTokens + cachedTokens + sum((m) => m.cacheCreationInputTokens),
+      cachedTokens,
+      reasoningTokens: sum((m) => m.thinkingTokens),
+      cost: result.total_cost_usd,
+      // One `query()` call, however many round trips it made inside.
+      modelCalls: result.num_turns,
+    };
+  }
 }
