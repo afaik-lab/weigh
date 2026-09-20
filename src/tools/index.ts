@@ -68,10 +68,15 @@ export class ToolGuard {
     // review comes back — must pass straight through. Denying by default here
     // would close the output channel.
     const asked = args.file_path ?? args.path;
+    // The SDK's Read passes an absolute path into the workspace, which is a
+    // cache directory nobody recognises. Everything the run says about a file
+    // is said in the repository's own terms.
+    let shown = asked;
 
     if (asked !== undefined) {
       const checked = confine(this._root, asked);
       if (!checked.ok) {
+        this._hooks.onCall?.(pre.tool_name, describeArgs({ ...args, path: asked }));
         return {
           hookSpecificOutput: {
             hookEventName: 'PreToolUse' as const,
@@ -80,12 +85,13 @@ export class ToolGuard {
           },
         };
       }
+      shown = display(this._root, checked.path);
       // Recorded after confinement passes, so a refused path never counts as
       // coverage.
-      this._hooks.recorder?.record(display(this._root, checked.path));
+      this._hooks.recorder?.record(shown);
     }
 
-    this._hooks.onCall?.(pre.tool_name, describeArgs({ ...args, ...(asked && { path: asked }) }));
+    this._hooks.onCall?.(pre.tool_name, describeArgs({ ...args, ...(shown && { path: shown }) }));
     return {};
   };
 }
