@@ -109,7 +109,7 @@ Options:
       --uncommitted         Review the working tree, uncommitted changes included
       --dry-run             Assemble the review context and print it; no model call
       --no-progress         Silence the running commentary a review writes to stderr
-  -m, --model <model>       Override the model (e.g. anthropic/claude-sonnet-4.6)
+  -m, --model <model>       Override the model (e.g. claude-opus-5)
       --max-steps <n>       Maximum number of agent steps
       --max-cost <n>        Maximum cost in dollars
   -h, --help                Show this help message

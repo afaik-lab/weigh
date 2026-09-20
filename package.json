@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "private": true,
-  "description": "Headless agent built on @openrouter/agent",
+  "description": "Headless code-review agent built on the Claude Agent SDK",
   "bin": {
     "nimbus": "dist/cli.js"
   },

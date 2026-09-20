@@ -1,8 +1,8 @@
 # nimbus
 
-A headless agent built on [`@openrouter/agent`](https://openrouter.ai/docs/agent-sdk), with long-term
-memory via [Mem0](https://mem0.ai). No TUI, no readline — input in, result out. Usable as a CLI, or
-imported as a library.
+A headless agent built on the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk), with
+long-term memory via [Mem0](https://mem0.ai). No TUI, no readline — input in, result out. Usable as
+a CLI, or imported as a library.
 
 Ships as an npm package and runs on **node 22+**. Developed with bun.
 
@@ -12,8 +12,22 @@ Ships as an npm package and runs on **node 22+**. Developed with bun.
 npx nimbus doctor          # or bunx nimbus — says what is still missing
 ```
 
-Credentials go in `~/.nimbus/.env` (see [`.env.example`](.env.example)); get an OpenRouter key
-at [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys).
+There are two ways to be authenticated, and nimbus needs neither of them written down:
+
+```bash
+claude setup-token              # a Claude subscription — no key, no per-token bill
+export ANTHROPIC_API_KEY=sk-ant-...   # or a key, from platform.claude.com
+```
+
+The SDK calls Claude through the Claude Code binary, which resolves a login of its own. If you
+already use Claude Code, nimbus is already authenticated. Anything you do want persisted goes in
+`~/.nimbus/.env` (see [`.env.example`](.env.example)).
+
+> **On redistributing this.** Authenticating with your own subscription for your own work is the
+> intended use. Shipping nimbus so *other people* run it against *their* claude.ai subscriptions is
+> not: Anthropic requires prior approval for third-party products that offer claude.ai login. The
+> published package therefore documents the API key first and treats subscription auth as the
+> development path.
 
 Working on nimbus itself:
 
@@ -42,18 +56,18 @@ nimbus --prompt "List every TODO"             # flag
 echo "Summarize README.md" | nimbus           # piped stdin
 nimbus --json "Find dead code" | jq .         # NDJSON event stream
 nimbus --quiet "Fix the lint errors" && echo ok   # exit code only
-nimbus -m openai/gpt-5 --max-cost 0.25 -p "Review src/agent.ts"
+nimbus -m claude-opus-5 --max-cost 0.25 -p "Review src/agent.ts"
 nimbus --resume .sessions/<file>.jsonl -p "And the tests?"
 nimbus --repo ~/code/other-project "What changed on this branch?"
 
+nimbus review --base main                    # review the branch
 nimbus review --base main --dry-run          # what a review would be handed
 nimbus review --base main --dry-run --json | jq .estimate
 ```
 
 `nimbus review` assembles the context a review runs on — repository profile, the full list
 of changed files, and as much of the diff as fits a budget — and `--dry-run` prints it
-without calling a model, so the cost is visible before it is spent. The review engine
-itself lands next.
+without calling a model, so the size of the job is visible before it is run.
 
 `--repo` names the repository to review; without it, nimbus resolves the one containing
 the working directory (a subdirectory resolves to its root, and a linked worktree to that
@@ -172,9 +186,9 @@ api.mem0.ai for extraction and storage.
 export MEM0_API_KEY=m0-...      # https://app.mem0.ai
 ```
 
-**`oss` — self-hosted.** Needs no key beyond `OPENROUTER_API_KEY`. Vectors live in a Qdrant you
-run, embeddings run in a local Ollama, and only fact extraction leaves the machine (through
-OpenRouter, which serves no embeddings of its own).
+**`oss` — self-hosted.** Vectors live in a Qdrant you run, embeddings run in a local Ollama, and
+only fact extraction leaves the machine — through OpenRouter, which is the one thing in nimbus that
+still uses `OPENROUTER_API_KEY`. The agent itself no longer does.
 
 ```bash
 docker compose up -d            # Qdrant + Ollama, nomic-embed-text pre-pulled
@@ -242,9 +256,9 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 
 | Env var | Default |
 |---|---|
-| `OPENROUTER_API_KEY` | *(required)* |
-| `NIMBUS_MODEL` | `anthropic/claude-sonnet-5` |
-| `NIMBUS_MAX_STEPS` | `20` |
+| `ANTHROPIC_API_KEY` | *(optional — falls back to the Claude Code login)* |
+| `NIMBUS_MODEL` | `claude-sonnet-5` |
+| `NIMBUS_MAX_STEPS` | `60` |
 | `NIMBUS_MAX_COST` | `1.0` |
 | `NIMBUS_SESSIONS` | `1` — set `0` to stop writing transcripts |
 | `NIMBUS_SESSION_DIR` | `~/.nimbus/sessions` |
@@ -257,6 +271,7 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | `NIMBUS_MEMORY_TOP_K` | `8` |
 | `QDRANT_URL` | `http://localhost:6333` *(oss backend)* |
 | `OPENAI_API_KEY` | *(oss backend — embeddings only)* |
+| `OPENROUTER_API_KEY` | *(oss backend — Mem0 fact extraction only)* |
 | `GH_TOKEN` | *(falls back to the `gh` CLI keyring)* |
 | `LINEAR_API_KEY` | *(spec assessment is skipped without it)* |
 | `NIMBUS_HOME` | `~/.nimbus` — config, credentials, sessions |
@@ -276,6 +291,7 @@ src/
   context.ts      the bundle a review is handed, and how it renders
   findings.ts     what a review returns, and how a finding identifies itself
   reviewer.ts     the review loop, coverage accounting, reading the answer
+  harness.ts      the SDK options every run shares — and the isolation in them
   review-cli.ts   `nimbus review`
   stdout.ts       writes that survive a pipe
   config.ts       layering, credentials, derived defaults
@@ -291,10 +307,11 @@ src/
     platform.ts   hosted Mem0 adapter
     oss.ts        self-hosted adapter (Qdrant)
     index.ts      factory, recall/capture helpers, null store
-  tools/          file_read, glob, grep, list_dir + OpenRouter server tools.
-                  root.ts confines every path to the repository under review.
-                  Read-only by construction: MUTATING_TOOLS is empty and a test
-                  asserts it stays that way.
+  tools/          which SDK tools exist, and where they may point.
+                  index.ts names the allow and deny lists, and holds the
+                  PreToolUse guard that carries confinement and coverage.
+                  root.ts resolves a model-supplied path against the repository
+                  and refuses anything that lands outside it.
 dist/                 built output — the published artifact, `bun run build`
 test/
   agent.test.ts       tools, config, sessions, retention, credential isolation
@@ -307,9 +324,18 @@ test/
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
 ```
 
-Tools live in `src/tools/`. That array is the agent's entire capability surface, and it
-holds nothing that writes. Web search and web fetch are OpenRouter **server tools**:
-declared in the same array, executed server-side, no client implementation.
+nimbus does not implement tools any more — the SDK ships them, and `src/tools/index.ts`
+decides which of them exist. Read-only is stated twice, because the halves fail
+differently: `READ_ONLY_TOOLS` is what the reviewer may use, and `MUTATING_TOOLS` is
+removed from the request entirely, so Claude never sees a write tool to attempt.
+
+**The repository under review configures nothing.** This is the rule the config layering
+is built around, and the Agent SDK is the first runtime that can break it by default:
+`cwd` is someone else's branch, and default options load that directory's
+`.claude/settings.json`, its CLAUDE.md, and its hooks — which are shell commands.
+Measured: a `SessionStart` hook in a reviewed repository executes on the machine running
+the review, before the model is called. `src/harness.ts` closes it with
+`settingSources: []` and a custom system prompt, and the test suite pins both.
 
 Sessions are appended to `~/.nimbus/sessions/*.jsonl` (one JSON entry per line) — never
 into the repository under review. Disable per-run with `--no-session`.
@@ -317,7 +343,7 @@ into the repository under review. Disable per-run with `--no-session`.
 ## Development
 
 ```bash
-bun test                        # 61 tests
+bun test                        # 210 tests
 bun run build                   # tsc --noEmit
 bun --watch src/cli.ts "prompt"
 docker compose up -d qdrant     # unlocks the 6 live round-trip tests

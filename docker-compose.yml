@@ -2,9 +2,9 @@
 #
 #   docker compose up -d      # Qdrant + Ollama, model pre-pulled
 #
-# With both up, the oss backend needs no API keys beyond OPENROUTER_API_KEY:
-# vectors live in Qdrant, embeddings run in Ollama, and only fact extraction
-# leaves the machine (through OpenRouter).
+# With both up, vectors live in Qdrant and embeddings run in Ollama, so the
+# only thing that leaves the machine is fact extraction — which goes through
+# OpenRouter, and is now the sole reason nimbus reads OPENROUTER_API_KEY at all.
 services:
   qdrant:
     image: qdrant/qdrant:latest
