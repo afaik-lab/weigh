@@ -32,6 +32,7 @@ export {
   CATEGORIES,
   reportedFindingSchema,
   reviewOutputSchema,
+  strictJsonSchema,
   evidenceSchema,
   CodeAnchor,
   Finding,

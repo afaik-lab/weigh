@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   CodeAnchor,
   Verdict,
+  strictJsonSchema,
   Finding,
   FindingSet,
   StaticFiles,
@@ -32,6 +33,7 @@ function reported(over: Partial<ReportedFinding> = {}): ReportedFinding {
     line: 4,
     evidence: [{ path: PATH, line: 4, snippet: 'sum += item.price * item.qty;' }],
     confidence: 0.8,
+    suggestion: null,
     ...over,
   };
 }
@@ -271,5 +273,53 @@ describe('what the review recommends', () => {
   test('needs_work is spelled for a human in the report', () => {
     expect(Verdict.from('needs_work', set()).label).toBe('NEEDS WORK');
     expect(Verdict.from(undefined, set('high')).label).toBe('BLOCK');
+  });
+});
+
+describe('the schema as a provider must receive it', () => {
+  const json = strictJsonSchema(reviewOutputSchema) as any;
+
+  test('every property is required, at every level', () => {
+    // Measured: every openai/* model rejects a json_schema whose `required`
+    // omits a key, with invalid_json_schema, and the whole request 400s.
+    // Anthropic and Google accept it, which is why this went unnoticed.
+    const item = json.properties.findings.items;
+    expect(json.required.sort()).toEqual(['findings', 'summary', 'verdict']);
+    expect(item.required).toContain('suggestion');
+    expect(item.properties.evidence.items.required.sort()).toEqual(['line', 'path', 'snippet']);
+  });
+
+  test('every object is closed, at every level', () => {
+    // zod writes this today, so the helper's line is a no-op — and this test is
+    // the reason it stays one. A contract satisfied by coincidence fails the
+    // day the coincidence ends, as a 400 that costs the channel silently.
+    const item = json.properties.findings.items;
+    expect(json.additionalProperties).toBe(false);
+    expect(item.additionalProperties).toBe(false);
+    expect(item.properties.evidence.items.additionalProperties).toBe(false);
+  });
+
+  test('document metadata is not part of the document', () => {
+    expect(json.$schema).toBeUndefined();
+  });
+
+  test('constraints that carry meaning survive', () => {
+    // Stripping these to be safe would trade real validation for portability
+    // nobody asked for: measured, every provider tested accepts them.
+    const props = json.properties.findings.items.properties;
+    expect(props.confidence.maximum).toBe(1);
+    expect(props.title.minLength).toBe(1);
+  });
+
+  test('what nimbus does not insist on is nullable, not absent', () => {
+    expect(json.properties.findings.items.properties.suggestion.type).toEqual(['string', 'null']);
+    expect(json.properties.verdict.anyOf).toContainEqual({ type: 'null' });
+  });
+
+  test('parsing stays lenient, so a missing key is not a lost review', () => {
+    // The wire demands the key; the parser does not. Losing a complete review
+    // over an absent `verdict` would be worse than the failure this fixes.
+    const parsed = reviewOutputSchema.safeParse({ findings: [], summary: 'Nothing to say.' });
+    expect(parsed.success).toBe(true);
   });
 });

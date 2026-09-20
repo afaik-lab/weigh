@@ -148,7 +148,11 @@ const DEFAULTS: AgentConfig = {
     '- Prefer grep and glob over guessing at file locations.',
     '- Say plainly when the evidence is insufficient rather than inferring.',
   ].join('\n'),
-  maxSteps: 20,
+  // A review is not a chat turn: gpt-5-mini spent 21 tool calls on a 13-file
+  // diff, so the old ceiling of 20 cut off almost every real review mid-read
+  // and reported on whatever it had. maxCost is the ceiling that actually
+  // protects the wallet; this one only has to be out of the way.
+  maxSteps: 60,
   maxCost: 1.0,
   // Resolved lazily below — the default must follow NIMBUS_HOME, and a literal
   // here would write transcripts into whatever repo you happened to run in.

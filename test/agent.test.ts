@@ -9,6 +9,7 @@ import { paths } from '../src/paths.js';
 import { loadConfig, loadConfigDetailed, loadNimbusEnv } from '../src/config.js';
 import { SETTINGS_BY_KEY } from '../src/settings.js';
 import { createTools, MUTATING_TOOLS } from '../src/tools/index.js';
+import { describeArgs } from '../src/tools/root.js';
 import {
   initSessionDir,
   saveMessage,
@@ -253,7 +254,7 @@ describe('path confinement', () => {
     // proves only that a path stays inside the repo — not that anything is
     // there. Crediting it on resolution alone would report a file as read
     // when nothing was ever seen.
-    const read = makeFileReadTool(root, recorder);
+    const read = makeFileReadTool(root, { recorder });
     expect((await run(read, { path: 'src/deleted.ts' })).error).toContain('File not found');
     expect(opened).toEqual([]);
 
@@ -264,7 +265,7 @@ describe('path confinement', () => {
   test('a grep that fails does not count as coverage', async () => {
     const { root } = fixture();
     const opened: string[] = [];
-    const grep = makeGrepTool(root, { record: (p: string) => opened.push(p) });
+    const grep = makeGrepTool(root, { recorder: { record: (p: string) => opened.push(p) } });
 
     expect((await run(grep, { pattern: 'x', path: 'no-such.ts' })).error).toContain('Path not found: no-such.ts');
     expect(opened).toEqual([]);
@@ -278,11 +279,51 @@ describe('path confinement', () => {
     // them would report a changed file as looked at on the strength of its
     // name appearing in a directory listing.
     const { root } = fixture();
-    expect(makeListDirTool.length).toBe(1);
-    expect(makeGlobTool.length).toBe(1);
+    const opened: string[] = [];
+    // Both take the same hooks as the reading tools, so the guarantee is that
+    // they never reach for the recorder — not that they cannot be handed one.
+    const hooks = { recorder: { record: (p: string) => opened.push(p) } };
 
-    const listed: any = await run(makeListDirTool(root), { path: 'src' });
+    const listed: any = await run(makeListDirTool(root, hooks), { path: 'src' });
     expect(listed.entries).toContain('a.ts');
+
+    const globbed: any = await run(makeGlobTool(root, hooks), { pattern: '**/*.ts' });
+    expect(globbed.files).toContain('src/a.ts');
+
+    expect(opened).toEqual([]);
+  });
+
+  test('every tool says what it is doing as it starts', async () => {
+    // Progress is reported from inside the tools, not read off the SDK's item
+    // stream: consuming that stream alongside getText() hangs the run on some
+    // provider paths. A listing tool reports itself even though it records no
+    // coverage — the two hooks answer different questions.
+    const { root } = fixture();
+    const calls: Array<[string, string | undefined]> = [];
+    const hooks = { onCall: (name: string, detail?: string) => calls.push([name, detail]) };
+
+    await run(makeFileReadTool(root, hooks), { path: 'src/a.ts' });
+    await run(makeGrepTool(root, hooks), { pattern: 'const', path: 'src' });
+    await run(makeGlobTool(root, hooks), { pattern: '**/*.ts' });
+    await run(makeListDirTool(root, hooks), { path: 'src' });
+
+    expect(calls).toEqual([
+      ['file_read', 'src/a.ts'],
+      ['grep', 'const  in src'],
+      ['glob', '**/*.ts'],
+      ['list_dir', 'src'],
+    ]);
+  });
+
+  test('a call that fails still reported itself', async () => {
+    // The point of progress is to show what the run is doing, and a read that
+    // errors is something it did. Only coverage waits for success.
+    const { root } = fixture();
+    const calls: string[] = [];
+    const hooks = { onCall: (name: string) => calls.push(name) };
+
+    await run(makeFileReadTool(root, hooks), { path: 'src/deleted.ts' });
+    expect(calls).toEqual(['file_read']);
   });
 
   test('a failed read names the path that was asked for', async () => {
@@ -544,5 +585,24 @@ describe('credential isolation', () => {
       if (/\bBun\.|from 'bun:/.test(text)) offenders.push(file);
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('naming a call while it runs', () => {
+  test('a read is named by its path', () => {
+    expect(describeArgs({ path: 'src/cart.ts' })).toBe('src/cart.ts');
+  });
+
+  test('a grep is named by its pattern, and where it looked', () => {
+    expect(describeArgs({ pattern: 'parseInt', path: 'src' })).toBe('parseInt  in src');
+  });
+
+  test('a grep with no path is still named by its pattern', () => {
+    expect(describeArgs({ pattern: 'parseInt' })).toBe('parseInt');
+  });
+
+  test('a call with nothing worth showing still happened', () => {
+    // The progress line is written either way; only its detail is missing.
+    expect(describeArgs({})).toBeUndefined();
   });
 });

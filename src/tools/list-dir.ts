@@ -1,12 +1,12 @@
 import { tool } from '@openrouter/agent/tool';
 import { z } from 'zod';
 import { readdirSync } from 'fs';
-import { confine, display } from './root.js';
+import { confine, describeArgs, display, type ToolHooks } from './root.js';
 
 const MAX_ENTRIES = 500;
 
 // No recorder, for the same reason as glob: names are not contents.
-export const makeListDirTool = (root: string) =>
+export const makeListDirTool = (root: string, hooks?: ToolHooks) =>
   tool({
     name: 'list_dir',
     description:
@@ -15,6 +15,7 @@ export const makeListDirTool = (root: string) =>
       path: z.string().optional().describe('Directory, relative to the repository root (default: the root)'),
     }),
     execute: async ({ path }) => {
+      hooks?.onCall?.('list_dir', describeArgs({ path }));
       const target = confine(root, path);
       if (!target.ok) return { error: target.error };
       const dir = target.path;

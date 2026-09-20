@@ -1,5 +1,5 @@
 import { serverTool } from '@openrouter/agent';
-import type { PathRecorder } from './root.js';
+import type { ToolHooks } from './root.js';
 import { makeFileReadTool } from './file-read.js';
 import { makeGlobTool } from './glob.js';
 import { makeGrepTool } from './grep.js';
@@ -20,12 +20,12 @@ import { makeListDirTool } from './list-dir.js';
  * `as const` unlocks full type inference for tool calls downstream.
  * See: https://openrouter.ai/docs/agent-sdk/call-model/tools
  */
-export function createTools(root: string, recorder?: PathRecorder) {
+export function createTools(root: string, hooks?: ToolHooks) {
   return [
-    makeFileReadTool(root, recorder),
-    makeGlobTool(root),
-    makeGrepTool(root, recorder),
-    makeListDirTool(root),
+    makeFileReadTool(root, hooks),
+    makeGlobTool(root, hooks),
+    makeGrepTool(root, hooks),
+    makeListDirTool(root, hooks),
 
     // Server tools — executed by OpenRouter, no client implementation needed.
     serverTool({ type: 'openrouter:web_search' }),

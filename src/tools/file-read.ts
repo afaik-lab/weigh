@@ -1,7 +1,7 @@
 import { tool } from '@openrouter/agent/tool';
 import { readFile } from 'fs/promises';
 import { z } from 'zod';
-import { confine, type PathRecorder } from './root.js';
+import { confine, describeArgs, type ToolHooks } from './root.js';
 
 const DEFAULT_LINE_LIMIT = 2000;
 const MAX_LINE_CHARS = 2000;
@@ -14,7 +14,7 @@ const IMAGE_MIME: Record<string, string> = {
   webp: 'image/webp',
 };
 
-export const makeFileReadTool = (root: string, recorder?: PathRecorder) =>
+export const makeFileReadTool = (root: string, hooks?: ToolHooks) =>
   tool({
     name: 'file_read',
     description:
@@ -25,6 +25,7 @@ export const makeFileReadTool = (root: string, recorder?: PathRecorder) =>
       limit: z.number().optional().describe(`Maximum lines to return (default ${DEFAULT_LINE_LIMIT})`),
     }),
     execute: async ({ path, offset, limit }) => {
+      hooks?.onCall?.('file_read', describeArgs({ path }));
       const target = confine(root, path);
       if (!target.ok) return { error: target.error };
       const file = target.path;
@@ -32,7 +33,7 @@ export const makeFileReadTool = (root: string, recorder?: PathRecorder) =>
         const ext = file.split('.').pop()?.toLowerCase() ?? '';
         if (IMAGE_MIME[ext]) {
           const buf = await readFile(file);
-          recorder?.record(path);
+          hooks?.recorder?.record(path);
           return {
             type: 'image' as const,
             data: buf.toString('base64'),
@@ -43,7 +44,7 @@ export const makeFileReadTool = (root: string, recorder?: PathRecorder) =>
         const content = await readFile(file, 'utf-8');
         // Only now: the path was inside the repo *and* there was something
         // there to read. A deleted file resolves fine and throws below.
-        recorder?.record(path);
+        hooks?.recorder?.record(path);
         const lines = content.split('\n');
         const start = offset ? offset - 1 : 0;
         const end = Math.min(start + (limit ?? DEFAULT_LINE_LIMIT), lines.length);

@@ -66,7 +66,13 @@ export const reportedFindingSchema = z.object({
   line: z.number().int().positive().describe('Line in the head tree the finding anchors to'),
   evidence: z.array(evidenceSchema).describe('Code this claim rests on. Cite it or drop the claim.'),
   confidence: z.number().min(0).max(1).describe('How sure you are, 0 to 1'),
-  suggestion: z.string().optional().describe('A concrete patch, when there is an obvious one'),
+  // Nullable rather than optional, and the same for `verdict` below. OpenAI's
+  // strict json_schema mode requires every property to appear in `required`,
+  // and rejects the whole request otherwise — measured: every openai/* model
+  // returns invalid_json_schema for a schema with an optional key, while
+  // Anthropic and Google accept it. An optional field silently cost us the
+  // structured-output channel on a third of the catalogue.
+  suggestion: z.string().nullish().describe('A concrete patch, or null when there is no obvious one'),
 });
 export type ReportedFinding = z.infer<typeof reportedFindingSchema>;
 
@@ -79,10 +85,57 @@ export const reviewOutputSchema = z.object({
   summary: z.string().describe('Two or three sentences on the change as a whole'),
   verdict: z
     .enum(VERDICTS)
-    .optional()
+    .nullish()
     .describe('block: do not merge as is. needs_work: real problems, none dangerous. approve: nothing to fix.'),
 });
 export type ReviewOutput = z.infer<typeof reviewOutputSchema>;
+
+/**
+ * The schema as a provider's strict mode requires it.
+ *
+ * OpenAI rejects a json_schema whose `required` omits any property —
+ * measured, every `openai/*` model answers `invalid_json_schema` for a schema
+ * with an optional key, while Anthropic and Google accept it. So the request
+ * lists every key as required, and a key nimbus does not insist on is nullable
+ * instead: the model must mention it, and `null` is a permitted answer.
+ *
+ * Strict mode asks for two things of every object, and this sets both rather
+ * than inheriting one of them from whatever zod happens to emit: each property
+ * listed in `required`, and `additionalProperties: false`. zod 4.6.2 already
+ * writes the second, so today the line changes nothing — which is the point.
+ * A schema that satisfies the contract by coincidence fails silently the day
+ * the coincidence ends, and the failure is a 400 that costs the channel
+ * without saying so.
+ *
+ * `$schema` goes: it is metadata about the document, not part of it, and no
+ * provider asks for it. What stays is every constraint that carries meaning —
+ * `minLength`, `maximum` and the rest are measured as accepted, and dropping
+ * them to be safe would trade real validation for imagined portability.
+ *
+ * Parsing stays separate and stays lenient. A model that omits a key entirely
+ * still had its review read — losing a complete review over a missing
+ * `verdict` would be a worse failure than the one this fixes.
+ */
+export function strictJsonSchema(schema: z.ZodType): Record<string, unknown> {
+  const json = z.toJSONSchema(schema) as Record<string, unknown>;
+  delete json.$schema;
+
+  const tighten = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(tighten);
+    if (!node || typeof node !== 'object') return;
+    const obj = node as Record<string, unknown>;
+    // Keyed off `properties` rather than `type`, so a node that describes an
+    // object without saying so is still tightened.
+    const properties = obj.properties;
+    if (properties && typeof properties === 'object') {
+      obj.required = Object.keys(properties);
+      obj.additionalProperties = false;
+    }
+    Object.values(obj).forEach(tighten);
+  };
+  tighten(json);
+  return json;
+}
 
 /**
  * The review's recommendation, and the floor its own findings put under it.
@@ -104,9 +157,9 @@ export class Verdict {
     readonly reported: VerdictLevel | undefined,
   ) {}
 
-  static from(reported: VerdictLevel | undefined, findings: FindingSet): Verdict {
+  static from(reported: VerdictLevel | null | undefined, findings: FindingSet): Verdict {
     const floor = Verdict._floor(findings);
-    if (!reported) return new Verdict(floor, undefined);
+    if (reported == null) return new Verdict(floor, undefined);
     const level = VERDICTS.indexOf(reported) >= VERDICTS.indexOf(floor) ? reported : floor;
     return new Verdict(level, reported);
   }
@@ -267,7 +320,7 @@ export class Finding {
     this.line = reported.line;
     this.evidence = reported.evidence;
     this.confidence = reported.confidence;
-    this.suggestion = reported.suggestion;
+    this.suggestion = reported.suggestion ?? undefined;
 
     this.anchor = anchor;
     this.id = anchor.fingerprint(this.path, this.category);
@@ -317,7 +370,7 @@ export class Finding {
       line: this.line,
       evidence: [...this.evidence],
       confidence: this.confidence,
-      ...(this.suggestion !== undefined && { suggestion: this.suggestion }),
+      suggestion: this.suggestion ?? null,
       anchor: this.anchor.text,
     };
   }

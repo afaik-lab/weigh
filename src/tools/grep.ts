@@ -4,7 +4,7 @@ import { readdirSync, statSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { spawnSync } from 'child_process';
 import { join } from 'path';
-import { confine, display, type PathRecorder } from './root.js';
+import { confine, describeArgs, display, type ToolHooks } from './root.js';
 
 const MAX_MATCHES = 100;
 
@@ -92,7 +92,7 @@ async function fallbackGrep(
   return matches;
 }
 
-export const makeGrepTool = (root: string, recorder?: PathRecorder) =>
+export const makeGrepTool = (root: string, hooks?: ToolHooks) =>
   tool({
     name: 'grep',
     description:
@@ -104,6 +104,7 @@ export const makeGrepTool = (root: string, recorder?: PathRecorder) =>
       ignoreCase: z.boolean().optional().describe('Case-insensitive search'),
     }),
     execute: async ({ pattern, path, glob, ignoreCase = false }) => {
+      hooks?.onCall?.('grep', describeArgs({ pattern, path }));
       const confined = confine(root, path);
       if (!confined.ok) return { error: confined.error };
       const target = confined.path;
@@ -111,7 +112,7 @@ export const makeGrepTool = (root: string, recorder?: PathRecorder) =>
         const matches = hasRipgrep()
           ? ripgrep(root, pattern, target, glob, ignoreCase)
           : await fallbackGrep(root, pattern, target, glob, ignoreCase);
-        if (path) recorder?.record(path);
+        if (path) hooks?.recorder?.record(path);
         return {
           matches,
           count: matches.length,

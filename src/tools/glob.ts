@@ -1,13 +1,13 @@
 import { tool } from '@openrouter/agent/tool';
 import { glob as fsGlob } from 'fs/promises';
 import { z } from 'zod';
-import { confine } from './root.js';
+import { confine, describeArgs, type ToolHooks } from './root.js';
 
 const MAX_RESULTS = 1000;
 
 // No recorder: listing names is not reading content, so a glob can never
 // establish that a changed file was actually looked at.
-export const makeGlobTool = (root: string) =>
+export const makeGlobTool = (root: string, hooks?: ToolHooks) =>
   tool({
     name: 'glob',
     description:
@@ -17,6 +17,7 @@ export const makeGlobTool = (root: string) =>
       path: z.string().optional().describe('Directory to search in, relative to the repository root'),
     }),
     execute: async ({ pattern, path }) => {
+      hooks?.onCall?.('glob', describeArgs({ pattern, path }));
       const target = confine(root, path);
       if (!target.ok) return { error: target.error };
       try {

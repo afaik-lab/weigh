@@ -26,6 +26,31 @@ export interface PathRecorder {
   record(path: string): void;
 }
 
+/**
+ * What the tools tell the run about themselves.
+ *
+ * Both halves are reported from inside the tool rather than read off the SDK's
+ * item stream. Coverage moved here first, because the per-turn hook never
+ * fired; progress followed for a worse reason — consuming `getItemsStream()`
+ * alongside `getText()` reads the same response body twice, and on some
+ * provider paths one consumer is left waiting forever (measured: gpt-5.6-sol
+ * hangs after the last tool call, and fails with "TypeError: unusable" when
+ * the stream is not consumed at all). A tool that says what it is doing as it
+ * does it needs no second reader.
+ */
+export interface ToolHooks {
+  /** A call is starting. `detail` is what it was pointed at. */
+  onCall?(name: string, detail?: string): void;
+  /** A read completed. Only sound after the operation succeeds. */
+  recorder?: PathRecorder;
+}
+
+/** What a call was pointed at, in one line: the file, or the pattern and where. */
+export function describeArgs(args: { path?: string; pattern?: string }): string | undefined {
+  if (args.pattern) return args.path ? `${args.pattern}  in ${args.path}` : args.pattern;
+  return args.path;
+}
+
 /** Realpath of the longest existing prefix — the part symlinks can act on. */
 function realExistingPrefix(path: string): string {
   let current = path;

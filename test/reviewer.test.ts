@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CoverageLedger, ReviewOutputParser, describeCall } from '../src/reviewer.js';
+import { CoverageLedger, ReviewOutputParser } from '../src/reviewer.js';
 
 const review = {
   summary: 'Small change, one real problem.',
@@ -105,34 +105,3 @@ describe('reading what the model sent back', () => {
   });
 });
 
-describe('naming a tool call while it runs', () => {
-  test('a read is named by its path', () => {
-    expect(describeCall('file_read', '{"path":"src/cart.ts"}')).toBe('src/cart.ts');
-  });
-
-  test('a grep is named by its pattern, and where it looked', () => {
-    expect(describeCall('grep', '{"pattern":"parseInt","path":"src"}')).toBe('parseInt  in src');
-  });
-
-  test('a grep with no path is still named by its pattern', () => {
-    expect(describeCall('grep', '{"pattern":"parseInt"}')).toBe('parseInt');
-  });
-
-  test('pagination and the rest are not worth a watcher\'s attention', () => {
-    expect(describeCall('file_read', '{"path":"a.ts","offset":200,"limit":50}')).toBe('a.ts');
-  });
-
-  test('garbled arguments still leave a call to report', () => {
-    // Measured: Haiku 4.5 truncates large tool arguments mid-string. The call
-    // happened; only its name is unknown.
-    expect(describeCall('file_read', '{"path":"src/ca')).toBeUndefined();
-  });
-
-  test('a call with no arguments at all', () => {
-    expect(describeCall('report_review', undefined)).toBeUndefined();
-  });
-
-  test('arguments of the wrong type are ignored rather than printed raw', () => {
-    expect(describeCall('file_read', '{"path":["a.ts"]}')).toBeUndefined();
-  });
-});

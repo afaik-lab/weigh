@@ -15,6 +15,7 @@ function reported(over: Partial<ReportedFinding> = {}): ReportedFinding {
     line: 3,
     evidence: [{ path: PATH, line: 3, snippet: '  return sum;' }],
     confidence: 0.8,
+    suggestion: null,
     ...over,
   };
 }
