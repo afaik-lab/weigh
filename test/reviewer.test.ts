@@ -192,6 +192,20 @@ describe('the coverage floor', () => {
     expect(reason).toContain('Do not write findings');
   });
 
+  test('a second nudge says it is the second, and the last', async () => {
+    // Byte-identical to the first is a message the model already declined to
+    // act on. The wording is the only lever left.
+    const gate = new CoverageGate(new CoverageLedger(['a.ts', 'b.ts']), ['a.ts', 'b.ts'], 1, 2);
+
+    const first = refused(await gate.report(reporting()));
+    expect(first).not.toContain('asked this once already');
+
+    const second = refused(await gate.report(reporting()));
+    expect(second).toContain('asked this once already');
+    expect(second).toContain('last time you will be sent back');
+    expect(second).not.toBe(first);
+  });
+
   test('it gives up rather than looping forever', async () => {
     // A run that ignored two nudges will spend the budget that should have
     // paid for the review. It reports, and the footer says it was sent back.

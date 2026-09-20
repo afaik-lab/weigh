@@ -189,9 +189,22 @@ export class CoverageGate {
   private _reason(read: number, unread: readonly string[]): string {
     const shown = unread.slice(0, 12);
     const rest = unread.length - shown.length;
+    // A second nudge that reads identically to the first is a message the
+    // model has already declined to act on. Say that it is the second, and
+    // that it is the last — the wording is the only lever left.
+    const again =
+      this._nudges > 1
+        ? [
+            'You were asked this once already and reported again without reading. This is the',
+            'last time you will be sent back; the next report is accepted whatever it rests on.',
+            '',
+          ]
+        : [];
     return [
       `You have opened ${read} of ${this._expected.length} changed files. A review that reports`,
       'on code it has not read is a guess wearing the clothes of a judgement.',
+      '',
+      ...again,
       '',
       'Open these with Read before reporting — a grep over a directory does not count,',
       'because matching lines are not the code around them:',
