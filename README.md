@@ -69,6 +69,30 @@ nimbus review --base main --dry-run --json | jq .estimate
 of changed files, and as much of the diff as fits a budget — and `--dry-run` prints it
 without calling a model, so the size of the job is visible before it is run.
 
+### The coverage floor
+
+A review that reports on code it never opened is a guess, and nothing in the model's
+incentives stops it: left alone, a measured run read 4 files of a 55-file diff and filled
+in the schema. So a run that has not opened `NIMBUS_COVERAGE_FLOOR` of the changed files
+is refused when it tries to report, told which files it skipped, and sent back. It is
+refused at most twice — a run that ignores two nudges spends the budget that should have
+paid for the review, so the third attempt is allowed through and the footer says it was
+sent back.
+
+The floor counts only files a run can fairly be held to: deleted files have nothing to
+open, binaries nothing to read, and lockfiles are not what anyone means by looking at the
+change. Reported coverage still counts every changed file — that number is meant to be
+honest about the diff, not flattering about the run.
+
+```
+[0:22]  report
+[0:22]  back   read 0 of 5 — sending it back
+[0:24]  read   .env.example
+...
+coverage   read 5 of 5 changed files
+reported   via the review schema · sent back once for coverage
+```
+
 `--repo` names the repository to review; without it, nimbus resolves the one containing
 the working directory (a subdirectory resolves to its root, and a linked worktree to that
 worktree). Every tool is rooted there and confined to it: paths the model asks for are
@@ -260,6 +284,7 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | `NIMBUS_MODEL` | `claude-sonnet-5` |
 | `NIMBUS_MAX_STEPS` | `60` |
 | `NIMBUS_MAX_COST` | `1.0` |
+| `NIMBUS_COVERAGE_FLOOR` | `0.6` — share of readable changed files a review must open; `0` disables |
 | `NIMBUS_SESSIONS` | `1` — set `0` to stop writing transcripts |
 | `NIMBUS_SESSION_DIR` | `~/.nimbus/sessions` |
 | `NIMBUS_SESSION_RETENTION` | `0` — keep every transcript |
