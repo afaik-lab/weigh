@@ -1,4 +1,4 @@
-import type { PreToolUseHookInput } from '@anthropic-ai/claude-agent-sdk';
+import type { PostToolUseHookInput, PreToolUseHookInput } from '@anthropic-ai/claude-agent-sdk';
 import { confine, describeArgs, display, type ToolHooks } from './root.js';
 
 /**
@@ -51,6 +51,11 @@ export const MUTATING_TOOLS: readonly string[] = [
  * boundary that matters: "read ../../.ssh/id_rsa", or a symlink committed into
  * the branch, is otherwise a working exfiltration primitive against whoever
  * runs the review.
+ *
+ * The two halves fire at different moments, because they are asking different
+ * questions. Confinement has to answer before the tool runs — that is the
+ * whole point of it — while coverage is a claim about what the run actually
+ * read, which is only knowable afterwards. See `completed` below.
  */
 export class ToolGuard {
   constructor(
@@ -86,12 +91,43 @@ export class ToolGuard {
         };
       }
       shown = display(this._root, checked.path);
-      // Recorded after confinement passes, so a refused path never counts as
-      // coverage.
-      this._hooks.recorder?.record(shown);
     }
 
     this._hooks.onCall?.(pre.tool_name, describeArgs({ ...args, ...(shown && { path: shown }) }));
+    return {};
+  };
+
+  /**
+   * Bound for `options.hooks.PostToolUse`. Counts a file as read.
+   *
+   * Two things are deliberate here, and both were wrong when this lived in the
+   * `PreToolUse` hook above.
+   *
+   * It counts `Read` alone. A `Grep` carries a `path` too, and counting it
+   * meant `Grep({ pattern: 'x', path: 'src/cart.ts' })` cleared the floor for
+   * a file whose code the model never saw — while the nudge in `reviewer.ts`
+   * tells it the opposite in so many words. A model that obeyed the
+   * instruction was held to a stricter standard than one that ignored it.
+   *
+   * It counts afterwards. `PreToolUse` fires for a read that is about to fail:
+   * confinement checks containment, not existence, so a path that is not in
+   * the workspace counted all the same. The SDK routes a failed call to
+   * `PostToolUseFailure` instead of here, so arriving at all is the evidence
+   * that the read succeeded.
+   */
+  completed = async (input: unknown) => {
+    const post = input as PostToolUseHookInput;
+    if (post.hook_event_name !== 'PostToolUse' || post.tool_name !== 'Read') return {};
+
+    const args = (post.tool_input ?? {}) as { file_path?: string; path?: string };
+    const asked = args.file_path ?? args.path;
+    if (asked === undefined) return {};
+
+    // Confined again rather than trusted: this hook is registered separately
+    // and a path that could not have got past the guard must not be recorded
+    // just because it arrived here.
+    const checked = confine(this._root, asked);
+    if (checked.ok) this._hooks.recorder?.record(display(this._root, checked.path));
     return {};
   };
 }

@@ -327,6 +327,14 @@ describe('the repository under review configures nothing', () => {
     // it is the only place confinement holds for a tool added later.
     expect(options.hooks?.PreToolUse?.[0]?.hooks).toHaveLength(1);
   });
+
+  test('coverage is counted after a Read, not before any path-bearing call', () => {
+    // The floor the whole review design rests on. Registered on PostToolUse
+    // and matched to Read — either half moving back to PreToolUse, or the
+    // matcher widening, and a grep counts as having read the file.
+    expect(options.hooks?.PostToolUse?.[0]?.matcher).toBe('Read');
+    expect(options.hooks?.PostToolUse?.[0]?.hooks).toHaveLength(1);
+  });
 });
 
 describe('path confinement', () => {
@@ -345,6 +353,13 @@ describe('path confinement', () => {
   /** What the SDK hands a PreToolUse hook. */
   const call = (tool: string, input: Record<string, unknown>) =>
     ({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input }) as any;
+
+  /**
+   * What the SDK hands a PostToolUse hook. Only a call that succeeded gets
+   * one — a failure is routed to PostToolUseFailure instead.
+   */
+  const finished = (tool: string, input: Record<string, unknown>) =>
+    ({ hook_event_name: 'PostToolUse', tool_name: tool, tool_input: input, tool_response: '' }) as any;
 
   const denied = (r: any): string | undefined => r?.hookSpecificOutput?.permissionDecisionReason;
 
@@ -382,10 +397,41 @@ describe('path confinement', () => {
     const opened: string[] = [];
     const guard = new ToolGuard(root, { recorder: { record: (p) => opened.push(p) } });
 
+    // Denied before it runs, so it never reaches the hook that counts — and
+    // counted again here in case the two are ever wired up independently.
     await guard.hook(call('Read', { file_path: 'escape/id_rsa' }));
+    await guard.completed(finished('Read', { file_path: 'escape/id_rsa' }));
     expect(opened).toEqual([]);
 
-    await guard.hook(call('Read', { file_path: 'src/a.ts' }));
+    await guard.completed(finished('Read', { file_path: 'src/a.ts' }));
+    expect(opened).toEqual(['src/a.ts']);
+  });
+
+  test('a read that has not finished yet is not coverage', async () => {
+    // Confinement checks containment, not existence: a Read of a path that is
+    // not in the workspace passes PreToolUse and then fails. Counting it there
+    // reported a file as read on the strength of the model having asked.
+    const { root } = fixture();
+    const opened: string[] = [];
+    const guard = new ToolGuard(root, { recorder: { record: (p) => opened.push(p) } });
+
+    expect(await guard.hook(call('Read', { file_path: 'src/a.ts' }))).toEqual({});
+    expect(opened).toEqual([]);
+  });
+
+  test('a grep at a changed file does not count as having read it', async () => {
+    // The prompt tells the model this in so many words. Counting it anyway
+    // held an obedient model to a stricter standard than one that grepped each
+    // changed file by name and cleared the floor having read nothing.
+    const { root } = fixture();
+    const opened: string[] = [];
+    const guard = new ToolGuard(root, { recorder: { record: (p) => opened.push(p) } });
+
+    await guard.completed(finished('Grep', { pattern: 'const', path: 'src/a.ts' }));
+    await guard.completed(finished('Glob', { pattern: '**/*.ts', path: 'src' }));
+    expect(opened).toEqual([]);
+
+    await guard.completed(finished('Read', { file_path: 'src/a.ts' }));
     expect(opened).toEqual(['src/a.ts']);
   });
 
@@ -433,7 +479,7 @@ describe('path confinement', () => {
     const opened: string[] = [];
     const guard = new ToolGuard(root, { recorder: { record: (p) => opened.push(p) } });
 
-    await guard.hook(call('Read', { file_path: 'src/a.ts' }));
+    await guard.completed(finished('Read', { file_path: 'src/a.ts' }));
     expect(opened).toEqual(['src/a.ts']);
   });
 });

@@ -89,6 +89,9 @@ export function harnessOptions(request: HarnessRequest): Options {
         // submitted, and running it on every read would be noise.
         ...(request.onReport ? [{ matcher: REPORT_TOOL, hooks: [request.onReport] }] : []),
       ],
+      // Coverage, counted where a read is known to have succeeded. Matched by
+      // name so the hook is not woken for every other tool as well.
+      PostToolUse: [{ matcher: 'Read', hooks: [guard.completed] }],
       ...(request.onStop && { Stop: [{ hooks: [request.onStop] }] }),
     },
 
