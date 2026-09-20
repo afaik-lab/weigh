@@ -71,18 +71,31 @@ without calling a model, so the size of the job is visible before it is run.
 
 ### Models
 
-Short names resolve, so `-m opus` is enough; a name that resolves to nothing is refused
-immediately with the list rather than failing inside the SDK a subprocess later.
+```bash
+nimbus models          # what this install can actually run, fetched live
+nimbus review -m opus  # short names work
+```
 
-| Model | Short | |
+Names resolve against the **Claude Code install**, not a list baked into nimbus. That
+matters for one reason: a static table makes `opus` keep meaning the Opus that existed
+when the table was written — silently, long after a newer one ships. The catalogue is
+cached at `~/.nimbus/cache/models.json` and refreshed in the background by any run that
+was already spawning a subprocess, so it costs nothing and tracks releases on its own.
+`nimbus doctor` reports its age.
+
+Two kinds of short name, and the difference is deliberate:
+
+| You type | Means | Resolves |
 |---|---|---|
-| `claude-opus-5` | `opus` | Deepest reading. For subtle changes, or where missing something is expensive. |
-| `claude-sonnet-5` | `sonnet` | **The default.** Investigates properly, finishes a real review in about a minute. |
-| `claude-haiku-4-5` | `haiku` | Cheapest. Measured returning schema-invalid output and empty reviews at full coverage — smoke tests only. |
-| `claude-opus-4-8` | `opus-4-8` | The previous Opus, for comparison against an older run. |
+| `opus`, `sonnet`, `haiku` | "the one you have" | via the catalogue — **floats** to the current model |
+| `opus-5`, `sonnet-5` | that version | pinned, forever |
 
-A newer Claude model not in that table is accepted as its full id, so a release does not
-need a code change here to be usable.
+Anything that reads as a Claude model id is passed through untouched, including
+provider-prefixed ones — `anthropic.claude-opus-5` on Bedrock,
+`claude-opus-4-5@20251101` on Vertex. The catalogue is a *picker*, not a whitelist:
+`claude-opus-5` runs fine while appearing nowhere in it, so nimbus never refuses a model
+on its say-so. A name that matches nothing and looks nothing like a model id is a typo,
+and fails before a subprocess starts, with the list.
 
 ### Reasoning depth
 
@@ -355,7 +368,7 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | `GH_TOKEN` | *(falls back to the `gh` CLI keyring)* |
 | `LINEAR_API_KEY` | *(spec assessment is skipped without it)* |
 | `NIMBUS_HOME` | `~/.nimbus` — config, credentials, sessions |
-| `NIMBUS_CACHE_DIR` | `~/.nimbus/cache` — worktrees and clones, safe to delete |
+| `NIMBUS_CACHE_DIR` | `~/.nimbus/cache` — worktrees, clones, model catalogue; safe to delete |
 
 ## Layout
 
@@ -379,6 +392,8 @@ src/
   config-cli.ts   `nimbus config <verb>`
   doctor.ts       `nimbus doctor`
   session.ts      JSONL conversation log, summaries, pruning
+  models.ts       the model catalogue, cached from the Claude Code install
+  models-cli.ts   `nimbus models`
   memory-cli.ts   `nimbus memory <verb>`
   session-cli.ts  `nimbus sessions <verb>`
   quiet.ts        silences a dependency banner that corrupts stdout
