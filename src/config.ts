@@ -60,6 +60,11 @@ export interface AgentConfig {
   systemPrompt: string;
   maxSteps: number;
   maxCost: number;
+  /**
+   * Share of readable changed files a review must open before it may report.
+   * 0 disables the floor; 1 demands every one.
+   */
+  coverageFloor: number;
   sessionDir: string;
   sessionEnabled: boolean;
   /** Keep only the newest N transcripts; 0 keeps every one. */
@@ -154,6 +159,11 @@ const DEFAULTS: AgentConfig = {
   // a review that reaches either one has already failed.
   maxSteps: 60,
   maxCost: 1.0,
+  // Enough to catch the failure this exists for — measured runs reporting after
+  // four reads of a fifty-five file diff — without demanding a full read of
+  // every branch. Deleted, binary and generated files are excluded from the
+  // denominator, so this is a share of what could actually inform the review.
+  coverageFloor: 0.6,
   // Resolved lazily below — the default must follow NIMBUS_HOME, and a literal
   // here would write transcripts into whatever repo you happened to run in.
   sessionDir: '',
@@ -314,6 +324,12 @@ export function loadConfigDetailed(
   // is the only one that can work.
   const backendPinned = values.get('memory.backend')?.source !== 'default';
   if (!backendPinned && !config.memory.platform.apiKey) config.memory.backend = 'oss';
+
+  // `coerce` already rejects a negative. A share above 1 is unreachable rather
+  // than merely strict, and would send every run back twice for nothing.
+  if (config.coverageFloor > 1) {
+    warnings.push(`NIMBUS_COVERAGE_FLOOR must be between 0 and 1, got: ${config.coverageFloor}`);
+  }
 
   const embedder = EMBEDDER_DEFAULTS[config.memory.oss.embeddingProvider];
   if (!config.memory.oss.embeddingModel) config.memory.oss.embeddingModel = embedder.model;

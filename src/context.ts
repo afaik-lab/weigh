@@ -53,11 +53,15 @@ const DEFAULT_DIFF_BUDGET = 240_000;
 /**
  * Paths whose diffs are rarely worth reading in full.
  *
- * A hint, not a filter: these files still appear in the list, so the model can
- * ask for one. They simply go last, so a budget that runs out spends itself on
- * source rather than on a lockfile.
+ * A hint for ordering, not a filter: these files still appear in the list, so
+ * the model can ask for one. They simply go last, so a budget that runs out
+ * spends itself on source rather than on a lockfile.
+ *
+ * The coverage floor reuses this for a stronger purpose — a run is never sent
+ * back to open a lockfile — so a path added here stops being something the
+ * reviewer is held to, not merely something it reads late.
  */
-function looksGenerated(path: string): boolean {
+export function looksGenerated(path: string): boolean {
   return (
     /(^|\/)(dist|build|out|vendor|node_modules|__snapshots__|\.next|coverage)\//.test(path) ||
     /\.(lock|lockb|snap|min\.js|min\.css|map)$/.test(path) ||

@@ -1,6 +1,6 @@
-import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { query, type SDKMessage, type StopHookInput } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentConfig } from './config.js';
-import { renderContext, type ReviewContext } from './context.js';
+import { looksGenerated, renderContext, type ContextFile, type ReviewContext } from './context.js';
 import {
   FindingSet,
   Verdict,
@@ -60,6 +60,151 @@ export class CoverageLedger {
   }
 }
 
+/**
+ * What the reviewer is held to, as opposed to what it was shown.
+ *
+ * A deleted file has nothing to open, a binary has nothing to read, and a
+ * lockfile is not what anyone means by "did you look at the change". Holding a
+ * run to those would send it back to fetch files that cannot inform it, and
+ * the nudge would name paths it is bound to fail on.
+ *
+ * Reported coverage still counts every changed file — that number is meant to
+ * be honest about the diff, not flattering about the run.
+ */
+export function readableFiles(files: readonly ContextFile[]): string[] {
+  return files.filter((f) => f.status !== 'deleted' && !f.binary && !looksGenerated(f.path)).map((f) => f.path);
+}
+
+/**
+ * Sends a review back when it reports on code it never opened.
+ *
+ * `hasToolCall('report_review')` used to make reporting the end of a review,
+ * and nothing in the Agent SDK replaces it: the model fills in the schema
+ * whenever it feels ready, and measured runs did so after four reads of a
+ * fifty-five file diff. A ceiling stops a run that reads too much; this is the
+ * floor that catches one that reads too little.
+ *
+ * It nudges rather than enforces. The floor is not reached by insisting — a
+ * run that has been sent back twice and is still short gets to report anyway,
+ * with its coverage stated beside the findings. The alternative is a review
+ * that never returns, which is worse than a shallow one that admits it.
+ */
+export class CoverageGate {
+  private _nudges = 0;
+
+  constructor(
+    private readonly _ledger: CoverageLedger,
+    /** The files a run can fairly be held to. */
+    private readonly _expected: readonly string[],
+    private readonly _floor: number,
+    /**
+     * Two, and fixed. Each nudge costs a round of reading, and a model that
+     * ignored the first two is not going to yield to a third — it is going to
+     * spend the budget that should have paid for the review.
+     */
+    private readonly _maxNudges = 2,
+    private readonly _onEvent?: (event: ReviewEvent) => void,
+  ) {}
+
+  /** How many times the run was sent back. Reported beside the coverage. */
+  get nudges(): number {
+    return this._nudges;
+  }
+
+  /**
+   * The files still unopened, or undefined when the run may finish.
+   *
+   * Nothing to be held to, no floor asked for, or already sent back as often
+   * as it is worth. `stop_hook_active` is deliberately not the guard: it says
+   * only that some stop hook is mid-retry, which cannot express "twice".
+   */
+  private _shortfall(): { read: number; unread: string[] } | undefined {
+    if (this._floor <= 0 || this._expected.length === 0 || this._nudges >= this._maxNudges) return undefined;
+
+    const opened = new Set(this._ledger.opened);
+    const unread = this._expected.filter((path) => !opened.has(path));
+    const read = this._expected.length - unread.length;
+    if (read / this._expected.length >= this._floor) return undefined;
+
+    return { read, unread };
+  }
+
+  private _nudge(short: { read: number; unread: string[] }): string {
+    this._nudges++;
+    this._onEvent?.({ type: 'coverage_nudge', read: short.read, expected: this._expected.length });
+    return this._reason(short.read, short.unread);
+  }
+
+  /**
+   * Bound for `options.hooks.PreToolUse`, matched to the report tool.
+   *
+   * This is the half that works, and the reason both halves exist. With
+   * `outputFormat` set, submitting the review is an *end-turn* tool call: the
+   * turn is over the moment it succeeds. Measured — a Stop hook fires and
+   * blocks, and the run ends one second later anyway, because by then the
+   * output has committed and there is no turn left to send back. Refusing the
+   * call is early enough; blocking the stop is not.
+   */
+  report = async (input: unknown) => {
+    const pre = input as { hook_event_name?: string };
+    if (pre.hook_event_name !== 'PreToolUse') return {};
+
+    const short = this._shortfall();
+    if (!short) return {};
+
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse' as const,
+        permissionDecision: 'deny' as const,
+        permissionDecisionReason: this._nudge(short),
+      },
+    };
+  };
+
+  /**
+   * Bound for `options.hooks.Stop`.
+   *
+   * Kept for the exit the tool hook cannot see: a run that stops without
+   * submitting a review at all, having written its findings as prose. That
+   * turn has not ended on a tool, so blocking it still has somewhere to go.
+   */
+  stop = async (input: unknown) => {
+    const stop = input as StopHookInput;
+    if (stop.hook_event_name !== 'Stop') return {};
+
+    const short = this._shortfall();
+    if (!short) return {};
+
+    return { decision: 'block' as const, reason: this._nudge(short) };
+  };
+
+  /**
+   * Why it is going back, and what would satisfy it.
+   *
+   * The last two sentences are load-bearing. Told only that it has not read
+   * enough, a model reads more and then justifies the trip with findings it
+   * would not otherwise have written — which converts a coverage problem into
+   * a false-positive problem, and the second is harder to notice.
+   */
+  private _reason(read: number, unread: readonly string[]): string {
+    const shown = unread.slice(0, 12);
+    const rest = unread.length - shown.length;
+    return [
+      `You have opened ${read} of ${this._expected.length} changed files. A review that reports`,
+      'on code it has not read is a guess wearing the clothes of a judgement.',
+      '',
+      'Open these with Read before reporting — a grep over a directory does not count,',
+      'because matching lines are not the code around them:',
+      ...shown.map((path) => `  ${path}`),
+      ...(rest > 0 ? [`  …and ${rest} more`] : []),
+      '',
+      'Then submit the review. If they turn out to be correct, say nothing about them —',
+      'an empty review is a good review when the change is sound. Do not write findings',
+      'to justify the extra reading.',
+    ].join('\n');
+  }
+}
+
 export interface ReviewUsage {
   inputTokens: number;
   outputTokens: number;
@@ -75,6 +220,8 @@ export interface ReviewResult {
   summary: string;
   verdict: Verdict;
   coverage: CoverageLedger;
+  /** How many times the run was sent back for reading too little. */
+  nudges: number;
   /**
    * Totals across every call the run made, not just the last one.
    * `getResponse()` reports only the final round, which on a tool loop omits
@@ -100,6 +247,7 @@ export interface ReviewRunOptions {
 
 export type ReviewEvent =
   | { type: 'tool_call'; name: string; detail?: string }
+  | { type: 'coverage_nudge'; read: number; expected: number }
   | { type: 'done'; findings: number };
 
 /**
@@ -228,6 +376,13 @@ export class Reviewer {
     const startedAt = Date.now();
     const model = options.model ?? this._config.model;
     const coverage = new CoverageLedger(context.files.map((f) => f.path));
+    const gate = new CoverageGate(
+      coverage,
+      readableFiles(context.files),
+      this._config.coverageFloor,
+      2,
+      options.onEvent,
+    );
 
     const controller = new AbortController();
     const onAbort = () => controller.abort();
@@ -254,6 +409,8 @@ export class Reviewer {
                   options.onEvent!({ type: 'tool_call', name, ...(detail && { detail }) }),
               }),
             },
+            onStop: gate.stop,
+            onReport: gate.report,
           }),
           // The review comes back as a parsed object rather than as prose to
           // be mined for one. The same schema the findings model defines, so
@@ -294,6 +451,7 @@ export class Reviewer {
       summary: output.summary,
       verdict: Verdict.from(output.verdict, findings),
       coverage,
+      nudges: gate.nudges,
       usage: this._usage(result),
       durationMs: Date.now() - startedAt,
       model,

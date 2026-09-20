@@ -1,4 +1,11 @@
-import type { Options } from '@anthropic-ai/claude-agent-sdk';
+import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
+
+/**
+ * The tool `outputFormat` submits through. Not a tool nimbus declares, and not
+ * named in either list — it is how the SDK returns a schema-constrained
+ * answer, so it must never be denied wholesale.
+ */
+export const REPORT_TOOL = 'StructuredOutput';
 import { MUTATING_TOOLS, READ_ONLY_TOOLS, ToolGuard } from './tools/index.js';
 import type { ToolHooks } from './tools/root.js';
 
@@ -12,6 +19,16 @@ export interface HarnessRequest {
   maxCost: number;
   /** Confinement, coverage and progress. */
   hooks?: ToolHooks;
+  /**
+   * Fires when the run is about to finish, and may send it back. The reviewer
+   * uses it for the coverage floor; the chat path passes nothing.
+   */
+  onStop?: HookCallback;
+  /**
+   * Fires before the review is submitted, and may refuse it. Separate from
+   * `onStop` because submitting ends the turn — see CoverageGate.report.
+   */
+  onReport?: HookCallback;
 }
 
 /**
@@ -61,7 +78,15 @@ export function harnessOptions(request: HarnessRequest): Options {
     // stops early and one that hangs forever.
     permissionMode: 'dontAsk',
 
-    hooks: { PreToolUse: [{ hooks: [guard.hook] }] },
+    hooks: {
+      PreToolUse: [
+        { hooks: [guard.hook] },
+        // Matched by name: this one only has an opinion about the review being
+        // submitted, and running it on every read would be noise.
+        ...(request.onReport ? [{ matcher: REPORT_TOOL, hooks: [request.onReport] }] : []),
+      ],
+      ...(request.onStop && { Stop: [{ hooks: [request.onStop] }] }),
+    },
 
     maxTurns: request.maxSteps,
     maxBudgetUsd: request.maxCost,

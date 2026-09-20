@@ -253,6 +253,18 @@ describe('path confinement', () => {
     expect(opened).toEqual(['src/a.ts']);
   });
 
+  test('a refused call still says it happened', async () => {
+    // Progress shows what the run is doing, and an attempt to escape is
+    // something it did. Only coverage waits for success.
+    const { root, outside } = fixture();
+    symlinkSync(outside, join(root, 'escape'));
+    const calls: string[] = [];
+    const guard = new ToolGuard(root, { onCall: (name) => calls.push(name) });
+
+    await guard.hook(call('Read', { file_path: 'escape/id_rsa' }));
+    expect(calls).toEqual(['Read']);
+  });
+
   test('a tool with no path passes through', async () => {
     // StructuredOutput is how the review comes back, and it carries no path.
     // Denying by default here would close the output channel.
@@ -266,7 +278,9 @@ describe('path confinement', () => {
     const calls: Array<[string, string | undefined]> = [];
     const guard = new ToolGuard(root, { onCall: (name, detail) => calls.push([name, detail]) });
 
-    await guard.hook(call('Read', { file_path: 'src/a.ts' }));
+    // Absolute, as the SDK's Read passes it — and reported relative, because
+    // the workspace it points into is a cache directory nobody recognises.
+    await guard.hook(call('Read', { file_path: join(root, 'src/a.ts') }));
     await guard.hook(call('Grep', { pattern: 'const', path: 'src' }));
     await guard.hook(call('Glob', { pattern: '**/*.ts' }));
 

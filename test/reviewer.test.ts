@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { CoverageLedger, ReviewOutputParser } from '../src/reviewer.js';
+import { CoverageGate, CoverageLedger, ReviewOutputParser, readableFiles } from '../src/reviewer.js';
+import type { ContextFile } from '../src/context.js';
 
 const review = {
   summary: 'Small change, one real problem.',
@@ -105,3 +106,128 @@ describe('reading what the model sent back', () => {
   });
 });
 
+
+describe('the coverage floor', () => {
+  const file = (path: string, over: Partial<ContextFile> = {}): ContextFile => ({
+    path,
+    previousPath: null,
+    status: 'modified',
+    additions: 1,
+    deletions: 0,
+    binary: false,
+    inlined: true,
+    ...over,
+  });
+
+  /** What the SDK hands each hook. */
+  const stopping = () => ({ hook_event_name: 'Stop', stop_hook_active: false }) as any;
+  const reporting = () => ({ hook_event_name: 'PreToolUse', tool_name: 'StructuredOutput' }) as any;
+
+  const blocked = (r: any): string | undefined => (r?.decision === 'block' ? r.reason : undefined);
+  const refused = (r: any): string | undefined =>
+    r?.hookSpecificOutput?.permissionDecision === 'deny'
+      ? r.hookSpecificOutput.permissionDecisionReason
+      : undefined;
+
+  describe('what a run can fairly be held to', () => {
+    test('a deleted file has nothing to open', () => {
+      const files = [file('src/a.ts'), file('src/gone.ts', { status: 'deleted' })];
+      expect(readableFiles(files)).toEqual(['src/a.ts']);
+    });
+
+    test('a binary has nothing to read', () => {
+      expect(readableFiles([file('logo.png', { binary: true })])).toEqual([]);
+    });
+
+    test('a lockfile is not what anyone means by looking at the change', () => {
+      const files = [file('src/a.ts'), file('bun.lock'), file('dist/out.js')];
+      expect(readableFiles(files)).toEqual(['src/a.ts']);
+    });
+  });
+
+  test('a run that read enough is allowed to stop', async () => {
+    const ledger = new CoverageLedger(['a.ts', 'b.ts']);
+    ledger.record('a.ts');
+    ledger.record('b.ts');
+    const gate = new CoverageGate(ledger, ['a.ts', 'b.ts'], 0.6);
+
+    expect(await gate.report(reporting())).toEqual({});
+    expect(await gate.stop(stopping())).toEqual({});
+    expect(gate.nudges).toBe(0);
+  });
+
+  test('the review is refused before it is submitted, not after', async () => {
+    // Submitting is an end-turn tool call: the turn is over the moment it
+    // succeeds. Measured — a Stop hook fires and blocks, and the run ends a
+    // second later anyway. Refusing the call is the half that can still act.
+    const ledger = new CoverageLedger(['a.ts', 'b.ts']);
+    const gate = new CoverageGate(ledger, ['a.ts', 'b.ts'], 0.6);
+
+    expect(refused(await gate.report(reporting()))).toContain('opened 0 of 2');
+    expect(gate.nudges).toBe(1);
+  });
+
+  test('a run that read too little is sent back, and told which files', async () => {
+    const ledger = new CoverageLedger(['a.ts', 'b.ts', 'c.ts']);
+    ledger.record('a.ts');
+    const gate = new CoverageGate(ledger, ['a.ts', 'b.ts', 'c.ts'], 0.6);
+
+    const reason = refused(await gate.report(reporting()));
+    expect(reason).toContain('opened 1 of 3');
+    expect(reason).toContain('b.ts');
+    expect(reason).toContain('c.ts');
+    // Naming a file it already read would send it back over its own work.
+    expect(reason).not.toContain('  a.ts');
+    expect(gate.nudges).toBe(1);
+  });
+
+  test('the nudge tells it not to invent findings to justify the trip', async () => {
+    // Without this a model reads more and then writes findings to show for it,
+    // turning a coverage problem into a false-positive problem.
+    const ledger = new CoverageLedger(['a.ts', 'b.ts']);
+    const gate = new CoverageGate(ledger, ['a.ts', 'b.ts'], 0.6);
+
+    const reason = refused(await gate.report(reporting()));
+    expect(reason).toContain('an empty review is a good');
+    expect(reason).toContain('Do not write findings');
+  });
+
+  test('it gives up rather than looping forever', async () => {
+    // A run that ignored two nudges will spend the budget that should have
+    // paid for the review. It reports, and the footer says it was sent back.
+    const ledger = new CoverageLedger(['a.ts', 'b.ts']);
+    const gate = new CoverageGate(ledger, ['a.ts', 'b.ts'], 1, 2);
+
+    expect(refused(await gate.report(reporting()))).toBeDefined();
+    expect(refused(await gate.report(reporting()))).toBeDefined();
+    expect(await gate.report(reporting())).toEqual({});
+    expect(gate.nudges).toBe(2);
+  });
+
+  test('a floor of zero never sends anything back', async () => {
+    const gate = new CoverageGate(new CoverageLedger(['a.ts']), ['a.ts'], 0);
+    expect(await gate.report(reporting())).toEqual({});
+    expect(await gate.stop(stopping())).toEqual({});
+  });
+
+  test('a change with nothing readable in it is not held to a floor', async () => {
+    // Every file deleted, or every file a lockfile. Demanding 60% of nothing
+    // would send every such run back twice on its way to saying the same thing.
+    const gate = new CoverageGate(new CoverageLedger(['gone.ts']), [], 0.6);
+    expect(await gate.report(reporting())).toEqual({});
+  });
+
+  test('a run that stops without submitting anything is still sent back', async () => {
+    // The exit the tool hook cannot see: findings written as prose, no report
+    // call. That turn did not end on a tool, so blocking it has somewhere to go.
+    const gate = new CoverageGate(new CoverageLedger(['a.ts', 'b.ts']), ['a.ts', 'b.ts'], 0.6);
+    expect(blocked(await gate.stop(stopping()))).toContain('opened 0 of 2');
+  });
+
+  test('each half ignores the event the other half owns', async () => {
+    const gate = new CoverageGate(new CoverageLedger(['a.ts']), ['a.ts'], 1);
+    expect(await gate.stop({ hook_event_name: 'PreToolUse' } as any)).toEqual({});
+    expect(await gate.report({ hook_event_name: 'Stop' } as any)).toEqual({});
+    expect(gate.nudges).toBe(0);
+  });
+});
