@@ -147,6 +147,8 @@ export interface RunFooter {
   channel: string;
   /** Reasoning depth the run was given. */
   effort?: string;
+  /** Why the run stopped early, when it did. */
+  stopped?: string;
   /** Times the run was sent back for reading too little. Absent means none. */
   nudges?: number;
   modelCalls: number;
@@ -227,8 +229,15 @@ export class ReviewRenderer {
     footer: RunFooter,
   ): string {
     const counts = [...groups].map(([severity, findings]) => `${findings.length} ${severity}`).join(', ');
-    const tail = total === 0 ? 'nothing to fix' : counts;
-    const lines = [`${this._palette.verdict(verdict.level, verdict.label)}  ${this._palette.dim(tail)}`];
+    // "nothing to fix" is a claim about the code. A run that stopped early has
+    // not earned it — all it can say is that it reported nothing.
+    const tail = total > 0 ? counts : verdict.complete ? 'nothing to fix' : 'nothing reported';
+    // Painted by level normally, and as a warning when the run did not finish
+    // — an unfinished review coloured green is the mistake this guards.
+    const head = verdict.complete
+      ? this._palette.verdict(verdict.level, verdict.label)
+      : this._palette.verdict('needs_work', verdict.label);
+    const lines = [`${head}  ${this._palette.dim(tail)}`];
 
     // Saying so is the point: a reader who disagrees needs to know the
     // recommendation was not the one the reviewer gave.
@@ -364,16 +373,25 @@ export class ReviewRenderer {
           `${(f.durationMs / 1000).toFixed(1)}s`,
         ].join(' · '),
       ],
+      // Only when it did stop, and above `reported` — what a review is worth
+      // depends first on whether it finished.
+      ['stopped', f.stopped ?? ''],
       [
         'reported',
-        `via ${f.channel === 'structured' ? 'the review schema' : 'recovered prose'}${
+        `via ${
+          f.channel === 'structured'
+            ? 'the review schema'
+            : f.channel === 'none'
+              ? 'nothing — the run stopped before it reported'
+              : 'recovered prose'
+        }${
           // A run that was sent back and still came up short read what it read
           // under protest. That is worth knowing before trusting the verdict.
           f.nudges ? ` · sent back ${f.nudges === 1 ? 'once' : `${f.nudges} times`} for coverage` : ''
         }`,
       ],
       ['reviewed', `${f.base} ${f.baseSha.slice(0, 8)} → ${f.head}`],
-    ];
+    ].filter(([, value]) => value !== '') as Array<[string, string]>;
     // Wrapped with a hanging indent like everything else: the run line is the
     // longest thing nimbus prints, and a terminal narrower than it would fold
     // it mid-number where the label column gives no clue what it belongs to.

@@ -155,6 +155,16 @@ export class Verdict {
     readonly level: VerdictLevel,
     /** What the model said, when it said anything. */
     readonly reported: VerdictLevel | undefined,
+    /**
+     * Whether the review that produced it ran to the end.
+     *
+     * A run stopped by its ceilings has findings, but not the absence of the
+     * ones it never looked for — and `approve` asserts exactly that absence.
+     * Reporting an unfinished run as an approval is the single worst thing
+     * this tool could do, so an incomplete verdict says so in place of its
+     * level rather than beside it.
+     */
+    readonly complete: boolean = true,
   ) {}
 
   static from(reported: VerdictLevel | null | undefined, findings: FindingSet): Verdict {
@@ -162,6 +172,17 @@ export class Verdict {
     if (reported == null) return new Verdict(floor, undefined);
     const level = VERDICTS.indexOf(reported) >= VERDICTS.indexOf(floor) ? reported : floor;
     return new Verdict(level, reported);
+  }
+
+  /**
+   * The verdict of a review that did not finish.
+   *
+   * Findings it did reach still count — they are true whatever stopped the
+   * run — so the level is their floor. What is withheld is the claim that
+   * nothing else is there.
+   */
+  static stopped(findings: FindingSet): Verdict {
+    return new Verdict(Verdict._floor(findings), undefined, false);
   }
 
   /** The mildest recommendation the findings themselves can support. */
@@ -180,11 +201,27 @@ export class Verdict {
   }
 
   get label(): string {
+    if (!this.complete) return 'INCOMPLETE';
     return this.level === 'needs_work' ? 'NEEDS WORK' : this.level.toUpperCase();
   }
 
+  /**
+   * `level` is absent when the review did not finish.
+   *
+   * Deliberately absent rather than present-and-qualified. A consumer writing
+   * `verdict.level === 'approve'` is the obvious way to gate on this, and an
+   * unfinished run whose findings floor happens to be `approve` would sail
+   * through it. Omitted, that check is falsy and the gate holds; `floor` still
+   * carries what the findings support, for anyone who wants it.
+   */
   toJSON(): Record<string, unknown> {
-    return { level: this.level, ...(this.reported && { reported: this.reported }), raised: this.raised };
+    if (!this.complete) return { complete: false, floor: this.level, raised: false };
+    return {
+      level: this.level,
+      ...(this.reported && { reported: this.reported }),
+      raised: this.raised,
+      complete: true,
+    };
   }
 }
 

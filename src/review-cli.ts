@@ -138,21 +138,30 @@ export class ReviewCommand {
       ...(progress && { onEvent: (event) => progress.handle(event) }),
     });
 
+    // A review that stopped on its ceilings is not a review that passed. It
+    // still prints everything it computed — coverage, spend, whatever findings
+    // it reached — but a caller gating on the exit code must not read an
+    // unfinished run as a clean one.
+    const code = result.stopped ? 1 : 0;
+
     // `--quiet` documents itself as no output and an exit code; the review
     // still runs, so a caller using it as a gate gets the same answer.
-    if (this._options.quiet) return 0;
+    if (this._options.quiet) return code;
     if (this._options.json) {
       await writeOut(JSON.stringify(this._asJson(context, result)) + '\n');
-      return 0;
+      return code;
     }
     await writeOut(this._render(context, result));
-    return 0;
+    return code;
   }
 
   private _asJson(context: ReviewContext, result: ReviewResult): Record<string, unknown> {
     return {
       repo: context.repo,
       verdict: result.verdict.toJSON(),
+      // Top level, beside the verdict rather than inside `run`: whether the
+      // review finished is the first thing a consumer has to know about it.
+      ...(result.stopped && { stopped: result.stopped }),
       summary: result.summary,
       findings: result.findings.toJSON(),
       coverage: {
@@ -180,6 +189,7 @@ export class ReviewCommand {
       model: result.model,
       effort: result.effort,
       channel: result.channel,
+      ...(result.stopped && { stopped: result.stopped.detail }),
       nudges: result.nudges,
       modelCalls: result.usage.modelCalls,
       inputTokens: result.usage.inputTokens,

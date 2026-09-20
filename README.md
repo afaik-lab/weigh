@@ -95,6 +95,34 @@ finding about code half-understood. Lower it for smoke tests, raise it when a di
 subtle enough that being wrong costs more than the tokens. The footer reports the level
 beside the model, since neither a cost nor a depth of reading means much without it.
 
+### When a run hits a ceiling
+
+`--max-cost` and `--max-steps` are backstops, and a run that reaches one has still done
+work: it read files, spent tokens, and may have found things. That is all reported.
+
+```
+INCOMPLETE  nothing reported
+
+This review did not finish: it reached the ceiling of $0.02. Raise --max-cost to
+let it run longer. It opened 1 of 13 changed files and reported nothing before
+it stopped. Treat the absence of findings as unknown, not as approval.
+
+stopped    it reached the ceiling of $0.02. Raise --max-cost to let it run longer.
+reported   via nothing — the run stopped before it reported
+```
+
+The verdict is `INCOMPLETE`, never `APPROVE`. An approval asserts that nothing else is
+wrong, and a run that stopped early has not established that — findings it did reach are
+still reported, since they are true whatever stopped the run. In `--json` the verdict
+carries `complete: false` and **no `level` field**, so a consumer gating on
+`verdict.level === 'approve'` fails closed rather than open; `floor` holds what the
+findings support. The exit code is `1`.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The review ran to the end |
+| 1 | It stopped early, or failed |
+
 ### The coverage floor
 
 A review that reports on code it never opened is a guess, and nothing in the model's

@@ -228,6 +228,13 @@ export interface ReviewUsage {
   modelCalls: number;
 }
 
+/** Why a review stopped before it finished, when it did. */
+export interface StoppedReason {
+  reason: 'cost' | 'steps' | 'error';
+  /** A sentence, ending in a full stop, naming the fix where there is one. */
+  detail: string;
+}
+
 export interface ReviewResult {
   findings: FindingSet;
   summary: string;
@@ -235,6 +242,8 @@ export interface ReviewResult {
   coverage: CoverageLedger;
   /** How many times the run was sent back for reading too little. */
   nudges: number;
+  /** Present only when the review did not run to the end. */
+  stopped?: StoppedReason;
   /**
    * Totals across every call the run made, not just the last one.
    * `getResponse()` reports only the final round, which on a tool loop omits
@@ -249,7 +258,7 @@ export interface ReviewResult {
    * recovered after a run ended before it could report. The second is a
    * salvaged review and worth saying so beside the findings.
    */
-  channel: 'structured' | 'recovered';
+  channel: 'structured' | 'recovered' | 'none';
 }
 
 export interface ReviewRunOptions {
@@ -407,6 +416,17 @@ export class Reviewer {
 
     let result: Extract<SDKMessage, { type: 'result' }> | undefined;
     let text = '';
+    /**
+     * Usage as it accrues, keyed by message id.
+     *
+     * The result message carries the authoritative totals, and a run that hits
+     * a ceiling never produces one — the iterator throws instead. Keeping a
+     * running tally is what lets a truncated review still report what it
+     * spent. Keyed rather than summed because a streamed assistant message is
+     * re-sent as it grows, and adding each arrival would count it twice.
+     */
+    const spent = new Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>();
+    let ceiling: StoppedReason | undefined;
 
     try {
       for await (const message of query({
@@ -440,41 +460,182 @@ export class Reviewer {
           for (const block of message.message.content) {
             if (block.type === 'text') text += block.text;
           }
+          const usage = message.message.usage;
+          if (usage) {
+            spent.set(message.message.id, {
+              input: usage.input_tokens ?? 0,
+              output: usage.output_tokens ?? 0,
+              cacheRead: usage.cache_read_input_tokens ?? 0,
+              cacheWrite: usage.cache_creation_input_tokens ?? 0,
+            });
+          }
         } else if (message.type === 'result') {
           result = message;
         }
       }
+    } catch (err) {
+      // A ceiling is an outcome, not a failure: the run did the work, it just
+      // ran out of room. Anything else — no credentials, a broken workspace —
+      // is a failure, and dressing one up as an empty review would hide it.
+      ceiling = this._ceiling(err);
+      if (!ceiling) throw err;
     } finally {
       options.signal?.removeEventListener('abort', onAbort);
     }
 
-    if (!result) throw new Error('The review ended without a result. This is a bug in the harness.');
-
-    // A run that stopped on its ceilings still did work, and the prose it had
-    // written may hold a review. Say which limit was hit either way — silence
-    // here reads as a clean review that found nothing.
-    const structured = result.subtype === 'success' ? result.structured_output : undefined;
-    if (structured === undefined && !text) {
-      throw new Error(this._describeFailure(result));
+    if (!result && !ceiling) {
+      throw new Error('The review ended without a result. This is a bug in the harness.');
     }
 
-    const output = structured !== undefined ? this._parseStructured(structured) : new ReviewOutputParser().parse(text);
-    const findings = FindingSet.from(output.findings, new WorkspaceFiles(context.repo.root)).deduped();
+    // Everything below survives a run that stopped early, because everything
+    // below was already paid for. A review cut off by its budget has still
+    // read files, still spent tokens, and may still have written findings —
+    // throwing all of that away to report "exceeded max cost" tells the user
+    // the one thing they already know and none of the things they do not.
+    const stopped = ceiling ?? (result!.subtype === 'success' ? undefined : this._describeStop(result!));
+    const output = result ? this._readOutput(result, text) : this._recover(text);
+    const findings = FindingSet.from(output?.findings ?? [], new WorkspaceFiles(context.repo.root)).deduped();
 
     options.onEvent?.({ type: 'done', findings: findings.size });
 
     return {
       findings,
-      summary: output.summary,
-      verdict: Verdict.from(output.verdict, findings),
+      summary: output?.summary ?? this._summarise(stopped, coverage),
+      // A run that did not finish cannot claim nothing else is wrong, however
+      // clean what it did read looked.
+      verdict: stopped ? Verdict.stopped(findings) : Verdict.from(output?.verdict, findings),
       coverage,
       nudges: gate.nudges,
-      usage: this._usage(result),
+      ...(stopped && { stopped }),
+      usage: result ? this._usage(result) : this._tally(spent),
       durationMs: Date.now() - startedAt,
       model,
       effort: options.effort ?? this._config.effort,
-      channel: structured !== undefined ? 'structured' : 'recovered',
+      channel: output === undefined ? 'none' : result ? this._channel(result) : 'recovered',
     };
+  }
+
+  private _channel(result: Extract<SDKMessage, { type: 'result' }>): 'structured' | 'recovered' {
+    return result.subtype === 'success' && result.structured_output !== undefined ? 'structured' : 'recovered';
+  }
+
+  /**
+   * The review, from whichever channel has one — or nothing.
+   *
+   * Returning undefined rather than throwing is the point: a truncated run
+   * whose prose holds no parseable review is not an error to be raised, it is
+   * a review with no findings and a reason. The reason is reported; the
+   * coverage and the spend are reported with it.
+   */
+  private _readOutput(
+    result: Extract<SDKMessage, { type: 'result' }>,
+    text: string,
+  ): ReviewOutput | undefined {
+    const structured = result.subtype === 'success' ? result.structured_output : undefined;
+    if (structured !== undefined) return this._parseStructured(structured);
+    if (!text) return undefined;
+    try {
+      return new ReviewOutputParser().parse(text);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The stop reason behind a thrown iteration, or undefined if it was a fault.
+   *
+   * The SDK reports a ceiling two different ways: `maxTurns` comes back as an
+   * `error_max_turns` result, while `maxBudgetUsd` throws out of the iterator
+   * before any result is produced. Matched on the message because that is what
+   * the throw carries — there is no code on it to switch on.
+   */
+  private _ceiling(err: unknown): StoppedReason | undefined {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/maximum budget|max budget/i.test(message)) {
+      return {
+        reason: 'cost',
+        detail: `it reached the ceiling of $${this._config.maxCost}. Raise --max-cost to let it run longer.`,
+      };
+    }
+    if (/maximum (number of )?turns|max turns/i.test(message)) {
+      return {
+        reason: 'steps',
+        detail: `it reached the ceiling of ${this._config.maxSteps} steps. Raise --max-steps to let it run longer.`,
+      };
+    }
+    return undefined;
+  }
+
+  /** Whatever prose survived a run that threw before reporting. */
+  private _recover(text: string): ReviewOutput | undefined {
+    if (!text) return undefined;
+    try {
+      return new ReviewOutputParser().parse(text);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * What the run spent, from the running tally.
+   *
+   * No cost: the SDK prices a run in the result message, and this is the path
+   * where there is no result message. Reporting the ceiling as the figure
+   * would be inventing a number — the footer says "cost unreported" instead,
+   * which is true.
+   */
+  private _tally(
+    spent: Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>,
+  ): ReviewUsage {
+    const all = [...spent.values()];
+    const sum = (pick: (m: (typeof all)[number]) => number) => all.reduce((total, m) => total + pick(m), 0);
+
+    const inputTokens = sum((m) => m.input);
+    const outputTokens = sum((m) => m.output);
+    const cachedTokens = sum((m) => m.cacheRead);
+
+    return {
+      inputTokens,
+      outputTokens,
+      totalTokens: inputTokens + outputTokens + cachedTokens + sum((m) => m.cacheWrite),
+      cachedTokens,
+      reasoningTokens: 0,
+      modelCalls: all.length,
+    };
+  }
+
+  /** Said in place of a summary the run never wrote. */
+  private _summarise(stopped: StoppedReason | undefined, coverage: CoverageLedger): string {
+    if (!stopped) return 'The model returned no summary.';
+    // Counts only. The unread list is already on the coverage line below, and
+    // repeating it here pushes the sentence that matters off the screen.
+    return [
+      `This review did not finish: ${stopped.detail}`,
+      `It opened ${coverage.opened.length} of ${coverage.changedCount} changed files and reported nothing before it stopped.`,
+      'Treat the absence of findings as unknown, not as approval.',
+    ].join(' ');
+  }
+
+  private _describeStop(result: Extract<SDKMessage, { type: 'result' }>): StoppedReason {
+    switch (result.subtype) {
+      case 'error_max_turns':
+        return {
+          reason: 'steps',
+          detail: `it reached the ceiling of ${this._config.maxSteps} steps. Raise --max-steps to let it run longer.`,
+        };
+      case 'error_max_budget_usd':
+        return {
+          reason: 'cost',
+          detail: `it reached the ceiling of $${this._config.maxCost}. Raise --max-cost to let it run longer.`,
+        };
+      default:
+        return {
+          reason: 'error',
+          detail: `the run ended as ${result.subtype}${
+            'errors' in result && result.errors.length ? ` — ${result.errors[0]}` : ''
+          }.`,
+        };
+    }
   }
 
   /** The structured channel is schema-constrained, not schema-guaranteed. */
@@ -491,18 +652,6 @@ export class Reviewer {
     return parsed.data;
   }
 
-  private _describeFailure(result: Extract<SDKMessage, { type: 'result' }>): string {
-    switch (result.subtype) {
-      case 'error_max_turns':
-        return `The review hit the ceiling of ${this._config.maxSteps} steps without reporting. Raise --max-steps.`;
-      case 'error_max_budget_usd':
-        return `The review hit the ceiling of $${this._config.maxCost} without reporting. Raise --max-cost.`;
-      default:
-        return `The review did not complete: ${result.subtype}${
-          'errors' in result && result.errors.length ? ` — ${result.errors[0]}` : ''
-        }`;
-    }
-  }
 
   /**
    * Totals across every call the run made.

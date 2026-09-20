@@ -286,6 +286,18 @@ describe('rendering a review', () => {
     expect(render(plain(), '', [], { channel: 'recovered' })).toContain('via recovered prose');
   });
 
+  test('an unfinished run does not claim there is nothing to fix', () => {
+    // "nothing to fix" is a claim about the code. A run that stopped early has
+    // not earned it.
+    const stopped = Verdict.stopped(FindingSet.from([], new StaticFiles({})));
+    const out = plain().review('cut short', groups(), stopped, { ...footer, stopped: 'it ran out of budget.' });
+
+    expect(out).toContain('INCOMPLETE');
+    expect(out).toContain('nothing reported');
+    expect(out).not.toContain('nothing to fix');
+    expect(out).toContain('it ran out of budget.');
+  });
+
   test('effort sits beside the model that spent it', () => {
     // A cost or a depth of reading only means something against the effort
     // it was given.

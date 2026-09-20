@@ -323,3 +323,31 @@ describe('the schema as a provider must receive it', () => {
     expect(parsed.success).toBe(true);
   });
 });
+
+describe('a review that did not finish', () => {
+  test('withholds approval, because it never looked for what it missed', () => {
+    // `approve` asserts an absence, and a run stopped by its ceilings has not
+    // established one. Reporting it as an approval is the worst thing this
+    // tool could do.
+    const stopped = Verdict.stopped(FindingSet.from([], new StaticFiles({})));
+    expect(stopped.label).toBe('INCOMPLETE');
+    expect(stopped.complete).toBe(false);
+    // `level` is absent, not qualified: `verdict.level === 'approve'` is the
+    // obvious way to gate on this, and it must not pass for an unfinished run.
+    const json = stopped.toJSON();
+    expect(json).toEqual({ complete: false, floor: 'approve', raised: false });
+    expect(json.level).toBeUndefined();
+  });
+
+  test('keeps the findings it did reach', () => {
+    // They are true whatever stopped the run. Only the claim that nothing
+    // else is wrong is withheld.
+    const found = FindingSet.from([reported({ severity: 'critical' })], new StaticFiles({ [PATH]: FILE }));
+    expect(Verdict.stopped(found).level).toBe('block');
+  });
+
+  test('a completed verdict still says so', () => {
+    expect(Verdict.from('approve', FindingSet.from([], new StaticFiles({}))).complete).toBe(true);
+    expect(Verdict.from('approve', FindingSet.from([], new StaticFiles({}))).label).toBe('APPROVE');
+  });
+});
