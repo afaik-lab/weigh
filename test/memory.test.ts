@@ -119,8 +119,18 @@ describe('memory config', () => {
     expect(config.memory.oss.collectionName).toBe('nimbus');
   });
 
-  test('the oss extractor inherits the OpenRouter key', () => {
-    expect(loadConfig({ apiKey: 'router-key' }).memory.oss.openRouterApiKey).toBe('router-key');
+  test('the oss extractor reads its own OpenRouter key', () => {
+    // It used to inherit the agent's. The agent no longer has one to lend —
+    // Mem0's fact extractor is the last thing in nimbus that speaks to
+    // OpenRouter, so it carries the credential itself.
+    const previous = process.env.OPENROUTER_API_KEY;
+    process.env.OPENROUTER_API_KEY = 'router-key';
+    try {
+      expect(loadConfig({ apiKey: 'anthropic-key' }).memory.oss.openRouterApiKey).toBe('router-key');
+    } finally {
+      if (previous === undefined) delete process.env.OPENROUTER_API_KEY;
+      else process.env.OPENROUTER_API_KEY = previous;
+    }
   });
 });
 

@@ -8,8 +8,9 @@ import { paths } from '../src/paths.js';
 
 import { loadConfig, loadConfigDetailed, loadNimbusEnv } from '../src/config.js';
 import { SETTINGS_BY_KEY } from '../src/settings.js';
-import { createTools, MUTATING_TOOLS } from '../src/tools/index.js';
+import { READ_ONLY_TOOLS, MUTATING_TOOLS, ToolGuard } from '../src/tools/index.js';
 import { describeArgs } from '../src/tools/root.js';
+import { harnessOptions } from '../src/harness.js';
 import {
   initSessionDir,
   saveMessage,
@@ -19,10 +20,6 @@ import {
   pruneSessions,
   summarizeSessions,
 } from '../src/session.js';
-import { makeFileReadTool } from '../src/tools/file-read.js';
-import { makeGlobTool } from '../src/tools/glob.js';
-import { makeGrepTool } from '../src/tools/grep.js';
-import { makeListDirTool } from '../src/tools/list-dir.js';
 import { confine } from '../src/tools/root.js';
 import { resolveTarget } from '../src/target.js';
 
@@ -62,30 +59,29 @@ function restore(key: string, previous: string | undefined): void {
   else process.env[key] = previous;
 }
 
-// tool() wraps the definition as { type: 'function', function: { name, execute, ... } },
-// and serverTool() as { _brand: 'server-tool', config: { type } }. These helpers
-// reach through both shapes so the tests read cleanly.
-const run = (tool: any, args: any) => tool.function.execute(args);
-const toolName = (tool: any): string => tool.function?.name ?? tool.config?.type;
 
 describe('config', () => {
   test('applies defaults and overrides', () => {
     const config = loadConfig({ apiKey: 'test-key', maxSteps: 5 });
     expect(config.apiKey).toBe('test-key');
     expect(config.maxSteps).toBe(5);
-    expect(config.model).toContain('/');
+    // A bare Anthropic model id now, not a provider-prefixed route.
+    expect(config.model).toBe('claude-sonnet-5');
     expect(config.systemPrompt).toContain('{repoRoot}');
   });
 
-  test('requires an API key unless skipped', () => {
+  test('starts without an API key, because a key is no longer the only credential', () => {
+    // The Agent SDK authenticates through the Claude Code binary, which
+    // resolves a subscription login the shell knows nothing about. Refusing to
+    // start without ANTHROPIC_API_KEY would reject a working machine — so the
+    // absence is reported by `nimbus doctor`, not thrown at load.
     withCleanHome(() => {
-      const previous = process.env.OPENROUTER_API_KEY;
-      delete process.env.OPENROUTER_API_KEY;
+      const previous = process.env.ANTHROPIC_API_KEY;
+      delete process.env.ANTHROPIC_API_KEY;
       try {
-        expect(() => loadConfig()).toThrow('OPENROUTER_API_KEY is required.');
-        expect(loadConfig({}, { skipApiKey: true }).apiKey).toBe('');
+        expect(loadConfig().apiKey).toBe('');
       } finally {
-        restore('OPENROUTER_API_KEY', previous);
+        restore('ANTHROPIC_API_KEY', previous);
       }
     });
   });
@@ -131,84 +127,57 @@ describe('config', () => {
   });
 });
 
-describe('tools registry', () => {
-  const tools = createTools(process.cwd());
-
-  test('no tool can mutate the repository under review', () => {
+describe('tool surface', () => {
+  test('nothing the reviewer may use can change the repository', () => {
     // The read-only guarantee, expressed as a test so it cannot erode into a
     // conditional later. Adding a write-capable tool must fail here first.
-    expect(MUTATING_TOOLS).toEqual([]);
-    const names = tools.map(toolName);
-    for (const banned of ['file_write', 'file_edit', 'shell', 'bash', 'apply_patch']) {
-      expect(names).not.toContain(banned);
+    for (const banned of MUTATING_TOOLS) {
+      expect(READ_ONLY_TOOLS).not.toContain(banned);
     }
   });
 
-  test('every tool has a unique name', () => {
-    const names = tools.map(toolName);
-    expect(names.every(Boolean)).toBe(true);
-    expect(new Set(names).size).toBe(names.length);
-  });
-
-  test('includes the read tools and the OpenRouter server tools', () => {
-    const names = tools.map(toolName);
-    expect(names).toContain('file_read');
-    expect(names).toContain('grep');
-    expect(names).toContain('openrouter:web_search');
-  });
-});
-
-
-describe('search tools', () => {
-  test('glob finds files by pattern', async () => {
-    const dir = tempDir();
-    await Bun.write(join(dir, 'src', 'a.ts'), 'export const a = 1;');
-    await Bun.write(join(dir, 'src', 'b.txt'), 'not typescript');
-
-    const found: any = await run(makeGlobTool(dir), { pattern: '**/*.ts' });
-    expect(found.files).toEqual(['src/a.ts']);
-  });
-
-  test('grep finds a match with its line number', async () => {
-    const dir = tempDir();
-    await Bun.write(join(dir, 'code.ts'), 'const x = 1;\n// TODO: fix this\n');
-
-    const found: any = await run(makeGrepTool(dir), { pattern: 'TODO' });
-    expect(found.count).toBe(1);
-    expect(found.matches[0].line).toBe(2);
-    // Paths come back in the repository's terms, never as absolute paths.
-    expect(found.matches[0].file).toBe('code.ts');
-  });
-
-  test('grep without ripgrep reports the same repo-relative paths', async () => {
-    // Most CI runners have no ripgrep, so the fallback walker is the branch
-    // that actually runs for many users. Emptying PATH makes `which` itself
-    // unfindable, which is how hasRipgrep() decides.
-    const dir = tempDir();
-    writeFileSync(join(dir, 'code.ts'), 'const x = 1;\n// TODO: fix this\n');
-
-    const previous = process.env.PATH;
-    process.env.PATH = '';
-    try {
-      const found: any = await run(makeGrepTool(dir), { pattern: 'TODO' });
-      expect(found.count).toBe(1);
-      expect(found.matches[0].file).toBe('code.ts');
-      expect(found.matches[0].line).toBe(2);
-    } finally {
-      restore('PATH', previous);
+  test('every tool that writes is removed from the request, not merely unapproved', () => {
+    // An allow list alone leaves Write reachable and simply unapproved, one
+    // permission-mode change away from working. The deny list is what takes
+    // it out of the model's context entirely.
+    for (const writer of ['Write', 'Edit', 'NotebookEdit', 'Bash']) {
+      expect(MUTATING_TOOLS).toContain(writer);
     }
   });
 
-  test('list_dir marks directories with a trailing slash', async () => {
-    const dir = tempDir();
-    await Bun.write(join(dir, 'sub', 'file.txt'), 'x');
-
-    const listed: any = await run(makeListDirTool(dir), {});
-    expect(listed.entries).toContain('sub/');
-    expect(listed.path).toBe('.');
+  test('the two lists do not overlap', () => {
+    const both = READ_ONLY_TOOLS.filter((t) => MUTATING_TOOLS.includes(t));
+    expect(both).toEqual([]);
   });
 });
 
+describe('the repository under review configures nothing', () => {
+  // Measured: a SessionStart hook in a reviewed repo's .claude/settings.json
+  // executes on the machine running the review, before the model is called.
+  // Both of these are what close that, and neither is a default.
+  const options = harnessOptions({
+    root: process.cwd(),
+    instructions: 'review it',
+    model: 'claude-sonnet-5',
+    maxSteps: 10,
+    maxCost: 1,
+  });
+
+  test('no settings file is loaded, from the reviewed repo or anywhere else', () => {
+    expect(options.settingSources).toEqual([]);
+  });
+
+  test('the system prompt is ours, so no CLAUDE.md is read', () => {
+    // The claude_code preset pulls in CLAUDE.md — a file the branch under
+    // review can write.
+    expect(options.systemPrompt).toEqual({ type: 'custom', prompt: 'review it' });
+  });
+
+  test('a call that would prompt is denied rather than asked about', () => {
+    // Nobody is there to answer. `default` would hang; `dontAsk` stops.
+    expect(options.permissionMode).toBe('dontAsk');
+  });
+});
 
 describe('path confinement', () => {
   // A reviewer reads whatever the model asks it to read, and the model is
@@ -223,17 +192,21 @@ describe('path confinement', () => {
     return { root, outside };
   }
 
+  /** What the SDK hands a PreToolUse hook. */
+  const call = (tool: string, input: Record<string, unknown>) =>
+    ({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input }) as any;
+
+  const denied = (r: any): string | undefined => r?.hookSpecificOutput?.permissionDecisionReason;
+
   test('a path inside the repository resolves', () => {
     const { root } = fixture();
-    const r = confine(root, 'src/a.ts');
-    expect(r.ok).toBe(true);
+    expect(confine(root, 'src/a.ts').ok).toBe(true);
   });
 
   test('traversal and absolute paths are refused', () => {
     const { root } = fixture();
     for (const path of ['../../etc/passwd', '/etc/passwd', '..']) {
-      const r = confine(root, path);
-      expect(r.ok).toBe(false);
+      expect(confine(root, path).ok).toBe(false);
     }
   });
 
@@ -241,115 +214,66 @@ describe('path confinement', () => {
     const { root, outside } = fixture();
     symlinkSync(outside, join(root, 'escape'));
     // A lexical check passes this: "<root>/escape/id_rsa" reads as inside.
-    const r = confine(root, 'escape/id_rsa');
-    expect(r.ok).toBe(false);
+    expect(confine(root, 'escape/id_rsa').ok).toBe(false);
   });
 
-  test('a read that fails does not count as coverage', async () => {
-    const { root } = fixture();
-    const opened: string[] = [];
-    const recorder = { record: (p: string) => opened.push(p) };
+  test('the guard refuses it too, not just the helper', async () => {
+    const { root, outside } = fixture();
+    symlinkSync(outside, join(root, 'escape'));
+    const guard = new ToolGuard(root);
+    expect(denied(await guard.hook(call('Read', { file_path: 'escape/id_rsa' })))).toContain(
+      'outside the repository',
+    );
+  });
 
-    // A deleted file is in the changed set by construction, and confine()
-    // proves only that a path stays inside the repo — not that anything is
-    // there. Crediting it on resolution alone would report a file as read
-    // when nothing was ever seen.
-    const read = makeFileReadTool(root, { recorder });
-    expect((await run(read, { path: 'src/deleted.ts' })).error).toContain('File not found');
+  test('a refused path does not count as coverage', async () => {
+    const { root, outside } = fixture();
+    symlinkSync(outside, join(root, 'escape'));
+    const opened: string[] = [];
+    const guard = new ToolGuard(root, { recorder: { record: (p) => opened.push(p) } });
+
+    await guard.hook(call('Read', { file_path: 'escape/id_rsa' }));
     expect(opened).toEqual([]);
 
-    expect((await run(read, { path: 'src/a.ts' })).content).toBe('export const a = 1;');
+    await guard.hook(call('Read', { file_path: 'src/a.ts' }));
     expect(opened).toEqual(['src/a.ts']);
   });
 
-  test('a grep that fails does not count as coverage', async () => {
+  test('a tool with no path passes through', async () => {
+    // StructuredOutput is how the review comes back, and it carries no path.
+    // Denying by default here would close the output channel.
     const { root } = fixture();
-    const opened: string[] = [];
-    const grep = makeGrepTool(root, { recorder: { record: (p: string) => opened.push(p) } });
-
-    expect((await run(grep, { pattern: 'x', path: 'no-such.ts' })).error).toContain('Path not found: no-such.ts');
-    expect(opened).toEqual([]);
-
-    await run(grep, { pattern: 'const', path: 'src/a.ts' });
-    expect(opened).toEqual(['src/a.ts']);
+    const guard = new ToolGuard(root);
+    expect(await guard.hook(call('StructuredOutput', { findings: [] }))).toEqual({});
   });
 
-  test('listing names is not reading content, so it claims no coverage', async () => {
-    // glob and list_dir never see a file's contents. Crediting coverage from
-    // them would report a changed file as looked at on the strength of its
-    // name appearing in a directory listing.
-    const { root } = fixture();
-    const opened: string[] = [];
-    // Both take the same hooks as the reading tools, so the guarantee is that
-    // they never reach for the recorder — not that they cannot be handed one.
-    const hooks = { recorder: { record: (p: string) => opened.push(p) } };
-
-    const listed: any = await run(makeListDirTool(root, hooks), { path: 'src' });
-    expect(listed.entries).toContain('a.ts');
-
-    const globbed: any = await run(makeGlobTool(root, hooks), { pattern: '**/*.ts' });
-    expect(globbed.files).toContain('src/a.ts');
-
-    expect(opened).toEqual([]);
-  });
-
-  test('every tool says what it is doing as it starts', async () => {
-    // Progress is reported from inside the tools, not read off the SDK's item
-    // stream: consuming that stream alongside getText() hangs the run on some
-    // provider paths. A listing tool reports itself even though it records no
-    // coverage — the two hooks answer different questions.
+  test('every call says what it is doing as it starts', async () => {
     const { root } = fixture();
     const calls: Array<[string, string | undefined]> = [];
-    const hooks = { onCall: (name: string, detail?: string) => calls.push([name, detail]) };
+    const guard = new ToolGuard(root, { onCall: (name, detail) => calls.push([name, detail]) });
 
-    await run(makeFileReadTool(root, hooks), { path: 'src/a.ts' });
-    await run(makeGrepTool(root, hooks), { pattern: 'const', path: 'src' });
-    await run(makeGlobTool(root, hooks), { pattern: '**/*.ts' });
-    await run(makeListDirTool(root, hooks), { path: 'src' });
+    await guard.hook(call('Read', { file_path: 'src/a.ts' }));
+    await guard.hook(call('Grep', { pattern: 'const', path: 'src' }));
+    await guard.hook(call('Glob', { pattern: '**/*.ts' }));
 
     expect(calls).toEqual([
-      ['file_read', 'src/a.ts'],
-      ['grep', 'const  in src'],
-      ['glob', '**/*.ts'],
-      ['list_dir', 'src'],
+      ['Read', 'src/a.ts'],
+      ['Grep', 'const  in src'],
+      ['Glob', '**/*.ts'],
     ]);
   });
 
-  test('a call that fails still reported itself', async () => {
-    // The point of progress is to show what the run is doing, and a read that
-    // errors is something it did. Only coverage waits for success.
-    const { root } = fixture();
-    const calls: string[] = [];
-    const hooks = { onCall: (name: string) => calls.push(name) };
-
-    await run(makeFileReadTool(root, hooks), { path: 'src/deleted.ts' });
-    expect(calls).toEqual(['file_read']);
-  });
-
-  test('a failed read names the path that was asked for', async () => {
-    // display() resolves the longest *existing* prefix, so a missing file came
-    // back as "File not found: src" — true of the directory, useless to a model
-    // trying to work out which path it got wrong.
-    const { root } = fixture();
-    const read = makeFileReadTool(root);
-    expect((await run(read, { path: 'src/deleted.ts' })).error).toBe('File not found: src/deleted.ts');
-  });
-
-  test('the tools refuse it too, not just the helper', async () => {
-    const { root, outside } = fixture();
-    symlinkSync(outside, join(root, 'escape'));
-    const read: any = await run(makeFileReadTool(root), { path: 'escape/id_rsa' });
-    expect(read.error).toContain('outside the repository');
-    expect(read.content).toBeUndefined();
-  });
-
   test('relative paths resolve against the repository, not the process', async () => {
-    const { root } = fixture();
     // process.cwd() is the nimbus checkout, where src/a.ts holds different code.
-    const read: any = await run(makeFileReadTool(root), { path: 'src/a.ts' });
-    expect(read.content).toBe('export const a = 1;');
+    const { root } = fixture();
+    const opened: string[] = [];
+    const guard = new ToolGuard(root, { recorder: { record: (p) => opened.push(p) } });
+
+    await guard.hook(call('Read', { file_path: 'src/a.ts' }));
+    expect(opened).toEqual(['src/a.ts']);
   });
 });
+
 
 describe('target resolution', () => {
   test('resolves the repository containing the working directory', () => {
