@@ -64,8 +64,25 @@ export class ProgressReporter {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   }
 
+  /**
+   * The same call, again.
+   *
+   * Counted because a repeat is the one thing a reader cannot interpret. Four
+   * identical `report` lines are the SDK re-asking for schema-valid output —
+   * measured on Haiku 4.5 — and they look exactly like a run that has stopped
+   * making progress. Saying "retry 2" is the difference between a loop you
+   * can diagnose and one you can only worry about.
+   */
+  private _last = '';
+  private _repeats = 0;
+
   private _write(verb: string, detail: string): void {
-    const line = `${this._palette.dim(`[${this._elapsed()}]`)}  ${verb.padEnd(6)} ${detail}`;
+    const key = `${verb}\u0000${detail}`;
+    this._repeats = key === this._last ? this._repeats + 1 : 0;
+    this._last = key;
+
+    const suffix = this._repeats > 0 ? this._palette.dim(` · retry ${this._repeats}`) : '';
+    const line = `${this._palette.dim(`[${this._elapsed()}]`)}  ${verb.padEnd(6)} ${detail}${suffix}`;
     this._stream.write(line.trimEnd() + '\n');
   }
 

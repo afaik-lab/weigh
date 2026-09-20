@@ -91,3 +91,41 @@ describe('what a run looks like while it runs', () => {
     expect(stream.lines[0]).toContain('1 finding\n');
   });
 });
+
+describe('telling a retry from a stall', () => {
+  test('a repeated call is numbered, not silently duplicated', () => {
+    // Four identical `report` lines are the SDK re-asking for schema-valid
+    // output — measured on Haiku 4.5 — and they read as a run that has stopped
+    // making progress. The count is what separates the two.
+    const { stream, progress } = reporter({ t: 0 });
+
+    progress.handle({ type: 'tool_call', name: 'StructuredOutput' });
+    progress.handle({ type: 'tool_call', name: 'StructuredOutput' });
+    progress.handle({ type: 'tool_call', name: 'StructuredOutput' });
+
+    expect(stream.lines[0]).not.toContain('retry');
+    expect(stream.lines[1]).toContain('retry 1');
+    expect(stream.lines[2]).toContain('retry 2');
+  });
+
+  test('a different call resets the count', () => {
+    const { stream, progress } = reporter({ t: 0 });
+
+    progress.handle({ type: 'tool_call', name: 'Read', detail: 'a.ts' });
+    progress.handle({ type: 'tool_call', name: 'Read', detail: 'a.ts' });
+    progress.handle({ type: 'tool_call', name: 'Read', detail: 'b.ts' });
+
+    expect(stream.lines[1]).toContain('retry 1');
+    expect(stream.lines[2]).not.toContain('retry');
+  });
+
+  test('reading the same file after reading another is not a retry', () => {
+    const { stream, progress } = reporter({ t: 0 });
+
+    progress.handle({ type: 'tool_call', name: 'Read', detail: 'a.ts' });
+    progress.handle({ type: 'tool_call', name: 'Read', detail: 'b.ts' });
+    progress.handle({ type: 'tool_call', name: 'Read', detail: 'a.ts' });
+
+    expect(stream.lines[2]).not.toContain('retry');
+  });
+});
