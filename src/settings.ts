@@ -40,14 +40,18 @@ export const SETTINGS: readonly Setting[] = [
     describe: 'Where worktrees and repo clones live. Safe to delete at any time.' },
 
   // ── Model ─────────────────────────────────────────────────────────
-  { key: 'apiKey', env: 'OPENROUTER_API_KEY', type: 'string', secret: true,
-    describe: 'OpenRouter credential used for every model call.' },
+  // Optional, unlike every credential before it. The Agent SDK authenticates
+  // through the Claude Code binary, which resolves a subscription login of its
+  // own when no key is exported — so an empty value here is a working setup,
+  // not a missing one. `nimbus doctor` is what tells the two apart.
+  { key: 'apiKey', env: 'ANTHROPIC_API_KEY', type: 'string', secret: true,
+    describe: 'Anthropic credential. Unset falls back to the Claude Code login.' },
   { key: 'model', env: 'NIMBUS_MODEL', type: 'string',
     describe: 'Model used for review passes.' },
   { key: 'maxSteps', env: 'NIMBUS_MAX_STEPS', type: 'number', positive: true,
-    describe: 'Ceiling on agent steps per run.' },
+    describe: 'Ceiling on agent turns per run.' },
   { key: 'maxCost', env: 'NIMBUS_MAX_COST', type: 'number', positive: true,
-    describe: 'Ceiling on spend per run, in dollars.' },
+    describe: 'Ceiling on spend per run, in dollars. Estimated at list price.' },
   { key: 'systemPrompt', type: 'string', describe: 'Reviewer instructions.' },
   { key: 'name', type: 'string', describe: 'Display name.' },
   { key: 'outputMode', type: 'enum', values: ['text', 'json', 'quiet'],
@@ -82,8 +86,8 @@ export const SETTINGS: readonly Setting[] = [
   { key: 'memory.platform.host', env: 'MEM0_HOST', type: 'string', optional: true,
     describe: 'Hosted Mem0 endpoint.' },
 
-  { key: 'memory.oss.openRouterApiKey', type: 'string', secret: true,
-    describe: 'Credential for fact extraction. Inherits apiKey when unset.' },
+  { key: 'memory.oss.openRouterApiKey', env: 'OPENROUTER_API_KEY', type: 'string', secret: true,
+    describe: 'OpenRouter credential, used only for Mem0 fact extraction.' },
   { key: 'memory.oss.qdrantUrl', env: 'QDRANT_URL', type: 'string',
     describe: 'Qdrant endpoint for the self-hosted backend.' },
   { key: 'memory.oss.qdrantApiKey', env: 'QDRANT_API_KEY', type: 'string', secret: true,

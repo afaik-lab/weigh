@@ -127,19 +127,19 @@ function defaultUserId(): string {
 
 const DEFAULTS: AgentConfig = {
   apiKey: '',
-  model: 'anthropic/claude-sonnet-5',
+  model: 'claude-sonnet-5',
   name: 'nimbus',
-  // Placeholder. The reviewer's real instructions arrive with the review
-  // engine in P2; what matters now is that it stops advertising tools that no
-  // longer exist — a prompt promising file edits to an agent that cannot edit
-  // produces confident claims about work it never did.
+  // The chat path's instructions. `nimbus review` has its own, in Reviewer —
+  // this one only has to describe a read-only agent honestly, since a prompt
+  // promising file edits to an agent that cannot edit produces confident
+  // claims about work it never did.
   systemPrompt: [
     'You are a code reviewer with read-only access to a repository.',
     '',
     'Repository under review: {repoRoot}',
     '',
-    'You can read files, list directories, and search by glob and by regex. You cannot',
-    'modify anything and you cannot run commands — propose changes as suggested patches',
+    'You can read files and search them by glob and by regex. You cannot modify',
+    'anything and you cannot run commands — propose changes as suggested patches',
     'rather than describing them as done.',
     '',
     'Guidelines:',
@@ -148,10 +148,10 @@ const DEFAULTS: AgentConfig = {
     '- Prefer grep and glob over guessing at file locations.',
     '- Say plainly when the evidence is insufficient rather than inferring.',
   ].join('\n'),
-  // A review is not a chat turn: gpt-5-mini spent 21 tool calls on a 13-file
-  // diff, so the old ceiling of 20 cut off almost every real review mid-read
-  // and reported on whatever it had. maxCost is the ceiling that actually
-  // protects the wallet; this one only has to be out of the way.
+  // A review is not a chat turn, and a ceiling of 20 cut real reviews off
+  // mid-read to report on whatever they had. Both of these are backstops
+  // rather than budgets: they exist to stop a run that has lost its way, and
+  // a review that reaches either one has already failed.
   maxSteps: 60,
   maxCost: 1.0,
   // Resolved lazily below — the default must follow NIMBUS_HOME, and a literal
@@ -175,11 +175,14 @@ const DEFAULTS: AgentConfig = {
     oss: {
       collectionName: 'nimbus',
       qdrantUrl: 'http://localhost:6333',
+      // The one thing still reached through OpenRouter, and only because Mem0's
+      // extractor wants a chat model of its own. Unset now leaves the oss
+      // backend without an extractor, rather than borrowing the agent's key —
+      // the agent no longer has one to lend.
       openRouterApiKey: '',
-      // Fact extraction rides on the OpenRouter key the agent already has.
       extractionModel: 'openai/gpt-4o-mini',
-      // Local by default: `docker compose up -d` provides this, and OpenRouter
-      // serves no embeddings, so the alternative would mean a second vendor key.
+      // Local by default: `docker compose up -d` provides this, and the
+      // alternative would mean a second vendor key for embeddings alone.
       embeddingProvider: 'ollama',
       embeddingModel: '',
       embeddingDims: 0,
@@ -306,7 +309,6 @@ export function loadConfigDetailed(
   // none of them can live in the DEFAULTS table above.
   if (!config.sessionDir) config.sessionDir = paths.sessions();
   if (!config.memory.userId) config.memory.userId = defaultUserId();
-  if (!config.memory.oss.openRouterApiKey) config.memory.oss.openRouterApiKey = config.apiKey;
 
   // No Mem0 key anywhere, and nothing pinned a backend: the self-hosted store
   // is the only one that can work.
@@ -317,7 +319,12 @@ export function loadConfigDetailed(
   if (!config.memory.oss.embeddingModel) config.memory.oss.embeddingModel = embedder.model;
   if (!config.memory.oss.embeddingDims) config.memory.oss.embeddingDims = embedder.dims;
 
-  if (!config.apiKey && !opts?.skipApiKey) throw new Error('OPENROUTER_API_KEY is required.');
+  // No throw for a missing key. The Agent SDK authenticates through the
+  // Claude Code binary, which falls back to a subscription login the shell
+  // knows nothing about — so a key is one way to be authenticated, not the
+  // way, and refusing to start without one would reject a working machine.
+  // `skipApiKey` survives as a no-op parameter for callers that passed it.
+  void opts;
 
   const provenance = new Map([...values.values()].map((r) => [r.key, r.source]));
   return { config, warnings, provenance };
