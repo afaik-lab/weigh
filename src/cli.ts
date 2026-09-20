@@ -114,7 +114,7 @@ try {
 
 if (values.help) {
   console.log(`Usage: nimbus [options] [prompt]
-       nimbus review [--base <ref>] [--uncommitted] --dry-run
+       nimbus review [--base <ref>] [--head <ref>] [--uncommitted] --dry-run
        nimbus memory <status|list|search|clear> [options]
        nimbus sessions <list|prune> [options]
        nimbus config <list|get|set|path> [key] [value]
@@ -130,6 +130,7 @@ Options:
       --resume <file>       Continue a previous session (.sessions/*.jsonl)
       --repo <path>         Repository to review (default: the working directory)
       --base <ref>          Compare against this ref (default: the repo's default branch)
+      --head <ref>          Review this commit rather than HEAD (not with --uncommitted)
       --uncommitted         Review the working tree, uncommitted changes included
       --dry-run             Assemble the review context and print it; no model call
       --no-progress         Silence the running commentary a review writes to stderr

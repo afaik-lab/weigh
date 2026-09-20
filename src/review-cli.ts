@@ -2,7 +2,7 @@ import { loadConfig, type AgentConfig, type Effort } from './config.js';
 import { ProgressReporter } from './progress.js';
 import { ReviewRenderer } from './render.js';
 import { buildContext, renderContext, type ReviewContext } from './context.js';
-import { collectDiff, workingState } from './diff.js';
+import { collectDiff, resolveCommit, workingState } from './diff.js';
 import type { Severity } from './findings.js';
 import { readProfile } from './profile.js';
 import { Reviewer, type ReviewResult } from './reviewer.js';
@@ -53,13 +53,31 @@ export class ReviewCommand {
     const uncommitted = this._options.uncommitted ?? false;
     const state = workingState(target.root);
 
-    const workspace = createWorkspace({ target, includeUncommitted: uncommitted });
+    // `--uncommitted` reviews the tree as it stands; `--head` names a commit to
+    // review instead. Asking for both has no single answer, and the one it used
+    // to pick silently was the wrong one.
+    if (this._options.head && uncommitted) {
+      throw new Error('--head names a commit to review; --uncommitted reviews the working tree. Pass one.');
+    }
+
+    // Resolved here, against the user's checkout, because the workspace is
+    // checked out before the diff is collected. Without it `--head` moved the
+    // diff and left the tree at HEAD, so every file the model read — and every
+    // line a finding was anchored to — came from a different commit than the
+    // hunks it was shown.
+    const head = this._options.head ? resolveCommit(target.root, this._options.head, 'Head') : undefined;
+
+    const workspace = createWorkspace({
+      target,
+      ...(head && { sha: head }),
+      includeUncommitted: uncommitted,
+    });
 
     try {
       const diff = collectDiff({
         root: workspace.root,
         ...(this._options.base && { base: this._options.base }),
-        ...(this._options.head && { head: this._options.head }),
+        ...(head && { head }),
         includeUncommitted: uncommitted,
       });
 

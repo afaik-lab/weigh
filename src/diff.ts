@@ -202,6 +202,21 @@ function untrackedFiles(root: string, paths: string[], context: string[]): Chang
   return out;
 }
 
+/**
+ * Resolves a ref to the commit it names, or explains why it cannot.
+ *
+ * Exported because the workspace has to be checked out at the same commit the
+ * diff is taken against, and it is built before `collectDiff` runs — so the
+ * resolution happens once, here, rather than twice with a chance of differing.
+ */
+export function resolveCommit(root: string, ref: string, label: string): string {
+  const rev = git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  if (!rev.ok || !rev.out.trim()) {
+    throw new Error(`${label} is not a commit in this repository: ${ref}`);
+  }
+  return rev.out.trim();
+}
+
 export interface DiffRequest {
   /** Repository to read. Usually a workspace root, not the user's checkout. */
   root: string;
@@ -227,18 +242,10 @@ export function collectDiff(req: DiffRequest): Diff {
   const { root } = req;
   const base = req.base ?? defaultBase(root);
 
-  const baseRev = git(root, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]);
-  if (!baseRev.ok || !baseRev.out.trim()) {
-    throw new Error(`Base is not a commit in this repository: ${base}`);
-  }
-  const baseSha = baseRev.out.trim();
+  const baseSha = resolveCommit(root, base, 'Base');
 
   const head = req.head ?? 'HEAD';
-  const headRev = git(root, ['rev-parse', '--verify', '--quiet', `${head}^{commit}`]);
-  if (!headRev.ok || !headRev.out.trim()) {
-    throw new Error(`Head is not a commit in this repository: ${head}`);
-  }
-  const headSha = headRev.out.trim();
+  const headSha = resolveCommit(root, head, 'Head');
 
   const merged = git(root, ['merge-base', baseSha, headSha]);
   if (!merged.ok || !merged.out.trim()) {
