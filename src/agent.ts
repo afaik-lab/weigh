@@ -1,8 +1,6 @@
-import { OpenRouter } from '@openrouter/agent';
-import type { Item } from '@openrouter/agent';
-import { stepCountIs, maxCost } from '@openrouter/agent/stop-conditions';
+import { query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentConfig } from './config.js';
-import { createTools } from './tools/index.js';
+import { harnessOptions } from './harness.js';
 import { capture, createMemoryStore, formatMemories, recall, resolveScope } from './memory/index.js';
 import type { MemoryStore } from './memory/index.js';
 
@@ -48,14 +46,29 @@ function latestUserText(input: string | ChatMessage[]): string {
   return '';
 }
 
+/**
+ * Replays a conversation as the SDK's streaming input.
+ *
+ * The SDK takes either one prompt or an async iterable of user messages, and
+ * has no notion of a replayed assistant turn — it keeps its own transcript.
+ * A resumed nimbus session therefore arrives as the history rendered into a
+ * single opening message rather than as alternating turns. Lossier than
+ * `resume`, and deliberate: nimbus's transcripts are its own, readable without
+ * the SDK, and are what `nimbus sessions` operates on.
+ */
+function asPrompt(input: string | ChatMessage[]): string {
+  if (typeof input === 'string') return input;
+  if (input.length === 1) return input[0]!.content;
+  return input.map((m) => `${m.role}: ${m.content}`).join('\n\n');
+}
+
 export async function runAgent(config: AgentConfig, input: string | ChatMessage[], options?: RunOptions) {
   const startedAt = Date.now();
   const repoRoot = options?.repoRoot ?? process.cwd();
-  const client = new OpenRouter({ apiKey: config.apiKey });
 
   const store = options?.memory ?? createMemoryStore(config.memory);
   const scope = resolveScope(config, options?.runId);
-  const query = latestUserText(input);
+  const query_ = latestUserText(input);
   // A backend that failed on recall will fail identically on capture, so one
   // warning per run is enough — note the failure and skip the second attempt.
   let memoryDegraded = false;
@@ -66,7 +79,7 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
 
   // Recall first — the memories become part of the instructions, so this has to
   // settle before the model call goes out.
-  const memories = await recall(store, query, scope, {
+  const memories = await recall(store, query_, scope, {
     topK: config.memory.topK,
     ...(config.memory.threshold !== undefined && { threshold: config.memory.threshold }),
     onWarn,
@@ -79,104 +92,98 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
     .filter(Boolean)
     .join('\n\n');
 
-  const result = client.callModel({
-    model: config.model,
-    instructions,
-    input: input as string | Item[],
-    tools: createTools(repoRoot),
-    stopWhen: [stepCountIs(config.maxSteps), maxCost(config.maxCost)],
-  });
-
-  // Wire AbortSignal → result.cancel() so the underlying network stream
-  // actually closes (not just the iterator we're about to walk). Also
-  // handle the pre-aborted case: addEventListener('abort') does not fire
-  // for signals already in the aborted state.
-  const onAbort = () => result.cancel();
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
   options?.signal?.addEventListener('abort', onAbort);
-  if (options?.signal?.aborted) result.cancel();
+  if (options?.signal?.aborted) controller.abort();
 
-  // Draining getTextStream concurrently with getItemsStream reads the
-  // stream dry, so getResponse().outputText ends up empty. We accumulate
-  // text deltas here as a source of truth for the final text.
-  let accumulatedText = '';
+  let text = '';
+  let result: Extract<SDKMessage, { type: 'result' }> | undefined;
+  const seen = new Set<string>();
 
   try {
-    if (options?.onEvent) {
-      // Run two streams concurrently: getTextStream for text deltas (no
-      // bookkeeping required) and getItemsStream filtered to tool events.
-      // The SDK's ReusableReadableStream allows concurrent consumption.
-      const callNames = new Map<string, string>();
-
-      const streamText = async () => {
-        for await (const delta of result.getTextStream()) {
-          if (options?.signal?.aborted) break;
-          options.onEvent!({ type: 'text', delta });
-          accumulatedText += delta;
-        }
-      };
-
-      const streamTools = async () => {
-        for await (const item of result.getItemsStream()) {
-          if (options?.signal?.aborted) break;
-          if (item.type === 'function_call') {
-            callNames.set(item.callId, item.name);
-            if (item.status === 'completed') {
-              const args = (() => {
-                try {
-                  return item.arguments ? JSON.parse(item.arguments) : {};
-                } catch {
-                  return {};
-                }
-              })();
-              options.onEvent!({ type: 'tool_call', name: item.name, callId: item.callId, args });
-            }
-          } else if (item.type === 'function_call_output') {
-            const out = typeof item.output === 'string' ? item.output : JSON.stringify(item.output);
-            options.onEvent!({
-              type: 'tool_result',
-              name: callNames.get(item.callId) ?? 'unknown',
-              callId: item.callId,
-              output: out.length > 200 ? out.slice(0, 200) + '...' : out,
-            });
-            // Signal a turn boundary; consumers (e.g. CLI text mode) can
-            // render a separator. Keeps presentation out of agent.ts.
-            options.onEvent!({ type: 'turn_end' });
-          } else if (item.type === 'reasoning') {
-            const text = item.summary?.map((s: { text: string }) => s.text).join('') ?? '';
-            if (text) options.onEvent!({ type: 'reasoning', delta: text });
+    for await (const message of query({
+      prompt: asPrompt(input),
+      options: harnessOptions({
+        root: repoRoot,
+        instructions,
+        model: config.model,
+        maxSteps: config.maxSteps,
+        maxCost: config.maxCost,
+        hooks: {
+          ...(options?.onEvent && {
+            onCall: (name, detail) =>
+              options.onEvent!({ type: 'tool_call', name, callId: '', args: detail ? { detail } : {} }),
+          }),
+        },
+      }),
+    })) {
+      if (message.type === 'assistant') {
+        for (const block of message.message.content) {
+          // Assistant messages arrive whole and are re-sent as the turn grows,
+          // so a naive append prints the same paragraph several times. Emit
+          // each block once, keyed on what it says.
+          if (block.type === 'text') {
+            if (seen.has(block.text)) continue;
+            seen.add(block.text);
+            text += block.text;
+            options?.onEvent?.({ type: 'text', delta: block.text });
+          } else if (block.type === 'thinking' && block.thinking) {
+            if (seen.has(block.thinking)) continue;
+            seen.add(block.thinking);
+            options?.onEvent?.({ type: 'reasoning', delta: block.thinking });
           }
         }
-      };
-
-      await Promise.all([streamText(), streamTools()]);
-    }
-
-    const response = await result.getResponse();
-    const text = accumulatedText || (response.outputText ?? '');
-
-    // Capture after the run so Mem0 extracts from a completed exchange. Awaited,
-    // not fire-and-forget: a CLI process exits the moment this returns.
-    if (config.memory.autoCapture && !options?.signal?.aborted && !memoryDegraded) {
-      const written = await capture(
-        store,
-        [
-          { role: 'user', content: query },
-          { role: 'assistant', content: text },
-        ],
-        scope,
-        { metadata: { model: config.model, repoRoot }, onWarn },
-      );
-      if (store.enabled) {
-        options?.onEvent?.({ type: 'memory_capture', count: written.length, backend: store.backend });
+        options?.onEvent?.({ type: 'turn_end' });
+      } else if (message.type === 'user') {
+        // A user message mid-run is a tool result being handed back.
+        for (const block of (message as SDKUserMessage).message.content ?? []) {
+          if (typeof block === 'string' || block.type !== 'tool_result') continue;
+          const out = typeof block.content === 'string' ? block.content : JSON.stringify(block.content);
+          options?.onEvent?.({
+            type: 'tool_result',
+            name: 'tool',
+            callId: block.tool_use_id ?? '',
+            output: out.length > 200 ? out.slice(0, 200) + '...' : out,
+          });
+        }
+      } else if (message.type === 'result') {
+        result = message;
+        if (message.subtype === 'success' && !text) text = message.result;
       }
     }
-
-    const durationMs = Date.now() - startedAt;
-    options?.onEvent?.({ type: 'done', usage: response.usage, durationMs });
-    return { text, usage: response.usage, output: response.output, durationMs, memories };
   } finally {
     options?.signal?.removeEventListener('abort', onAbort);
   }
+
+  // Capture after the run so Mem0 extracts from a completed exchange. Awaited,
+  // not fire-and-forget: a CLI process exits the moment this returns.
+  if (config.memory.autoCapture && !options?.signal?.aborted && !memoryDegraded) {
+    const written = await capture(
+      store,
+      [
+        { role: 'user', content: query_ },
+        { role: 'assistant', content: text },
+      ],
+      scope,
+      { metadata: { model: config.model, repoRoot }, onWarn },
+    );
+    if (store.enabled) {
+      options?.onEvent?.({ type: 'memory_capture', count: written.length, backend: store.backend });
+    }
+  }
+
+  const usage = result
+    ? {
+        inputTokens: result.usage.input_tokens,
+        outputTokens: result.usage.output_tokens,
+        totalTokens: result.usage.input_tokens + result.usage.output_tokens,
+      }
+    : null;
+
+  const durationMs = Date.now() - startedAt;
+  options?.onEvent?.({ type: 'done', usage, durationMs });
+  return { text, usage, output: result, durationMs, memories };
 }
 
 /**
