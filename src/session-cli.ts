@@ -46,7 +46,7 @@ export async function runSessionCommand(
   const keep = options.keep ?? config.sessionRetention;
   if (!keep || keep <= 0) {
     process.stderr.write(
-      'Nothing to prune: pass --keep <n>, or set sessionRetention in agent.config.json.\n' +
+      'Nothing to prune: pass --keep <n>, or run `nimbus config set sessionRetention <n>`.\n' +
         'Both mean "keep the newest n transcripts"; without one, every session is kept.\n',
     );
     return 1;

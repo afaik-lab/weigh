@@ -47,8 +47,8 @@ export interface AddOptions {
   metadata?: Record<string, unknown>;
   /**
    * Run Mem0's LLM extraction over the messages (the default). Set false to
-   * store the text verbatim — right when the model has already distilled the
-   * fact itself, as memory_add does.
+   * store the text verbatim — right when the caller has already distilled the
+   * fact itself and extraction would only paraphrase it.
    */
   infer?: boolean;
 }

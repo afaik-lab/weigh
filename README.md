@@ -240,8 +240,8 @@ outside:
 
 The agent remembers across sessions. Before each run the most relevant memories for the
 current user are searched and injected into the system prompt; after each run the exchange is
-handed to Mem0, which extracts whatever durable facts it contains. The model can also recall
-and record deliberately with the `memory_search` and `memory_add` tools.
+handed to Mem0, which extracts whatever durable facts it contains. Both happen around the run;
+the model is not given tools to search or write memory itself.
 
 Memories are keyed on three axes:
 
