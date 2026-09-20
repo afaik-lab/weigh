@@ -7,7 +7,7 @@ import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
  */
 export const REPORT_TOOL = 'StructuredOutput';
 import type { Effort } from './config.js';
-import { MUTATING_TOOLS, READ_ONLY_TOOLS, ToolGuard } from './tools/index.js';
+import { WITHHELD_TOOLS, READ_ONLY_TOOLS, ToolGuard } from './tools/index.js';
 import type { ToolHooks } from './tools/root.js';
 
 export interface HarnessRequest {
@@ -76,7 +76,7 @@ export function harnessOptions(request: HarnessRequest): Options {
     systemPrompt: { type: 'custom', prompt: request.instructions },
 
     allowedTools: [...READ_ONLY_TOOLS],
-    disallowedTools: [...MUTATING_TOOLS],
+    disallowedTools: [...WITHHELD_TOOLS],
     // Nobody is there to answer a prompt. `dontAsk` denies what `default`
     // would ask about, which is the difference between a headless run that
     // stops early and one that hangs forever.

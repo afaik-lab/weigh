@@ -20,7 +20,7 @@ export type { Check } from './doctor.js';
 export type { Source, Resolved } from './config.js';
 export type { AgentConfig } from './config.js';
 export type { RunOptions } from './agent.js';
-export { READ_ONLY_TOOLS, MUTATING_TOOLS, ToolGuard } from './tools/index.js';
+export { READ_ONLY_TOOLS, WITHHELD_TOOLS, ToolGuard } from './tools/index.js';
 export { confine, display, describeArgs } from './tools/root.js';
 export type { ToolHooks, PathRecorder, Confined } from './tools/root.js';
 export { harnessOptions } from './harness.js';

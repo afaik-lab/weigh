@@ -21,8 +21,6 @@ const VERBS: Record<string, string> = {
   Read: 'read',
   Grep: 'grep',
   Glob: 'glob',
-  WebSearch: 'search',
-  WebFetch: 'fetch',
   StructuredOutput: 'report',
 };
 
