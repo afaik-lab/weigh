@@ -89,15 +89,23 @@ export class Palette {
  * keeps each fact whole.
  */
 export function packSegments(segments: readonly string[], width: number, separator = ' · '): string[] {
+  // A continued line ends with the separator, so it has to leave room for one
+  // — the width was checked before that was appended, which put the line one
+  // or two columns over whenever the break landed exactly on the boundary.
+  // Only the last line, which is never continued, may use the full width.
+  const trailing = separator.trimEnd();
   const lines: string[] = [];
   let line = '';
-  for (const segment of segments) {
+
+  segments.forEach((segment, i) => {
     const candidate = line === '' ? segment : line + separator + segment;
-    if (line !== '' && candidate.length > width) {
-      lines.push(line + separator.trimEnd());
+    const budget = i === segments.length - 1 ? width : width - trailing.length;
+    if (line !== '' && candidate.length > budget) {
+      lines.push(line + trailing);
       line = segment;
     } else line = candidate;
-  }
+  });
+
   if (line) lines.push(line);
   return lines;
 }

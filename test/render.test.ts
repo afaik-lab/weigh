@@ -26,8 +26,8 @@ const finding = (over: Partial<ReportedFinding> = {}) =>
 const footer: RunFooter = {
   coverage: 'read 1 of 1 changed files',
   coverageRatio: 1,
-  model: 'openai/gpt-5-mini',
-  channel: 'report_tool',
+  model: 'claude-sonnet-5',
+  channel: 'structured',
   modelCalls: 3,
   inputTokens: 1000,
   outputTokens: 200,
@@ -246,6 +246,17 @@ describe('rendering a review', () => {
     expect(body[0]!.length).toBeLessThanOrEqual(60);
   });
 
+  test('a continued line leaves room for the separator it ends with', () => {
+    // The width check used to run before " ·" was appended, so a break landing
+    // on the boundary put the line two columns over — invisible until a
+    // shorter model name changed where the breaks fell.
+    for (const width of [20, 24, 30, 40]) {
+      for (const line of packSegments(['alpha', 'bravo', 'charlie', 'delta'], width)) {
+        expect(line.length).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+
   test('every line fits the terminal, however narrow', () => {
     for (const columns of [40, 60, 100, 200]) {
       const out = render(plain(columns), 'A summary that runs on for a while and must fold.', [finding()]);
@@ -267,9 +278,11 @@ describe('rendering a review', () => {
     expect(out).toContain(' 2  src/total.ts');
   });
 
-  test('the footer reports the channel, because the channel is not a given', () => {
-    expect(render(plain(), '', [])).toContain('via report_review tool');
-    expect(render(plain(), '', [], { channel: 'final_answer' })).toContain('via final answer');
+  test('the footer says when a review was salvaged rather than reported', () => {
+    // A review recovered from prose came off a run that ended early. It is
+    // worth reading differently from one the model reported deliberately.
+    expect(render(plain(), '', [])).toContain('via the review schema');
+    expect(render(plain(), '', [], { channel: 'recovered' })).toContain('via recovered prose');
   });
 
   test('an unreported cost is absent, not $0.0000', () => {
