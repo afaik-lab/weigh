@@ -1,6 +1,7 @@
 import { query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentConfig } from './config.js';
 import { harnessOptions } from './harness.js';
+import { refreshCatalogue } from './models.js';
 import { capture, createMemoryStore, formatMemories, recall, resolveScope } from './memory/index.js';
 import type { MemoryStore } from './memory/index.js';
 
@@ -101,10 +102,9 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
   let result: Extract<SDKMessage, { type: 'result' }> | undefined;
   const seen = new Set<string>();
 
-  try {
-    for await (const message of query({
-      prompt: asPrompt(input),
-      options: harnessOptions({
+  const run = query({
+    prompt: asPrompt(input),
+    options: harnessOptions({
         root: repoRoot,
         instructions,
         model: config.model,
@@ -117,8 +117,15 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
               options.onEvent!({ type: 'tool_call', name, callId: '', args: detail ? { detail } : {} }),
           }),
         },
-      }),
-    })) {
+    }),
+  });
+
+  // Free: answered before the stream is consumed, on a subprocess that exists
+  // either way. Keeps a short model name pointing at the current model.
+  refreshCatalogue(run);
+
+  try {
+    for await (const message of run) {
       if (message.type === 'assistant') {
         for (const block of message.message.content) {
           // Assistant messages arrive whole and are re-sent as the turn grows,

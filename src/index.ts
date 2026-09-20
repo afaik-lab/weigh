@@ -26,6 +26,9 @@ export type { ToolHooks, PathRecorder, Confined } from './tools/root.js';
 export { harnessOptions } from './harness.js';
 export type { HarnessRequest } from './harness.js';
 export { resolveTarget } from './target.js';
+export { MODELS, FLOATING, ModelCatalogue, resolveModel, describeModels, refreshCatalogue, isStale, STALE_AFTER_MS } from './models.js';
+export type { ModelOption, ModelRow } from './models.js';
+export { runModelsCommand } from './models-cli.js';
 export type { Target } from './target.js';
 export {
   SEVERITIES,

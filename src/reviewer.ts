@@ -1,6 +1,7 @@
 import { query, type SDKMessage, type StopHookInput } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentConfig, Effort } from './config.js';
 import { looksGenerated, renderContext, type ContextFile, type ReviewContext } from './context.js';
+import { refreshCatalogue } from './models.js';
 import {
   FindingSet,
   Verdict,
@@ -428,34 +429,41 @@ export class Reviewer {
     const spent = new Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>();
     let ceiling: StoppedReason | undefined;
 
+    const run = query({
+      prompt: renderContext(context),
+      options: {
+        ...harnessOptions({
+          root: context.repo.root,
+          instructions: this._instructions(context),
+          model,
+          effort: options.effort ?? this._config.effort,
+          maxSteps: this._config.maxSteps,
+          maxCost: this._config.maxCost,
+          hooks: {
+            recorder: coverage,
+            ...(options.onEvent && {
+              onCall: (name, detail) =>
+                options.onEvent!({ type: 'tool_call', name, ...(detail && { detail }) }),
+            }),
+          },
+          onStop: gate.stop,
+          onReport: gate.report,
+        }),
+        // The review comes back as a parsed object rather than as prose to
+        // be mined for one. The same schema the findings model defines, so
+        // there is no second description of a finding to drift from it.
+        outputFormat: { type: 'json_schema', schema: strictJsonSchema(reviewOutputSchema) },
+        abortController: controller,
+      },
+    });
+
+    // Costs nothing: the answer is ready before the stream is consumed, and
+    // this subprocess exists either way. It is what keeps `-m opus` pointing
+    // at the current Opus rather than the one this code was written against.
+    refreshCatalogue(run);
+
     try {
-      for await (const message of query({
-        prompt: renderContext(context),
-        options: {
-          ...harnessOptions({
-            root: context.repo.root,
-            instructions: this._instructions(context),
-            model,
-            effort: options.effort ?? this._config.effort,
-            maxSteps: this._config.maxSteps,
-            maxCost: this._config.maxCost,
-            hooks: {
-              recorder: coverage,
-              ...(options.onEvent && {
-                onCall: (name, detail) =>
-                  options.onEvent!({ type: 'tool_call', name, ...(detail && { detail }) }),
-              }),
-            },
-            onStop: gate.stop,
-            onReport: gate.report,
-          }),
-          // The review comes back as a parsed object rather than as prose to
-          // be mined for one. The same schema the findings model defines, so
-          // there is no second description of a finding to drift from it.
-          outputFormat: { type: 'json_schema', schema: strictJsonSchema(reviewOutputSchema) },
-          abortController: controller,
-        },
-      })) {
+      for await (const message of run) {
         if (message.type === 'assistant') {
           for (const block of message.message.content) {
             if (block.type === 'text') text += block.text;
