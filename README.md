@@ -397,7 +397,10 @@ src/
   reviewer.ts     the review loop, coverage accounting, reading the answer
   harness.ts      the SDK options every run shares — and the isolation in them
   review-cli.ts   `nimbus review`
+  render.ts       how a finished review reads on a terminal
+  progress.ts     what the run is doing, while it does it, on stderr
   stdout.ts       writes that survive a pipe
+  paths.ts        where config, credentials, sessions and cache live
   config.ts       layering, credentials, derived defaults
   settings.ts     the settings table every other part is derived from
   config-cli.ts   `nimbus config <verb>`
@@ -449,8 +452,9 @@ into the repository under review. Disable per-run with `--no-session`.
 ## Development
 
 ```bash
-bun test                        # 210 tests
-bun run build                   # tsc --noEmit
+bun test                        # 254 tests
+bun run typecheck               # tsc --noEmit
+bun run build                   # emit dist/, and make the CLI executable
 bun --watch src/cli.ts "prompt"
 docker compose up -d qdrant     # unlocks the 6 live round-trip tests
 ```
