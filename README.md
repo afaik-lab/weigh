@@ -84,6 +84,17 @@ immediately with the list rather than failing inside the SDK a subprocess later.
 A newer Claude model not in that table is accepted as its full id, so a release does not
 need a code change here to be usable.
 
+### Reasoning depth
+
+`--effort` (or `NIMBUS_EFFORT`) sets how hard the model thinks before answering:
+`low`, `medium`, `high`, `xhigh`, `max`. The default is `high`.
+
+Review is the case effort exists for — the work is judging whether code is correct, which
+is reasoning rather than retrieval, and the failure it guards against is a confident
+finding about code half-understood. Lower it for smoke tests, raise it when a diff is
+subtle enough that being wrong costs more than the tokens. The footer reports the level
+beside the model, since neither a cost nor a depth of reading means much without it.
+
 ### The coverage floor
 
 A review that reports on code it never opened is a guess, and nothing in the model's
@@ -299,6 +310,7 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | `NIMBUS_MODEL` | `claude-sonnet-5` |
 | `NIMBUS_MAX_STEPS` | `60` |
 | `NIMBUS_MAX_COST` | `1.0` |
+| `NIMBUS_EFFORT` | `high` — `low`, `medium`, `high`, `xhigh`, `max` |
 | `NIMBUS_COVERAGE_FLOOR` | `0.6` — share of readable changed files a review must open; `0` disables |
 | `NIMBUS_SESSIONS` | `1` — set `0` to stop writing transcripts |
 | `NIMBUS_SESSION_DIR` | `~/.nimbus/sessions` |

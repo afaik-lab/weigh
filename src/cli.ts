@@ -44,6 +44,16 @@ function reportError(err: any): never {
   process.exit(1);
 }
 
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+function parseEffort(raw: string): (typeof EFFORTS)[number] {
+  const level = raw.toLowerCase();
+  if (!(EFFORTS as readonly string[]).includes(level)) {
+    throw new Error(`--effort must be one of ${EFFORTS.join(' | ')}, got: ${raw}`);
+  }
+  return level as (typeof EFFORTS)[number];
+}
+
 /** A share of something: zero is meaningful, so this is not parsePositive. */
 function parseShare(flag: string, raw: string): number {
   const n = Number(raw);
@@ -87,6 +97,7 @@ try {
       'max-steps': { type: 'string' },
       'max-cost': { type: 'string' },
       'coverage-floor': { type: 'string' },
+      effort: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
     allowPositionals: true,
@@ -124,6 +135,7 @@ Options:
       --max-steps <n>       Maximum number of agent steps
       --max-cost <n>        Maximum cost in dollars
       --coverage-floor <n>  Share of changed files a review must open (0 disables)
+      --effort <level>      Reasoning depth: low | medium | high | xhigh | max
   -h, --help                Show this help message
 
 Memory options:
@@ -166,6 +178,7 @@ function applyOverrides(config: ReturnType<typeof loadConfig>) {
   // already resolved its own layers, so a flag assigned straight through was
   // the one place a short name or a typo reached the SDK untouched.
   if (values.model) config.model = resolveModel(values.model);
+  if (values.effort) config.effort = parseEffort(values.effort);
   if (values['max-steps']) config.maxSteps = parsePositive('--max-steps', values['max-steps']);
   if (values['max-cost']) config.maxCost = parsePositive('--max-cost', values['max-cost']);
   if (values.user) config.memory.userId = values.user;
@@ -225,6 +238,7 @@ if (positionals[0] === 'review') {
         ...(values['max-cost'] !== undefined && {
           maxCost: parsePositive('--max-cost', values['max-cost']),
         }),
+        ...(values.effort !== undefined && { effort: parseEffort(values.effort) }),
         ...(values['coverage-floor'] !== undefined && {
           coverageFloor: parseShare('--coverage-floor', values['coverage-floor']),
         }),

@@ -1,5 +1,5 @@
 import { query, type SDKMessage, type StopHookInput } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentConfig } from './config.js';
+import type { AgentConfig, Effort } from './config.js';
 import { looksGenerated, renderContext, type ContextFile, type ReviewContext } from './context.js';
 import {
   FindingSet,
@@ -243,6 +243,7 @@ export interface ReviewResult {
   usage: ReviewUsage;
   durationMs: number;
   model: string;
+  effort: Effort;
   /**
    * Where the review was read from: the schema-constrained channel, or prose
    * recovered after a run ended before it could report. The second is a
@@ -255,6 +256,8 @@ export interface ReviewRunOptions {
   signal?: AbortSignal;
   /** Overrides the configured model for this run. */
   model?: string;
+  /** Overrides the configured effort for this run. */
+  effort?: Effort;
   onEvent?: (event: ReviewEvent) => void;
 }
 
@@ -413,6 +416,7 @@ export class Reviewer {
             root: context.repo.root,
             instructions: this._instructions(context),
             model,
+            effort: options.effort ?? this._config.effort,
             maxSteps: this._config.maxSteps,
             maxCost: this._config.maxCost,
             hooks: {
@@ -468,6 +472,7 @@ export class Reviewer {
       usage: this._usage(result),
       durationMs: Date.now() - startedAt,
       model,
+      effort: options.effort ?? this._config.effort,
       channel: structured !== undefined ? 'structured' : 'recovered',
     };
   }

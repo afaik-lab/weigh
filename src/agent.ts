@@ -108,6 +108,7 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
         root: repoRoot,
         instructions,
         model: config.model,
+        effort: config.effort,
         maxSteps: config.maxSteps,
         maxCost: config.maxCost,
         hooks: {

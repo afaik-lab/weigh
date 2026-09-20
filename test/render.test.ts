@@ -28,6 +28,7 @@ const footer: RunFooter = {
   coverageRatio: 1,
   model: 'claude-sonnet-5',
   channel: 'structured',
+  effort: 'high',
   modelCalls: 3,
   inputTokens: 1000,
   outputTokens: 200,
@@ -283,6 +284,12 @@ describe('rendering a review', () => {
     // worth reading differently from one the model reported deliberately.
     expect(render(plain(), '', [])).toContain('via the review schema');
     expect(render(plain(), '', [], { channel: 'recovered' })).toContain('via recovered prose');
+  });
+
+  test('effort sits beside the model that spent it', () => {
+    // A cost or a depth of reading only means something against the effort
+    // it was given.
+    expect(render(plain(), '', [])).toContain('claude-sonnet-5 · high effort');
   });
 
   test('an unreported cost is absent, not $0.0000', () => {

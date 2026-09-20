@@ -1,4 +1,4 @@
-import { loadConfig, type AgentConfig } from './config.js';
+import { loadConfig, type AgentConfig, type Effort } from './config.js';
 import { ProgressReporter } from './progress.js';
 import { ReviewRenderer } from './render.js';
 import { buildContext, renderContext, type ReviewContext } from './context.js';
@@ -21,6 +21,7 @@ export interface ReviewOptions {
   maxSteps?: number;
   maxCost?: number;
   coverageFloor?: number;
+  effort?: Effort;
   quiet?: boolean;
   /** Skip the running commentary on stderr. `--quiet` implies it. */
   noProgress?: boolean;
@@ -89,6 +90,7 @@ export class ReviewCommand {
       ...(this._options.maxSteps !== undefined && { maxSteps: this._options.maxSteps }),
       ...(this._options.maxCost !== undefined && { maxCost: this._options.maxCost }),
       ...(this._options.coverageFloor !== undefined && { coverageFloor: this._options.coverageFloor }),
+      ...(this._options.effort !== undefined && { effort: this._options.effort }),
     });
   }
 
@@ -129,7 +131,7 @@ export class ReviewCommand {
       ...(this._options.noProgress !== undefined && { noProgress: this._options.noProgress }),
     });
     progress?.start(
-      `${context.totals.files} file(s) against ${context.repo.base} · ${config.model}`,
+      `${context.totals.files} file(s) against ${context.repo.base} · ${config.model} · ${config.effort} effort`,
     );
 
     const result = await new Reviewer(config).review(context, {
@@ -161,6 +163,7 @@ export class ReviewCommand {
       },
       run: {
         model: result.model,
+        effort: result.effort,
         channel: result.channel,
         nudges: result.nudges,
         durationMs: result.durationMs,
@@ -175,6 +178,7 @@ export class ReviewCommand {
       coverage: result.coverage.describe(),
       coverageRatio: result.coverage.ratio,
       model: result.model,
+      effort: result.effort,
       channel: result.channel,
       nudges: result.nudges,
       modelCalls: result.usage.modelCalls,

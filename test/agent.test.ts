@@ -87,6 +87,27 @@ describe('config', () => {
     });
   });
 
+  test('rejects an effort level that does not exist', () => {
+    process.env.NIMBUS_EFFORT = 'maximum';
+    try {
+      expect(() => loadConfig({ apiKey: 'k' })).toThrow('NIMBUS_EFFORT must be one of');
+    } finally {
+      delete process.env.NIMBUS_EFFORT;
+    }
+  });
+
+  test('effort reaches the SDK options', () => {
+    const options = harnessOptions({
+      root: process.cwd(),
+      instructions: 'x',
+      model: 'claude-sonnet-5',
+      effort: 'max',
+      maxSteps: 1,
+      maxCost: 1,
+    });
+    expect(options.effort).toBe('max');
+  });
+
   test('rejects a non-numeric NIMBUS_MAX_STEPS', () => {
     process.env.NIMBUS_MAX_STEPS = 'lots';
     try {
@@ -197,6 +218,7 @@ describe('the repository under review configures nothing', () => {
     root: process.cwd(),
     instructions: 'review it',
     model: 'claude-sonnet-5',
+    effort: 'high',
     maxSteps: 10,
     maxCost: 1,
   });

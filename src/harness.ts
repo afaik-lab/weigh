@@ -6,6 +6,7 @@ import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
  * answer, so it must never be denied wholesale.
  */
 export const REPORT_TOOL = 'StructuredOutput';
+import type { Effort } from './config.js';
 import { MUTATING_TOOLS, READ_ONLY_TOOLS, ToolGuard } from './tools/index.js';
 import type { ToolHooks } from './tools/root.js';
 
@@ -15,6 +16,8 @@ export interface HarnessRequest {
   /** Standing instructions. Never the `claude_code` preset — see below. */
   instructions: string;
   model: string;
+  /** How deeply the model reasons before answering. */
+  effort: Effort;
   maxSteps: number;
   maxCost: number;
   /** Confinement, coverage and progress. */
@@ -66,6 +69,7 @@ export function harnessOptions(request: HarnessRequest): Options {
 
   return {
     model: request.model,
+    effort: request.effort,
     cwd: request.root,
 
     settingSources: [],

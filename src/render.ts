@@ -145,6 +145,8 @@ export interface RunFooter {
   coverageRatio: number;
   model: string;
   channel: string;
+  /** Reasoning depth the run was given. */
+  effort?: string;
   /** Times the run was sent back for reading too little. Absent means none. */
   nudges?: number;
   modelCalls: number;
@@ -350,7 +352,18 @@ export class ReviewRenderer {
     const cost = f.cost !== undefined ? `$${f.cost.toFixed(4)}` : 'cost unreported';
     const rows: Array<[string, string]> = [
       ['coverage', f.coverage],
-      ['run', `${f.model} · ${f.modelCalls} call(s) · ${tokens} · ${cost} · ${(f.durationMs / 1000).toFixed(1)}s`],
+      [
+        'run',
+        [
+          // Effort beside the model that spent it: the two together are what
+          // a cost or a depth of reading has to be read against.
+          f.effort ? `${f.model} · ${f.effort} effort` : f.model,
+          `${f.modelCalls} call(s)`,
+          tokens,
+          cost,
+          `${(f.durationMs / 1000).toFixed(1)}s`,
+        ].join(' · '),
+      ],
       [
         'reported',
         `via ${f.channel === 'structured' ? 'the review schema' : 'recovered prose'}${

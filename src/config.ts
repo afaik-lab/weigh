@@ -5,6 +5,8 @@ import { resolveModel } from './models.js';
 import { SETTINGS, SETTINGS_BY_KEY, coerce, isOwnedEnvKey } from './settings.js';
 
 export type MemoryBackendName = 'platform' | 'oss';
+/** Mirrors the SDK's EffortLevel, restated so AgentConfig owns its own types. */
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type EmbedderProvider = 'ollama' | 'openai';
 
 /**
@@ -61,6 +63,8 @@ export interface AgentConfig {
   systemPrompt: string;
   maxSteps: number;
   maxCost: number;
+  /** How deeply the model reasons before answering. */
+  effort: Effort;
   /**
    * Share of readable changed files a review must open before it may report.
    * 0 disables the floor; 1 demands every one.
@@ -160,6 +164,12 @@ const DEFAULTS: AgentConfig = {
   // a review that reaches either one has already failed.
   maxSteps: 60,
   maxCost: 1.0,
+  // Review is the case effort was made for: the work is judging whether code
+  // is correct, which is reasoning rather than retrieval, and the failure it
+  // guards against — a confident finding about code half-understood — is the
+  // expensive one. `high` is the model default; this says so out loud so that
+  // lowering it is a decision rather than a drift.
+  effort: 'high',
   // Enough to catch the failure this exists for — measured runs reporting after
   // four reads of a fifty-five file diff — without demanding a full read of
   // every branch. Deleted, binary and generated files are excluded from the
