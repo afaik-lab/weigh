@@ -177,6 +177,20 @@ describe('the repository under review configures nothing', () => {
     // Nobody is there to answer. `default` would hang; `dontAsk` stops.
     expect(options.permissionMode).toBe('dontAsk');
   });
+
+  test('the tool lists actually reach the options', () => {
+    // Without this, dropping either line from harnessOptions leaves the tool
+    // surface wide open and every other test in this file still green —
+    // asserting what the lists contain says nothing about whether they are used.
+    expect(options.allowedTools).toEqual([...READ_ONLY_TOOLS]);
+    expect(options.disallowedTools).toEqual([...MUTATING_TOOLS]);
+  });
+
+  test('confinement runs on every call, not only approved ones', () => {
+    // A PreToolUse hook is the one step that runs ahead of the deny rules, so
+    // it is the only place confinement holds for a tool added later.
+    expect(options.hooks?.PreToolUse?.[0]?.hooks).toHaveLength(1);
+  });
 });
 
 describe('path confinement', () => {

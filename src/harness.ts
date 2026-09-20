@@ -40,8 +40,9 @@ export interface HarnessRequest {
  *   'claude_code' }`, because the preset pulls in CLAUDE.md — which, again, is
  *   a file the branch under review can write.
  *
- * `test/harness.test.ts` asserts both. Neither is a default, so neither is
- * safe from a later edit that looks harmless.
+ * `test/agent.test.ts` asserts both, and asserts that the tool lists below
+ * reach the options at all. None of it is a default, so none of it is safe
+ * from a later edit that looks harmless.
  */
 export function harnessOptions(request: HarnessRequest): Options {
   const guard = new ToolGuard(request.root, request.hooks ?? {});

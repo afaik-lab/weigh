@@ -341,7 +341,7 @@ export class ReviewRenderer {
     const rows: Array<[string, string]> = [
       ['coverage', f.coverage],
       ['run', `${f.model} · ${f.modelCalls} call(s) · ${tokens} · ${cost} · ${(f.durationMs / 1000).toFixed(1)}s`],
-      ['reported', `via ${f.channel === 'report_tool' ? 'report_review tool' : 'final answer'}`],
+      ['reported', `via ${f.channel === 'structured' ? 'the review schema' : 'recovered prose'}`],
       ['reviewed', `${f.base} ${f.baseSha.slice(0, 8)} → ${f.head}`],
     ];
     // Wrapped with a hanging indent like everything else: the run line is the

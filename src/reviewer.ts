@@ -84,11 +84,11 @@ export interface ReviewResult {
   durationMs: number;
   model: string;
   /**
-   * Which of the two output channels the model actually used. Providers differ
-   * here and the catalogue's capability flag does not predict it, so this
-   * records what happened rather than what was advertised.
+   * Where the review was read from: the schema-constrained channel, or prose
+   * recovered after a run ended before it could report. The second is a
+   * salvaged review and worth saying so beside the findings.
    */
-  channel: 'report_tool' | 'final_answer';
+  channel: 'structured' | 'recovered';
 }
 
 export interface ReviewRunOptions {
@@ -297,7 +297,7 @@ export class Reviewer {
       usage: this._usage(result),
       durationMs: Date.now() - startedAt,
       model,
-      channel: structured !== undefined ? 'report_tool' : 'final_answer',
+      channel: structured !== undefined ? 'structured' : 'recovered',
     };
   }
 
