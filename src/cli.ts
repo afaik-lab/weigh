@@ -14,6 +14,7 @@ import { parseArgs } from 'util';
 
 import { loadConfig } from './config.js';
 import { describeModels, resolveModel } from './models.js';
+import { runModelsCommand } from './models-cli.js';
 import { runAgentWithRetry, type AgentEvent } from './agent.js';
 import { initSessionDir, loadSession, saveMessage, newSessionPath, sessionId, pruneSessions } from './session.js';
 import type { ChatMessage } from './agent.js';
@@ -117,6 +118,7 @@ if (values.help) {
        nimbus memory <status|list|search|clear> [options]
        nimbus sessions <list|prune> [options]
        nimbus config <list|get|set|path> [key] [value]
+       nimbus models
        nimbus doctor
 
 Options:
@@ -151,7 +153,8 @@ Session options:
 
 Models:
 ${describeModels()}
-  A newer Claude model not listed here is accepted as its full id.
+  Any Claude model id is accepted in full. Run "nimbus models" to refresh
+  this list from your Claude Code install.
 
 Prompt sources (in priority order):
   1. --prompt flag
@@ -249,6 +252,14 @@ if (positionals[0] === 'review') {
         noProgress: Boolean(values['no-progress']),
       }),
     );
+  } catch (err) {
+    reportError(err);
+  }
+}
+
+if (positionals[0] === 'models') {
+  try {
+    await exitAfterFlush(await runModelsCommand({ json: Boolean(values.json) }));
   } catch (err) {
     reportError(err);
   }

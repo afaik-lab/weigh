@@ -1,6 +1,7 @@
 import { existsSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { loadConfigDetailed } from './config.js';
+import { ModelCatalogue, isStale } from './models.js';
 import { paths, ensureDir } from './paths.js';
 
 type Status = 'ok' | 'warn' | 'fail';
@@ -86,6 +87,21 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
           },
     );
   }
+
+  // ── Model catalogue ───────────────────────────────────────────────
+  // Reported because a stale one is invisible otherwise: short names keep
+  // resolving, just to whatever was current when the cache was written.
+  const catalogue = ModelCatalogue.load();
+  const days = catalogue.ageMs() === undefined ? undefined : Math.floor(catalogue.ageMs()! / 86_400_000);
+  checks.push(
+    catalogue.empty
+      ? { name: 'models', status: 'warn', detail: 'never fetched — short names resolve from the built-in list',
+          fix: 'nimbus models' }
+      : isStale(catalogue)
+        ? { name: 'models', status: 'warn', detail: `${catalogue.rows.length} model(s), last fetched ${days}d ago`,
+            fix: 'nimbus models' }
+        : { name: 'models', status: 'ok', detail: `${catalogue.rows.length} model(s) · ${config.model}` },
+  );
 
   // ── Memory ────────────────────────────────────────────────────────
   if (!config.memory.enabled) {
