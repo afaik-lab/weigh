@@ -20,6 +20,7 @@ export interface ReviewOptions {
   model?: string;
   maxSteps?: number;
   maxCost?: number;
+  coverageFloor?: number;
   quiet?: boolean;
   /** Skip the running commentary on stderr. `--quiet` implies it. */
   noProgress?: boolean;
@@ -87,6 +88,7 @@ export class ReviewCommand {
       ...(this._options.model && { model: this._options.model }),
       ...(this._options.maxSteps !== undefined && { maxSteps: this._options.maxSteps }),
       ...(this._options.maxCost !== undefined && { maxCost: this._options.maxCost }),
+      ...(this._options.coverageFloor !== undefined && { coverageFloor: this._options.coverageFloor }),
     });
   }
 
@@ -160,6 +162,7 @@ export class ReviewCommand {
       run: {
         model: result.model,
         channel: result.channel,
+        nudges: result.nudges,
         durationMs: result.durationMs,
         usage: result.usage,
       },
@@ -173,6 +176,7 @@ export class ReviewCommand {
       coverageRatio: result.coverage.ratio,
       model: result.model,
       channel: result.channel,
+      nudges: result.nudges,
       modelCalls: result.usage.modelCalls,
       inputTokens: result.usage.inputTokens,
       outputTokens: result.usage.outputTokens,

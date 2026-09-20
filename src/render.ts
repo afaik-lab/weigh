@@ -145,6 +145,8 @@ export interface RunFooter {
   coverageRatio: number;
   model: string;
   channel: string;
+  /** Times the run was sent back for reading too little. Absent means none. */
+  nudges?: number;
   modelCalls: number;
   inputTokens: number;
   outputTokens: number;
@@ -349,7 +351,14 @@ export class ReviewRenderer {
     const rows: Array<[string, string]> = [
       ['coverage', f.coverage],
       ['run', `${f.model} · ${f.modelCalls} call(s) · ${tokens} · ${cost} · ${(f.durationMs / 1000).toFixed(1)}s`],
-      ['reported', `via ${f.channel === 'structured' ? 'the review schema' : 'recovered prose'}`],
+      [
+        'reported',
+        `via ${f.channel === 'structured' ? 'the review schema' : 'recovered prose'}${
+          // A run that was sent back and still came up short read what it read
+          // under protest. That is worth knowing before trusting the verdict.
+          f.nudges ? ` · sent back ${f.nudges === 1 ? 'once' : `${f.nudges} times`} for coverage` : ''
+        }`,
+      ],
       ['reviewed', `${f.base} ${f.baseSha.slice(0, 8)} → ${f.head}`],
     ];
     // Wrapped with a hanging indent like everything else: the run line is the

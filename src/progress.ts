@@ -18,11 +18,12 @@ import type { ReviewEvent } from './reviewer.js';
 
 /** How a tool call reads as one line: the verb, then what it was pointed at. */
 const VERBS: Record<string, string> = {
-  file_read: 'read',
-  grep: 'grep',
-  glob: 'glob',
-  list_dir: 'list',
-  report_review: 'report',
+  Read: 'read',
+  Grep: 'grep',
+  Glob: 'glob',
+  WebSearch: 'search',
+  WebFetch: 'fetch',
+  StructuredOutput: 'report',
 };
 
 export interface ProgressOptions {
@@ -77,6 +78,12 @@ export class ProgressReporter {
     if (event.type === 'tool_call') {
       const verb = VERBS[event.name] ?? event.name;
       this._write(verb, event.detail ? this._palette.path(event.detail) : '');
+      return;
+    }
+    if (event.type === 'coverage_nudge') {
+      // Named plainly, because a run that suddenly reads ten more files looks
+      // like a hang otherwise.
+      this._write('back', this._palette.dim(`read ${event.read} of ${event.expected} — sending it back`));
       return;
     }
     if (event.type === 'done') {

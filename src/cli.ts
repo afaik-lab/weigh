@@ -43,6 +43,15 @@ function reportError(err: any): never {
   process.exit(1);
 }
 
+/** A share of something: zero is meaningful, so this is not parsePositive. */
+function parseShare(flag: string, raw: string): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0 || n > 1) {
+    throw new Error(`${flag} must be between 0 and 1, got: ${raw}`);
+  }
+  return n;
+}
+
 function parsePositive(flag: string, raw: string): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) throw new Error(`${flag} must be a positive number, got: ${raw}`);
@@ -76,6 +85,7 @@ try {
       'no-progress': { type: 'boolean', default: false },
       'max-steps': { type: 'string' },
       'max-cost': { type: 'string' },
+      'coverage-floor': { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
     allowPositionals: true,
@@ -112,6 +122,7 @@ Options:
   -m, --model <model>       Override the model (e.g. claude-opus-5)
       --max-steps <n>       Maximum number of agent steps
       --max-cost <n>        Maximum cost in dollars
+      --coverage-floor <n>  Share of changed files a review must open (0 disables)
   -h, --help                Show this help message
 
 Memory options:
@@ -205,6 +216,9 @@ if (positionals[0] === 'review') {
         }),
         ...(values['max-cost'] !== undefined && {
           maxCost: parsePositive('--max-cost', values['max-cost']),
+        }),
+        ...(values['coverage-floor'] !== undefined && {
+          coverageFloor: parseShare('--coverage-floor', values['coverage-floor']),
         }),
         uncommitted: Boolean(values.uncommitted),
         dryRun: Boolean(values['dry-run']),

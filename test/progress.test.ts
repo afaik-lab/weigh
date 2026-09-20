@@ -43,7 +43,7 @@ describe('what a run looks like while it runs', () => {
     const { stream, progress } = reporter(clock);
 
     clock.t = 4_000;
-    progress.handle({ type: 'tool_call', name: 'file_read', detail: 'src/reviewer.ts' });
+    progress.handle({ type: 'tool_call', name: 'Read', detail: 'src/reviewer.ts' });
     clock.t = 11_000;
     progress.handle({ type: 'tool_call', name: 'grep', detail: 'recorder  in src/tools' });
 
@@ -55,7 +55,7 @@ describe('what a run looks like while it runs', () => {
     const clock = { t: 0 };
     const { stream, progress } = reporter(clock);
     clock.t = 369_000;
-    progress.handle({ type: 'tool_call', name: 'file_read', detail: 'a.ts' });
+    progress.handle({ type: 'tool_call', name: 'Read', detail: 'a.ts' });
     expect(stream.lines[0]).toStartWith('[6:09]');
   });
 
@@ -70,7 +70,7 @@ describe('what a run looks like while it runs', () => {
   test('a call with no arguments worth showing still reports the call', () => {
     const clock = { t: 0 };
     const { stream, progress } = reporter(clock);
-    progress.handle({ type: 'tool_call', name: 'report_review' });
+    progress.handle({ type: 'tool_call', name: 'StructuredOutput' });
     // Exact, because a line padded out to a detail that never came trails
     // whitespace into the user's terminal and into any log they keep.
     expect(stream.lines[0]).toBe('[0:00]  report\n');
