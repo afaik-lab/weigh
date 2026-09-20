@@ -29,14 +29,13 @@ export interface PathRecorder {
 /**
  * What the tools tell the run about themselves.
  *
- * Both halves are reported from inside the tool rather than read off the SDK's
- * item stream. Coverage moved here first, because the per-turn hook never
- * fired; progress followed for a worse reason — consuming `getItemsStream()`
- * alongside `getText()` reads the same response body twice, and on some
- * provider paths one consumer is left waiting forever (measured: gpt-5.6-sol
- * hangs after the last tool call, and fails with "TypeError: unusable" when
- * the stream is not consumed at all). A tool that says what it is doing as it
- * does it needs no second reader.
+ * Both halves used to be reported from inside the tool implementations,
+ * because the alternative at the time was reading the SDK's item stream
+ * alongside its text stream — which consumes the same response body twice, and
+ * on some provider paths left one consumer waiting forever. nimbus no longer
+ * implements the tools, and the arrangement that replaced them is better than
+ * the one it worked around: a `PreToolUse` hook sees every call, to every
+ * tool, before any of them runs.
  */
 export interface ToolHooks {
   /** A call is starting. `detail` is what it was pointed at. */
