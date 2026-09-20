@@ -11,7 +11,7 @@ import { SETTINGS_BY_KEY } from '../src/settings.js';
 import { READ_ONLY_TOOLS, MUTATING_TOOLS, ToolGuard } from '../src/tools/index.js';
 import { describeArgs } from '../src/tools/root.js';
 import { harnessOptions } from '../src/harness.js';
-import { MODELS, describeModels, resolveModel } from '../src/models.js';
+import { MODELS, ModelCatalogue, describeModels, isStale, resolveModel, type ModelRow } from '../src/models.js';
 import {
   initSessionDir,
   saveMessage,
@@ -153,26 +153,101 @@ describe('naming a model', () => {
   test('a short name reaches the full id', () => {
     // The exact strings have no room to guess, and getting one wrong used to
     // fail inside the SDK after a subprocess had started.
-    expect(resolveModel('opus')).toBe('claude-opus-5');
-    expect(resolveModel('sonnet')).toBe('claude-sonnet-5');
-    expect(resolveModel('haiku')).toBe('claude-haiku-4-5');
+    const none = ModelCatalogue.empty();
+    expect(resolveModel('opus', none)).toBe('claude-opus-5');
+    expect(resolveModel('sonnet', none)).toBe('claude-sonnet-5');
+    expect(resolveModel('haiku', none)).toBe('claude-haiku-4-5');
   });
 
   test('separators and case do not matter', () => {
+    const none = ModelCatalogue.empty();
     for (const name of ['Opus 5', 'opus-5', 'OPUS5', 'claude-opus-5', 'Claude Opus 5']) {
-      expect(resolveModel(name)).toBe('claude-opus-5');
+      expect(resolveModel(name, none)).toBe('claude-opus-5');
     }
   });
 
   test('a typo is refused with the list, rather than guessed at', () => {
-    expect(() => resolveModel('opuss')).toThrow('Unknown model: opuss');
-    expect(() => resolveModel('opuss')).toThrow('claude-opus-5');
+    expect(() => resolveModel('opuss', ModelCatalogue.empty())).toThrow('Unknown model: opuss');
+    expect(() => resolveModel('opuss', ModelCatalogue.empty())).toThrow('claude-opus-5');
   });
 
   test('a Claude model newer than this table still works', () => {
     // The table is written against what exists today. A release that postdates
     // it should not need a code change to be usable.
-    expect(resolveModel('claude-opus-6')).toBe('claude-opus-6');
+    expect(resolveModel('claude-opus-6', ModelCatalogue.empty())).toBe('claude-opus-6');
+  });
+
+  test('a provider-prefixed id is a model, not a typo', () => {
+    // Bedrock and Vertex spell the same model differently. A startsWith check
+    // refused every Bedrock id and made nimbus unusable there.
+    const none = ModelCatalogue.empty();
+    expect(resolveModel('anthropic.claude-opus-5', none)).toBe('anthropic.claude-opus-5');
+    expect(resolveModel('claude-opus-4-5@20251101', none)).toBe('claude-opus-4-5@20251101');
+  });
+
+  describe('against a live catalogue', () => {
+    // Shaped like what the binary actually returns, suffixes and all.
+    const rows: ModelRow[] = [
+      { value: 'default', resolvedModel: 'claude-opus-6[1m]', displayName: 'Default', description: '' },
+      { value: 'opus[1m]', resolvedModel: 'claude-opus-6[1m]', displayName: 'Opus', description: '' },
+      { value: 'sonnet', resolvedModel: 'claude-sonnet-6', displayName: 'Sonnet', description: '' },
+    ];
+    const live = ModelCatalogue.of(rows, Date.now());
+
+    test('a bare short name follows the catalogue, not the built-in table', () => {
+      // This is the whole point. Left to the static table, `opus` would keep
+      // meaning the Opus that existed when the table was written — silently,
+      // with no way to tell from the output.
+      expect(resolveModel('opus', live)).toBe('opus[1m]');
+      expect(resolveModel('sonnet', live)).toBe('sonnet');
+    });
+
+    test('a version-specific name keeps meaning that version', () => {
+      // `opus-5` asks for a version. Floating it would be the same bug in the
+      // other direction.
+      expect(resolveModel('opus-5', live)).toBe('claude-opus-5');
+    });
+
+    test('a canonical id is accepted as given, not swapped for a row', () => {
+      // `default` and `opus[1m]` both name this model. Choosing between them
+      // would turn an exact request into a guess, and `default` names a
+      // preference that can move underneath the caller.
+      expect(resolveModel('claude-opus-6[1m]', live)).toBe('claude-opus-6[1m]');
+    });
+
+    test('the default row is reachable by name', () => {
+      expect(resolveModel('default', live)).toBe('default');
+    });
+
+    test('an id the catalogue omits is still accepted', () => {
+      // The catalogue is a picker, not a whitelist: claude-opus-5 runs fine
+      // while appearing nowhere in it.
+      expect(resolveModel('claude-opus-5', live)).toBe('claude-opus-5');
+    });
+
+    test('effort levels come from the catalogue when it knows them', () => {
+      const withEffort = ModelCatalogue.of(
+        [{ value: 'haiku', displayName: 'H', description: '', supportedEffortLevels: ['low', 'medium'] }],
+        Date.now(),
+      );
+      expect(withEffort.effortLevels('haiku')).toEqual(['low', 'medium']);
+      expect(withEffort.effortLevels('claude-opus-5')).toBeUndefined();
+    });
+  });
+
+  describe('knowing when the catalogue is behind', () => {
+    test('never fetched counts as stale', () => {
+      expect(isStale(ModelCatalogue.empty())).toBe(true);
+    });
+
+    test('fetched today does not', () => {
+      expect(isStale(ModelCatalogue.of([], Date.now()))).toBe(false);
+    });
+
+    test('fetched a week ago does', () => {
+      const old = ModelCatalogue.of([], Date.now() - 7 * 86_400_000);
+      expect(isStale(old)).toBe(true);
+    });
   });
 
   test('every alias is unique across models', () => {
@@ -181,8 +256,9 @@ describe('naming a model', () => {
   });
 
   test('every model listed resolves to itself', () => {
-    for (const model of MODELS) expect(resolveModel(model.id)).toBe(model.id);
-    for (const model of MODELS) expect(describeModels()).toContain(model.id);
+    const none = ModelCatalogue.empty();
+    for (const model of MODELS) expect(resolveModel(model.id, none)).toBe(model.id);
+    for (const model of MODELS) expect(describeModels(none)).toContain(model.id);
   });
 });
 
