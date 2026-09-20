@@ -60,19 +60,30 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
   }
 
   // ── Model access ──────────────────────────────────────────────────
-  if (!config.apiKey) {
-    checks.push({ name: 'openrouter', status: 'fail', detail: 'no API key',
-      fix: `add OPENROUTER_API_KEY to ${paths.envFile()}` });
+  // There are two ways to be authenticated and only one of them is visible
+  // from here. A key can be checked; a Claude Code subscription login lives in
+  // the binary's own credential store, so the check is whether the binary is
+  // there and reports itself logged in — not whether we can see a secret.
+  if (config.apiKey) {
+    checks.push({
+      name: 'auth',
+      status: 'ok',
+      detail: `ANTHROPIC_API_KEY set (from ${provenance.get('apiKey')})`,
+    });
   } else {
-    const res = await fetch('https://openrouter.ai/api/v1/key', {
-      headers: { Authorization: `Bearer ${config.apiKey}` },
-      signal: AbortSignal.timeout(5000),
-    }).catch(() => null);
+    // `--version` proves the binary is there, not that it holds a live login —
+    // that lives in a credential store this has no business reading. A run is
+    // still the only thing that settles it, so this says what it checked.
+    const claude = await sh(['claude', '--version']);
     checks.push(
-      res?.ok
-        ? { name: 'openrouter', status: 'ok', detail: `key valid (from ${provenance.get('apiKey')})` }
-        : { name: 'openrouter', status: 'fail', detail: `key rejected (HTTP ${res?.status ?? 'no response'})`,
-            fix: 'check the key at openrouter.ai/settings/keys' },
+      claude.ok
+        ? { name: 'auth', status: 'ok', detail: `no key — deferring to Claude Code (${claude.out})` }
+        : {
+            name: 'auth',
+            status: 'fail',
+            detail: 'no API key and no Claude Code binary',
+            fix: `run \`claude setup-token\`, or add ANTHROPIC_API_KEY to ${paths.envFile()}`,
+          },
     );
   }
 
