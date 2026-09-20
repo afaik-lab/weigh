@@ -206,15 +206,6 @@ const isSessionCommand = positionals[0] === 'sessions' && isSessionVerb(position
 if (isMemoryCommand) {
   try {
     const config = applyOverrides(loadConfig());
-
-// Resolved before the first model call: pointing nimbus at something that is
-// not a repository should cost nothing and say so immediately.
-let target;
-try {
-  target = resolveTarget({ ...(values.repo && { repo: values.repo }) });
-} catch (err) {
-  reportError(err);
-}
     const code = await runMemoryCommand(positionals[1] as any, positionals.slice(2), config, {
       json: Boolean(values.json),
       ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
