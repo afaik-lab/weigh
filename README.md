@@ -69,6 +69,21 @@ nimbus review --base main --dry-run --json | jq .estimate
 of changed files, and as much of the diff as fits a budget — and `--dry-run` prints it
 without calling a model, so the size of the job is visible before it is run.
 
+### Models
+
+Short names resolve, so `-m opus` is enough; a name that resolves to nothing is refused
+immediately with the list rather than failing inside the SDK a subprocess later.
+
+| Model | Short | |
+|---|---|---|
+| `claude-opus-5` | `opus` | Deepest reading. For subtle changes, or where missing something is expensive. |
+| `claude-sonnet-5` | `sonnet` | **The default.** Investigates properly, finishes a real review in about a minute. |
+| `claude-haiku-4-5` | `haiku` | Cheapest. Measured returning schema-invalid output and empty reviews at full coverage — smoke tests only. |
+| `claude-opus-4-8` | `opus-4-8` | The previous Opus, for comparison against an older run. |
+
+A newer Claude model not in that table is accepted as its full id, so a release does not
+need a code change here to be usable.
+
 ### The coverage floor
 
 A review that reports on code it never opened is a guess, and nothing in the model's

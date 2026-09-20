@@ -11,6 +11,7 @@ import { SETTINGS_BY_KEY } from '../src/settings.js';
 import { READ_ONLY_TOOLS, MUTATING_TOOLS, ToolGuard } from '../src/tools/index.js';
 import { describeArgs } from '../src/tools/root.js';
 import { harnessOptions } from '../src/harness.js';
+import { MODELS, describeModels, resolveModel } from '../src/models.js';
 import {
   initSessionDir,
   saveMessage,
@@ -124,6 +125,43 @@ describe('config', () => {
     // that does not work, which is the whole failure mode this guards.
     const { warnings } = loadConfigDetailed({ sessionRetension: 5 } as any, { skipApiKey: true });
     expect(warnings.join(' ')).toContain('unknown setting "sessionRetension"');
+  });
+});
+
+describe('naming a model', () => {
+  test('a short name reaches the full id', () => {
+    // The exact strings have no room to guess, and getting one wrong used to
+    // fail inside the SDK after a subprocess had started.
+    expect(resolveModel('opus')).toBe('claude-opus-5');
+    expect(resolveModel('sonnet')).toBe('claude-sonnet-5');
+    expect(resolveModel('haiku')).toBe('claude-haiku-4-5');
+  });
+
+  test('separators and case do not matter', () => {
+    for (const name of ['Opus 5', 'opus-5', 'OPUS5', 'claude-opus-5', 'Claude Opus 5']) {
+      expect(resolveModel(name)).toBe('claude-opus-5');
+    }
+  });
+
+  test('a typo is refused with the list, rather than guessed at', () => {
+    expect(() => resolveModel('opuss')).toThrow('Unknown model: opuss');
+    expect(() => resolveModel('opuss')).toThrow('claude-opus-5');
+  });
+
+  test('a Claude model newer than this table still works', () => {
+    // The table is written against what exists today. A release that postdates
+    // it should not need a code change to be usable.
+    expect(resolveModel('claude-opus-6')).toBe('claude-opus-6');
+  });
+
+  test('every alias is unique across models', () => {
+    const names = MODELS.flatMap((m) => [m.id, ...m.aliases]);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  test('every model listed resolves to itself', () => {
+    for (const model of MODELS) expect(resolveModel(model.id)).toBe(model.id);
+    for (const model of MODELS) expect(describeModels()).toContain(model.id);
   });
 });
 

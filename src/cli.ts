@@ -13,6 +13,7 @@ import './quiet.js';
 import { parseArgs } from 'util';
 
 import { loadConfig } from './config.js';
+import { describeModels, resolveModel } from './models.js';
 import { runAgentWithRetry, type AgentEvent } from './agent.js';
 import { initSessionDir, loadSession, saveMessage, newSessionPath, sessionId, pruneSessions } from './session.js';
 import type { ChatMessage } from './agent.js';
@@ -119,7 +120,7 @@ Options:
       --uncommitted         Review the working tree, uncommitted changes included
       --dry-run             Assemble the review context and print it; no model call
       --no-progress         Silence the running commentary a review writes to stderr
-  -m, --model <model>       Override the model (e.g. claude-opus-5)
+  -m, --model <model>       Override the model; short names work (e.g. -m opus)
       --max-steps <n>       Maximum number of agent steps
       --max-cost <n>        Maximum cost in dollars
       --coverage-floor <n>  Share of changed files a review must open (0 disables)
@@ -135,6 +136,10 @@ Memory options:
 
 Session options:
       --keep <n>            Sessions to keep when pruning (default: sessionRetention)
+
+Models:
+${describeModels()}
+  A newer Claude model not listed here is accepted as its full id.
 
 Prompt sources (in priority order):
   1. --prompt flag
@@ -157,7 +162,10 @@ Examples:
 
 /** CLI flags win over config file and environment for both run and memory commands. */
 function applyOverrides(config: ReturnType<typeof loadConfig>) {
-  if (values.model) config.model = values.model;
+  // Through resolveModel, not assigned raw: this runs after loadConfig has
+  // already resolved its own layers, so a flag assigned straight through was
+  // the one place a short name or a typo reached the SDK untouched.
+  if (values.model) config.model = resolveModel(values.model);
   if (values['max-steps']) config.maxSteps = parsePositive('--max-steps', values['max-steps']);
   if (values['max-cost']) config.maxCost = parsePositive('--max-cost', values['max-cost']);
   if (values.user) config.memory.userId = values.user;

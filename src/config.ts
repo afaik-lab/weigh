@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { userInfo } from 'os';
 import { paths } from './paths.js';
+import { resolveModel } from './models.js';
 import { SETTINGS, SETTINGS_BY_KEY, coerce, isOwnedEnvKey } from './settings.js';
 
 export type MemoryBackendName = 'platform' | 'oss';
@@ -325,6 +326,15 @@ export function loadConfigDetailed(
   const backendPinned = values.get('memory.backend')?.source !== 'default';
   if (!backendPinned && !config.memory.platform.apiKey) config.memory.backend = 'oss';
 
+  // Short names reach a model here rather than at the call site, so `-m opus`,
+  // NIMBUS_MODEL and config.json all behave the same way — and a typo is
+  // refused before a subprocess starts.
+  try {
+    config.model = resolveModel(config.model);
+  } catch (err: any) {
+    warnings.push(err.message);
+  }
+
   // `coerce` already rejects a negative. A share above 1 is unreachable rather
   // than merely strict, and would send every run back twice for nothing.
   if (config.coverageFloor > 1) {
@@ -352,7 +362,7 @@ export function loadConfig(
   opts?: { skipApiKey?: boolean },
 ): AgentConfig {
   const { config, warnings } = loadConfigDetailed(overrides, opts);
-  const fatal = warnings.find((w) => w.includes('must be'));
+  const fatal = warnings.find((w) => w.includes('must be') || w.startsWith('Unknown model:'));
   if (fatal) throw new Error(fatal);
   return config;
 }
