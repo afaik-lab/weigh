@@ -104,7 +104,8 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
 
   const run = query({
     prompt: asPrompt(input),
-    options: harnessOptions({
+    options: {
+      ...harnessOptions({
         root: repoRoot,
         instructions,
         model: config.model,
@@ -117,7 +118,13 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
               options.onEvent!({ type: 'tool_call', name, callId: '', args: detail ? { detail } : {} }),
           }),
         },
-    }),
+      }),
+      // The controller is what actually cancels: without handing it to the
+      // SDK, aborting only stops memory capture afterwards while the stream
+      // runs to completion. `harnessOptions` has no field for it because a
+      // run's isolation and its lifetime are separate concerns.
+      abortController: controller,
+    },
   });
 
   // Free: answered before the stream is consumed, on a subprocess that exists
