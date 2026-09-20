@@ -362,6 +362,17 @@ export function loadConfigDetailed(
   // `skipApiKey` survives as a no-op parameter for callers that passed it.
   void opts;
 
+  // Exported, because the SDK reads the environment and nothing hands it
+  // `config.apiKey`. `~/.nimbus/.env` reaches it by the same route, through
+  // loadNimbusEnv above; the config file had no such side effect, so
+  // `nimbus config set apiKey …` wrote a value that was inert while doctor
+  // reported the machine as authenticated. Assigned only when nothing is
+  // already exported, so the env layer still wins — the same precedence the
+  // layering table states everywhere else.
+  if (config.apiKey && !process.env.ANTHROPIC_API_KEY) {
+    process.env.ANTHROPIC_API_KEY = config.apiKey;
+  }
+
   const provenance = new Map([...values.values()].map((r) => [r.key, r.source]));
   return { config, warnings, provenance };
 }
