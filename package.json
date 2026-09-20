@@ -17,7 +17,7 @@
   "scripts": {
     "start": "bun --env-file=/dev/null src/cli.ts",
     "dev": "bun --env-file=/dev/null --watch src/cli.ts",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && chmod +x dist/cli.js",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "bun run typecheck && bun run build"

@@ -170,6 +170,17 @@ files from the machine running the review.
 
 Run it in-place with `bun run src/cli.ts …` if you'd rather not use the linked binary.
 
+> **`nimbus: command not found`?** `bun link` puts the binary in `~/.bun/bin`, which is
+> only added to `PATH` by bun's own installer — a Homebrew bun leaves it out, so `bun`
+> works and `nimbus` does not. Add it:
+>
+> ```bash
+> echo 'export PATH="$HOME/.bun/bin:$PATH"' >> ~/.zshrc && exec zsh
+> ```
+>
+> If it is on `PATH` and still fails with *permission denied*, the link is fine and the
+> target lost its executable bit — `bun run build` sets it, `tsc` alone does not.
+
 | Exit code | Meaning |
 |---|---|
 | 0 | Success |
