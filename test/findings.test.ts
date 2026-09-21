@@ -386,6 +386,59 @@ describe('the schema as a provider must receive it', () => {
   });
 });
 
+describe('the recommendation after a refute pass', () => {
+  const set = (...severities: Array<ReportedFinding['severity']>) =>
+    new FindingSet(severities.map((severity, i) => Finding.from(reported({ severity, line: i + 1 }), files(FILE))));
+
+  test('drops the only high, and BLOCK goes with it', () => {
+    // The bug this exists for: BLOCK printed over a report whose only high
+    // finding is listed as dropped. It is the one thing a gate acts on.
+    const before = set('high', 'nit');
+    const verdict = Verdict.from('block', before).afterRefute(before, set('nit'));
+    expect(verdict.level).toBe('approve');
+    expect(verdict.lowered).toBe(true);
+    expect(verdict.raised).toBe(false);
+  });
+
+  test('says what it was lowered from, and does not claim it was raised', () => {
+    const before = set('high');
+    const verdict = Verdict.from('block', before).afterRefute(before, set());
+    expect(verdict.reported).toBe('block');
+    expect(verdict.toJSON()).toMatchObject({ level: 'approve', reported: 'block', lowered: true, raised: false });
+  });
+
+  test('a judgement the findings never compelled survives the pass', () => {
+    // The model called a medium dangerous in context and said block. Dropping
+    // a nit takes away nothing that answer rested on.
+    const before = set('medium', 'nit');
+    const verdict = Verdict.from('block', before).afterRefute(before, set('medium'));
+    expect(verdict.level).toBe('block');
+    expect(verdict.lowered).toBe(false);
+  });
+
+  test('a level the survivors still compel does not move', () => {
+    const before = set('high', 'high');
+    const verdict = Verdict.from(undefined, before).afterRefute(before, set('high'));
+    expect(verdict.level).toBe('block');
+    expect(verdict.lowered).toBe(false);
+  });
+
+  test('a pass that dropped nothing changes nothing', () => {
+    const before = set('high', 'nit');
+    const verdict = Verdict.from('block', before);
+    expect(verdict.afterRefute(before, before)).toBe(verdict);
+  });
+
+  test('a review with no recommendation of its own is still re-judged', () => {
+    // The level was the findings' floor all along, so the floor is what moved.
+    const before = set('medium');
+    const verdict = Verdict.from(undefined, before).afterRefute(before, set());
+    expect(verdict.level).toBe('approve');
+    expect(verdict.lowered).toBe(true);
+    expect(verdict.reported).toBeUndefined();
+  });
+});
+
 describe('a review that did not finish', () => {
   test('withholds approval, because it never looked for what it missed', () => {
     // `approve` asserts an absence, and a run stopped by its ceilings has not

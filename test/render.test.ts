@@ -390,3 +390,33 @@ describe('the footer line about the second pass', () => {
     expect(out).toContain('nothing dropped');
   });
 });
+
+describe('a recommendation the second pass undercut', () => {
+  test('says it was lowered, not that it was raised', () => {
+    const before = new FindingSet([finding({ severity: 'high' })]);
+    const verdict = Verdict.from('block', before).afterRefute(before, new FindingSet());
+    const out = plain().review('Summary.', new Map(), verdict, { ...footer, refuted: { dropped: 1, kept: 0 } });
+    expect(out).toContain('APPROVE');
+    expect(out).toContain('lowered from "block"');
+    expect(out).not.toContain('raised from');
+  });
+
+  test('the summary is marked as predating the drop', () => {
+    // It was written about findings that are no longer in the report, and
+    // nothing else on the page says so.
+    const out = render(plain(), 'Two problems worth fixing.', [finding()], {
+      refuted: { dropped: 2, kept: 1 },
+    });
+    expect(out).toContain('Written before a second pass removed 2 findings.');
+  });
+
+  test('one finding is not "1 findings"', () => {
+    const out = render(plain(), 'One problem.', [finding()], { refuted: { dropped: 1, kept: 1 } });
+    expect(out).toContain('removed 1 finding.');
+  });
+
+  test('a pass that dropped nothing leaves the summary alone', () => {
+    const out = render(plain(), 'Summary.', [finding()], { refuted: { dropped: 0, kept: 1 } });
+    expect(out).not.toContain('Written before');
+  });
+});

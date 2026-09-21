@@ -273,6 +273,11 @@ export class ReviewCommand {
     return {
       ...result,
       findings,
+      // The recommendation was formed against findings that are no longer all
+      // there. Left alone it would print BLOCK over a report whose only high
+      // finding is listed as dropped — and the recommendation is the one
+      // thing a reader or a gate acts on.
+      verdict: result.verdict.afterRefute(before, findings),
       // One review, whatever it took to produce. A footer showing the first
       // call's spend under a report the second call changed would be a figure
       // about something the reader is not looking at.

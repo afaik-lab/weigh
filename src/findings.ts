@@ -243,6 +243,15 @@ export class Verdict {
      * level rather than beside it.
      */
     readonly complete: boolean = true,
+    /**
+     * Whether a refute pass took away what this recommendation rested on.
+     *
+     * Kept apart from `raised` rather than folded into it: both mean the
+     * reported level and the printed level disagree, and they disagree in
+     * opposite directions for opposite reasons. Reading one as the other
+     * would print "raised from block" above an approval.
+     */
+    readonly lowered: boolean = false,
   ) {}
 
   static from(reported: VerdictLevel | null | undefined, findings: FindingSet): Verdict {
@@ -263,6 +272,29 @@ export class Verdict {
     return new Verdict(Verdict._floor(findings), undefined, false);
   }
 
+  /**
+   * The recommendation, re-judged once a refute pass has taken findings away.
+   *
+   * A verdict is formed against a set of findings, and dropping one of them
+   * invalidates it in exactly the way the floor exists to prevent in the
+   * other direction. `BLOCK · nothing to fix` is as unusable as `APPROVE ·
+   * 1 critical`, and worse in one respect: it is the answer a gate acts on,
+   * and it would be resting on a finding the report itself lists as dropped.
+   *
+   * The model's own judgement stands unless the findings were what compelled
+   * it. That is the whole test here: if the findings used to force this level
+   * and no longer do, the level goes with them. If the model chose a harder
+   * answer than its findings required — a medium it considers dangerous in
+   * context — that choice survives, because nothing that was dropped is what
+   * it rested on.
+   */
+  afterRefute(before: FindingSet, after: FindingSet): Verdict {
+    const compelled = Verdict._floor(before) === this.level;
+    const floor = Verdict._floor(after);
+    if (!compelled || floor === this.level) return this;
+    return new Verdict(floor, this.reported, this.complete, true);
+  }
+
   /** The mildest recommendation the findings themselves can support. */
   private static _floor(findings: FindingSet): VerdictLevel {
     let floor: VerdictLevel = 'approve';
@@ -275,7 +307,7 @@ export class Verdict {
 
   /** True when the findings overruled a softer answer. */
   get raised(): boolean {
-    return this.reported !== undefined && this.reported !== this.level;
+    return !this.lowered && this.reported !== undefined && this.reported !== this.level;
   }
 
   get label(): string {
@@ -298,6 +330,10 @@ export class Verdict {
       level: this.level,
       ...(this.reported && { reported: this.reported }),
       raised: this.raised,
+      // Present always, like `raised`: a consumer comparing `level` against
+      // `reported` needs to know which way they parted, and an absent key is
+      // read as false by some and as unknown by others.
+      lowered: this.lowered,
       complete: true,
     };
   }

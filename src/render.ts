@@ -205,7 +205,21 @@ export class ReviewRenderer {
 
     const out: string[] = [this._banner(verdict, numbered.length, groups, footer), ''];
 
-    if (summary.trim()) out.push(...wrap(summary.trim(), this._width), '');
+    if (summary.trim()) {
+      out.push(...wrap(summary.trim(), this._width));
+      // The summary was written by the first call, about findings the second
+      // one has since taken away. It may argue for something no longer in
+      // the report, and nothing else on the page says so.
+      const dropped = footer.refuted?.dropped ?? 0;
+      if (dropped > 0) {
+        out.push(
+          this._palette.dim(
+            `Written before a second pass removed ${dropped} finding${dropped === 1 ? '' : 's'}.`,
+          ),
+        );
+      }
+      out.push('');
+    }
 
     if (numbered.length === 0) {
       out.push(this._palette.good('No findings.'), '');
@@ -283,6 +297,13 @@ export class ReviewRenderer {
     // recommendation was not the one the reviewer gave.
     if (verdict.raised) {
       lines.push(this._palette.dim(`  raised from "${verdict.reported}" — the findings below do not support it`));
+    }
+    if (verdict.lowered) {
+      // The reported level may be absent — the reviewer need not give one,
+      // in which case the level was the findings' floor all along and the
+      // floor is what moved.
+      const from = verdict.reported ? ` from "${verdict.reported}"` : '';
+      lines.push(this._palette.dim(`  lowered${from} — a second pass removed the findings it rested on`));
     }
 
     // A recommendation is only as good as what was read to reach it, and an
