@@ -151,7 +151,15 @@ export function buildContext(input: ContextInput): ReviewContext {
   return context;
 }
 
-function describeProfile(profile: RepoProfile): string[] {
+/**
+ * The repository's standing facts, as a prompt reads them.
+ *
+ * Exported because the refute pass is handed the same profile and must read
+ * it in the same words. Two renderings of one profile would drift, and the
+ * drift would show up as the second pass disagreeing about a convention the
+ * first one was told about differently.
+ */
+export function describeProfile(profile: RepoProfile): string[] {
   const lines: string[] = [];
   if (profile.languages.length) lines.push(`Languages: ${profile.languages.join(', ')}`);
   if (profile.packageManager) lines.push(`Package manager: ${profile.packageManager}`);

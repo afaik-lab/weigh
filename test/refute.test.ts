@@ -1,0 +1,178 @@
+import { describe, expect, test } from 'bun:test';
+import { RefuteBrief } from '../src/refute.js';
+import { FindingSet, StaticFiles, type ReportedFinding } from '../src/findings.js';
+import type { ReviewContext } from '../src/context.js';
+import type { RepoProfile } from '../src/profile.js';
+
+const PATH = 'src/total.ts';
+const FILE = [
+  'export function total(items: Item[]): number {',
+  '  let sum = 0;',
+  '  for (const item of items) {',
+  '    sum += item.price * item.qty;',
+  '  }',
+  '  return sum;',
+  '}',
+].join('\n');
+
+const files = new StaticFiles({ [PATH]: FILE });
+
+function reported(over: Partial<ReportedFinding> = {}): ReportedFinding {
+  return {
+    severity: 'high',
+    category: 'correctness',
+    title: 'Integer overflow on large quantities',
+    body: 'price * qty can exceed Number.MAX_SAFE_INTEGER.',
+    path: PATH,
+    line: 4,
+    evidence: [{ path: PATH, line: 4, snippet: 'sum += item.price * item.qty;' }],
+    confidence: 0.8,
+    suggestion: 'Clamp qty before multiplying.',
+    ...over,
+  };
+}
+
+const profile: RepoProfile = {
+  languages: ['typescript'],
+  packageManager: 'bun',
+  testFramework: null,
+  testConvention: '*.test.ts',
+  scripts: { test: 'bun test' },
+  conventions: ['TypeScript strict mode'],
+  sources: ['package.json'],
+};
+
+function context(over: Partial<ReviewContext['repo']> = {}): ReviewContext {
+  return {
+    repo: {
+      root: '/repo',
+      branch: 'feat/total',
+      base: 'main',
+      baseSha: 'abcdef1234567890',
+      headSha: '1234567890abcdef',
+      mergeBase: 'abcdef1234567890',
+      uncommitted: false,
+      ...over,
+    },
+    workspace: { mode: 'in-place', reason: 'clean tree', submodules: [] },
+    profile,
+    files: [],
+    diff: '--- src/total.ts ---\n+    sum += item.price * item.qty;',
+    totals: { files: 1, additions: 1, deletions: 0 },
+    estimate: { chars: 0, approxTokens: 0, filesOmitted: 0 },
+  };
+}
+
+function brief(findings: ReportedFinding[], over: Partial<ReviewContext['repo']> = {}): RefuteBrief {
+  return new RefuteBrief(FindingSet.from(findings, files), context(over));
+}
+
+describe('how the refuter is told to rule', () => {
+  const instructions = brief([reported()]).instructions();
+
+  test('it is told it is checking a review, not writing one', () => {
+    // The whole value of the pass is that it is not the party that wrote the
+    // findings. An instruction to "review more sceptically" would be.
+    expect(instructions).toContain('checking a code review that has already been written');
+    expect(instructions).toContain('You are not reviewing the change');
+  });
+
+  test('keep is the default, and the reason is given', () => {
+    expect(instructions).toContain('Default to keep');
+    expect(instructions).toContain('a kill has to be justified and a keep does not');
+  });
+
+  test('the three grounds are named and closed', () => {
+    expect(instructions).toContain('exactly three grounds');
+    for (const ground of ['- code:', '- convention:', '- corrected:']) {
+      expect(instructions).toContain(ground);
+    }
+    expect(instructions).toContain('Nothing else is a ground');
+  });
+
+  test('doubt is ruled out by name', () => {
+    // Left implicit, this is the ground a refuter reaches for every time, and
+    // it is the one that drops real findings.
+    expect(instructions).toContain('"I am not convinced" is not a ground');
+  });
+
+  test('so is a defect someone already chose not to fix', () => {
+    expect(instructions).toContain('chose not to fix it" is not a ground');
+    expect(instructions).toContain('stop mentioning known bugs');
+  });
+
+  test('confidence sets the bar rather than being re-litigated', () => {
+    // Taken as accurate. It decides how much the refuter needs, not whether
+    // the reviewer was entitled to it.
+    expect(instructions).toContain('0.8 and above');
+    expect(instructions).toContain('below 0.5');
+  });
+
+  test('it is told to re-read rather than trust the quoted snippet', () => {
+    expect(instructions).toContain('Open the file with Read');
+    expect(instructions).toContain('chosen by the party you are');
+  });
+
+  test('a stale snippet is a reason to look, not a kill', () => {
+    expect(instructions).toContain('line numbers drift');
+  });
+
+  test('the fingerprint is the key, and must be copied', () => {
+    expect(instructions).toContain('copy that');
+    expect(instructions).toContain('exactly');
+  });
+
+  test('paths are anchored to the repository root', () => {
+    expect(instructions).toContain('Repository root: /repo');
+  });
+});
+
+describe('what the refuter is handed', () => {
+  test('every finding arrives under its own fingerprint, on its own line', () => {
+    const set = FindingSet.from([reported(), reported({ category: 'performance' })], files);
+    const rendered = new RefuteBrief(set, context()).render();
+    for (const finding of set) expect(rendered).toContain(`## ${finding.id}`);
+  });
+
+  test('severity, category, confidence and location come with it', () => {
+    const rendered = brief([reported()]).render();
+    expect(rendered).toContain('high · correctness · confidence 0.80');
+    expect(rendered).toContain('src/total.ts:4');
+  });
+
+  test('the evidence the claim rests on is quoted', () => {
+    const rendered = brief([reported()]).render();
+    expect(rendered).toContain('src/total.ts:4  sum += item.price * item.qty;');
+  });
+
+  test('the suggested fix is withheld', () => {
+    // The patch is the reviewer's reasoning at its most persuasive, and this
+    // pass exists to be unpersuaded. Evidence is what a claim rests on; a
+    // suggestion is what follows from already believing it.
+    expect(brief([reported()]).render()).not.toContain('Clamp qty before multiplying');
+  });
+
+  test('the diff is withheld too — the refuter reads the files instead', () => {
+    expect(brief([reported()]).render()).not.toContain('# Diff');
+  });
+
+  test('the repository profile is the same one the review was given', () => {
+    const rendered = brief([reported()]).render();
+    expect(rendered).toContain('Languages: typescript');
+    expect(rendered).toContain('Conventions: TypeScript strict mode');
+  });
+
+  test('findings arrive most serious first', () => {
+    const rendered = brief([reported({ severity: 'nit', line: 2 }), reported({ severity: 'critical' })]).render();
+    expect(rendered.indexOf('critical ·')).toBeLessThan(rendered.indexOf('nit ·'));
+  });
+
+  test('the tree the line numbers refer to is named', () => {
+    expect(brief([reported()]).render()).toContain('main (abcdef12) → 12345678');
+    expect(brief([reported()], { uncommitted: true }).render()).toContain('working tree as it stands, against main');
+  });
+
+  test('one finding is not "1 findings"', () => {
+    expect(brief([reported()]).render()).toContain('1 finding, most serious first');
+  });
+});

@@ -69,6 +69,7 @@ export { buildContext, renderContext } from './context.js';
 export type { ReviewContext, ContextFile, ContextInput } from './context.js';
 export { ReviewCommand, runReviewCommand } from './review-cli.js';
 export { Reviewer, CoverageLedger, ReviewOutputParser } from './reviewer.js';
+export { RefuteBrief } from './refute.js';
 export type { ReviewResult, ReviewRunOptions, ReviewEvent } from './reviewer.js';
 export type { ReviewOptions } from './review-cli.js';
 export { writeOut } from './stdout.js';
