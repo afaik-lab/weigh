@@ -8,6 +8,8 @@ import {
   StaticFiles,
   reportedFindingSchema,
   reviewOutputSchema,
+  refuteOutputSchema,
+  rulingSchema,
   type FileSource,
   type ReportedFinding,
 } from '../src/findings.js';
@@ -209,6 +211,66 @@ describe('the shape the model must return', () => {
 
   test('a review with no findings is valid — silence is an answer', () => {
     expect(reviewOutputSchema.safeParse({ findings: [], summary: 'Small, well-tested change.' }).success).toBe(true);
+  });
+});
+
+describe('the shape a refute pass must return', () => {
+  const keep = { fingerprint: 'a1b2c3d4e5f60718', decision: 'keep', ground: null, reason: null };
+  const drop = {
+    fingerprint: 'a1b2c3d4e5f60718',
+    decision: 'drop',
+    ground: 'code',
+    reason: 'The loop already clamps qty to a safe range two lines above.',
+  };
+
+  test('accepts a keep, which carries no justification', () => {
+    expect(rulingSchema.safeParse(keep).success).toBe(true);
+  });
+
+  test('accepts a kill with a ground and a line to check it against', () => {
+    expect(rulingSchema.safeParse(drop).success).toBe(true);
+  });
+
+  test('there is no third decision', () => {
+    expect(rulingSchema.safeParse({ ...keep, decision: 'unsure' }).success).toBe(false);
+  });
+
+  test('doubt is not a ground', () => {
+    // The whole point of an enum here. A refuter that may drop what it merely
+    // doubts will drop real findings, and silently.
+    expect(rulingSchema.safeParse({ ...drop, ground: 'unconvinced' }).success).toBe(false);
+  });
+
+  test('wont-fix is not a ground either', () => {
+    // A human writing wont-fix has agreed the defect is real. Accepting it
+    // here would teach the reviewer to stop mentioning known bugs.
+    expect(rulingSchema.safeParse({ ...drop, ground: 'wont-fix' }).success).toBe(false);
+  });
+
+  test('a ruling has nowhere to put a finding of its own', () => {
+    // The refuter answers by fingerprint and nothing else. A pass that could
+    // edit findings would be a second reviewer, needing a third to refute it.
+    expect(Object.keys(rulingSchema.shape).sort()).toEqual(['decision', 'fingerprint', 'ground', 'reason']);
+  });
+
+  test('parsing stays lenient: a kill missing its ground is still read', () => {
+    // Read and then corrected to a keep by the refuter, rather than thrown
+    // away here — a parser can only discard the whole batch.
+    const parsed = rulingSchema.safeParse({ fingerprint: 'a1b2c3d4e5f60718', decision: 'drop' });
+    expect(parsed.success).toBe(true);
+  });
+
+  test('a pass that kills nothing is valid', () => {
+    expect(refuteOutputSchema.safeParse({ rulings: [] }).success).toBe(true);
+  });
+
+  test('on the wire every key is required, and the two optional ones are nullable', () => {
+    const json = strictJsonSchema(refuteOutputSchema) as any;
+    const item = json.properties.rulings.items;
+    expect(item.required.sort()).toEqual(['decision', 'fingerprint', 'ground', 'reason']);
+    expect(item.additionalProperties).toBe(false);
+    expect(item.properties.reason.type).toEqual(['string', 'null']);
+    expect(item.properties.ground.anyOf).toContainEqual({ type: 'null' });
   });
 });
 

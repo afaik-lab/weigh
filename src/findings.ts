@@ -91,6 +91,84 @@ export const reviewOutputSchema = z.object({
 export type ReviewOutput = z.infer<typeof reviewOutputSchema>;
 
 /**
+ * What the refute pass may say about one finding: keep it, or kill it and name
+ * what kills it.
+ *
+ * A ruling rather than a verdict, though `Verdict` further down is the nearer
+ * word — that one is the review's single recommendation about the whole
+ * change, and this is one answer about one finding. Two things under one name
+ * would be confused at every call site that holds both.
+ *
+ * The refuter rules on findings it was handed and does nothing else. It cannot
+ * introduce a finding, reword one, or move its severity, because the schema
+ * gives it nowhere to put any of that. A second pass that could edit findings
+ * would be a second reviewer, and a second reviewer would need refuting too.
+ */
+export const DECISIONS = ['keep', 'drop'] as const;
+export type Decision = (typeof DECISIONS)[number];
+
+/**
+ * The only reasons a finding is allowed to die.
+ *
+ * Narrow on purpose, and the narrowness is the whole design. "I am not
+ * convinced" is not on this list: a refuter that may drop what it merely
+ * doubts will drop real findings, and a real finding dropped here leaves no
+ * trace in the review — the run reads cleaner, not broken. So a kill has to
+ * point at something outside the finding that contradicts it.
+ *
+ * `code` — the refuter re-read the file and it does not say what the finding
+ * says it says. The strongest ground, and the only one available before the
+ * corrections land.
+ *
+ * `convention` — the code is deliberate and the repository does it this way
+ * throughout; the finding is a disagreement about house style wearing a
+ * defect's clothes.
+ *
+ * `corrected` — a human already ruled on this same fingerprint, as `incorrect`
+ * or as `intentional`. Those two alone. `wont-fix` and `out-of-scope` are
+ * acknowledgements that the defect is real and was deprioritised, and a
+ * refuter that accepted them would be learning to stop mentioning known bugs.
+ */
+export const GROUNDS = ['code', 'convention', 'corrected'] as const;
+export type Ground = (typeof GROUNDS)[number];
+
+export const rulingSchema = z.object({
+  // The join key, and the reason this schema can stay this small. It is
+  // `Finding.id` — the fingerprint — named for what it is here rather than
+  // `id`, because a field called `id` in a model's answer is an invitation to
+  // invent one, and `reportedFindingSchema` above withholds that field for
+  // exactly that reason.
+  fingerprint: z.string().describe('The id of the finding being ruled on, copied exactly'),
+  decision: z.enum(DECISIONS).describe('drop only when one of the grounds applies; otherwise keep'),
+  // Nullable rather than optional, as `suggestion` above and for the same
+  // reason. Null is the honest answer for a keep: a kill must be justified,
+  // a keep need not be.
+  ground: z.enum(GROUNDS).nullish().describe('What kills it. Null when keeping.'),
+  reason: z
+    .string()
+    .nullish()
+    .describe('One line a human can check the ground against. Null when keeping.'),
+});
+export type Ruling = z.infer<typeof rulingSchema>;
+
+/**
+ * A ruling per finding, and nothing else.
+ *
+ * No summary and no verdict: the refuter has seen the findings, not the
+ * change, and anything it said about the change as a whole would be a
+ * confident opinion formed from a list of complaints about it.
+ *
+ * A drop that arrives with no ground is not rejected here — parsing stays
+ * lenient, as it does for the review. It is read as a keep instead, which is
+ * where the pass fails safe, and that belongs in the refuter rather than in a
+ * parser that can only throw the batch away.
+ */
+export const refuteOutputSchema = z.object({
+  rulings: z.array(rulingSchema).describe('One per finding you were given, in any order'),
+});
+export type RefuteOutput = z.infer<typeof refuteOutputSchema>;
+
+/**
  * The schema as a provider's strict mode requires it.
  *
  * OpenAI rejects a json_schema whose `required` omits any property —

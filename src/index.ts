@@ -38,6 +38,10 @@ export {
   CATEGORIES,
   reportedFindingSchema,
   reviewOutputSchema,
+  DECISIONS,
+  GROUNDS,
+  rulingSchema,
+  refuteOutputSchema,
   strictJsonSchema,
   evidenceSchema,
   CodeAnchor,
@@ -46,7 +50,19 @@ export {
   WorkspaceFiles,
   StaticFiles,
 } from './findings.js';
-export type { ReportedFinding, ReviewOutput, Evidence, Severity, VerdictLevel, Category, FileSource } from './findings.js';
+export type {
+  ReportedFinding,
+  ReviewOutput,
+  Evidence,
+  Severity,
+  VerdictLevel,
+  Category,
+  Decision,
+  Ground,
+  Ruling,
+  RefuteOutput,
+  FileSource,
+} from './findings.js';
 export { readProfile } from './profile.js';
 export type { RepoProfile } from './profile.js';
 export { buildContext, renderContext } from './context.js';
