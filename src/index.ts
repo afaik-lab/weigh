@@ -53,6 +53,7 @@ export {
 export type {
   ReportedFinding,
   ReviewOutput,
+  Suppression,
   Evidence,
   Severity,
   VerdictLevel,

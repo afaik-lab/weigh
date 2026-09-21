@@ -264,3 +264,81 @@ describe('a pass with nothing to rule on', () => {
     expect(result.model).toBe('claude-sonnet-5');
   });
 });
+
+describe('carrying what was killed', () => {
+  const set = FindingSet.from([reported(), reported({ category: 'performance' })], files);
+  const [first, second] = [...set];
+
+  const kill = (fingerprint: string, over: Partial<Ruling> = {}): Ruling => ({
+    fingerprint,
+    decision: 'drop',
+    ground: 'code',
+    reason: 'The guard is two lines above.',
+    ...over,
+  });
+  const apply = (...rulings: Ruling[]) => RulingSet.match({ rulings }, set).applyTo(set);
+
+  test('a killed finding leaves the survivors and is kept beside them', () => {
+    const after = apply(kill(first!.id));
+    expect(after.size).toBe(1);
+    expect([...after][0]!.id).toBe(second!.id);
+    expect(after.suppressed).toHaveLength(1);
+    expect(after.suppressed[0]!.finding.id).toBe(first!.id);
+  });
+
+  test('the ground and the reason travel with it', () => {
+    // Without these the collapsed report can say a finding went missing and
+    // nothing about why, which is barely better than it vanishing.
+    const [suppression] = apply(kill(first!.id)).suppressed;
+    expect(suppression!.ground).toBe('code');
+    expect(suppression!.reason).toBe('The guard is two lines above.');
+  });
+
+  test('a keep changes nothing', () => {
+    const after = apply(kill(first!.id, { decision: 'keep', ground: null, reason: null }));
+    expect(after.size).toBe(2);
+    expect(after.suppressed).toHaveLength(0);
+  });
+
+  test('a finding nobody ruled on survives', () => {
+    expect(apply().size).toBe(2);
+  });
+
+  test('a kill that named no ground is not a kill', () => {
+    // The instructions say a kill carries what kills it. One that does not is
+    // the model failing to justify itself, and the answer to that is the
+    // finding, not its absence.
+    const after = apply(kill(first!.id, { ground: null }));
+    expect(after.size).toBe(2);
+    expect(after.suppressed).toHaveLength(0);
+  });
+
+  test('a kill with a ground but no reason still counts', () => {
+    const after = apply(kill(first!.id, { reason: null }));
+    expect(after.size).toBe(1);
+    expect(after.suppressed[0]!.reason).toBeUndefined();
+  });
+
+  test('suppressions survive the operations that rebuild the set', () => {
+    // Every one of these returns a new FindingSet. One that forgot the
+    // suppressions would report an honest count of survivors and silently
+    // lose the account of what is missing.
+    const after = apply(kill(first!.id));
+    expect(after.deduped().suppressed).toHaveLength(1);
+    expect(after.atLeastConfident(0.9).suppressed).toHaveLength(1);
+  });
+
+  test('size and isEmpty count survivors, not the dead', () => {
+    const after = apply(kill(first!.id), kill(second!.id));
+    expect(after.size).toBe(0);
+    expect(after.isEmpty).toBe(true);
+    expect(after.suppressed).toHaveLength(2);
+  });
+
+  test('a second pass adds to the account rather than replacing it', () => {
+    const once = apply(kill(first!.id));
+    const twice = RulingSet.match({ rulings: [kill(second!.id)] }, once).applyTo(once);
+    expect(twice.suppressed).toHaveLength(2);
+    expect(twice.size).toBe(0);
+  });
+});

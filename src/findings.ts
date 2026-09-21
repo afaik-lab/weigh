@@ -491,9 +491,42 @@ export class Finding {
   }
 }
 
+/**
+ * A finding the refute pass killed, and what killed it.
+ *
+ * Kept rather than deleted, because a finding that vanishes between the review
+ * and the report is indistinguishable from one that was never written. The
+ * person reading the review has no way to tell a refuter doing its job from a
+ * refuter quietly eating the thing they needed to see, and the second failure
+ * looks exactly like a cleaner review.
+ */
+export interface Suppression {
+  finding: Finding;
+  /** Narrow by construction — one of GROUNDS, never "I was not convinced". */
+  ground: Ground;
+  /** One line a human can check the ground against, when the pass gave one. */
+  reason: string | undefined;
+}
+
 /** The findings from one review, and the operations that only make sense over all of them. */
 export class FindingSet implements Iterable<Finding> {
-  constructor(private readonly findings: readonly Finding[] = []) {}
+  constructor(
+    private readonly findings: readonly Finding[] = [],
+    /**
+     * What a refute pass took out, travelling with what it left.
+     *
+     * On the set rather than beside it so that every operation below has to
+     * decide what happens to it. A set that dropped its suppressions on the
+     * way through `deduped()` would report an honest count of survivors and
+     * silently lose the account of what is missing.
+     */
+    private readonly _suppressed: readonly Suppression[] = [],
+  ) {}
+
+  /** What was killed, and why. Empty unless a refute pass ran. */
+  get suppressed(): readonly Suppression[] {
+    return this._suppressed;
+  }
 
   static from(reported: readonly ReportedFinding[], files: FileSource): FindingSet {
     return new FindingSet(reported.map((r) => Finding.from(r, files)));
@@ -523,12 +556,15 @@ export class FindingSet implements Iterable<Finding> {
       const existing = best.get(finding.id);
       if (!existing || finding.supersedes(existing)) best.set(finding.id, finding);
     }
-    return new FindingSet([...best.values()]);
+    return new FindingSet([...best.values()], this._suppressed);
   }
 
   /** Drops anything the reviewer is not sure enough about to be worth saying. */
   atLeastConfident(floor: number): FindingSet {
-    return new FindingSet(this.findings.filter((f) => f.confidence >= floor));
+    return new FindingSet(
+      this.findings.filter((f) => f.confidence >= floor),
+      this._suppressed,
+    );
   }
 
   ranked(): Finding[] {

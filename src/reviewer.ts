@@ -237,6 +237,15 @@ export interface StoppedReason {
 }
 
 export interface ReviewResult {
+  /**
+   * What the review is reporting — and, on `findings.suppressed`, what a
+   * refute pass took out of it.
+   *
+   * The two travel together rather than as separate fields because they are
+   * one account of one review: every finding is in exactly one of them, and a
+   * caller holding the survivors alone cannot tell a review that found three
+   * problems from one that found five and lost two.
+   */
   findings: FindingSet;
   summary: string;
   verdict: Verdict;

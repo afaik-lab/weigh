@@ -2,12 +2,13 @@ import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentConfig, Effort } from './config.js';
 import { describeProfile, type ReviewContext } from './context.js';
 import {
+  FindingSet,
   refuteOutputSchema,
   strictJsonSchema,
   type Finding,
-  type FindingSet,
   type RefuteOutput,
   type Ruling,
+  type Suppression,
 } from './findings.js';
 import { harnessOptions } from './harness.js';
 import type { ReviewEvent } from './reviewer.js';
@@ -256,6 +257,35 @@ export class RulingSet implements Iterable<Ruling> {
    */
   for(finding: Finding): Ruling | undefined {
     return this._byFingerprint.get(finding.id);
+  }
+
+  /**
+   * The findings that survive these rulings, carrying the ones that did not.
+   *
+   * Three things read as a keep, and only one of them is the refuter saying
+   * keep. A finding it never mentioned stands, because nobody argued against
+   * it. And a kill that named no ground stands too: the instructions say a
+   * kill carries what kills it, so a kill without one is the model failing to
+   * justify itself, and the answer to that is the finding, not its absence.
+   *
+   * Suppressions already on the set are carried forward rather than replaced.
+   * Nothing applies two passes today; a method that quietly discarded the
+   * first one's account if anything ever did is not worth the line it saves.
+   */
+  applyTo(findings: FindingSet): FindingSet {
+    const kept: Finding[] = [];
+    const suppressed: Suppression[] = [];
+
+    for (const finding of findings) {
+      const ruling = this.for(finding);
+      if (ruling?.decision !== 'drop' || !ruling.ground) {
+        kept.push(finding);
+        continue;
+      }
+      suppressed.push({ finding, ground: ruling.ground, reason: ruling.reason ?? undefined });
+    }
+
+    return new FindingSet(kept, [...findings.suppressed, ...suppressed]);
   }
 }
 
