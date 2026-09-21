@@ -264,6 +264,16 @@ describe('a pass with nothing to rule on', () => {
     expect(result.durationMs).toBe(0);
     expect(result.model).toBe('claude-sonnet-5');
   });
+
+  test('it spent nothing, and says so rather than being silent about it', () => {
+    // Zero rather than absent: the caller adds this to the review's total, and
+    // a missing figure there would read as "cost unreported" for the whole run.
+    return new Refuter(config).refute(new FindingSet(), context()).then((result) => {
+      expect(result.usage.totalTokens).toBe(0);
+      expect(result.usage.modelCalls).toBe(0);
+      expect(result.usage.cost).toBeUndefined();
+    });
+  });
 });
 
 describe('carrying what was killed', () => {

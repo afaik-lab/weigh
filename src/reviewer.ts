@@ -12,6 +12,7 @@ import {
 } from './findings.js';
 import { harnessOptions } from './harness.js';
 import { Ceilings, type StoppedReason } from './ceilings.js';
+import { Spend, type MessageSpend, type ReviewUsage } from './usage.js';
 
 /**
  * Which changed files the reviewer actually opened.
@@ -220,15 +221,7 @@ export class CoverageGate {
   }
 }
 
-export interface ReviewUsage {
-  inputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  cachedTokens: number;
-  reasoningTokens: number;
-  cost?: number;
-  modelCalls: number;
-}
+export type { ReviewUsage };
 
 export type { StoppedReason };
 
@@ -431,7 +424,7 @@ export class Reviewer {
      * spent. Keyed rather than summed because a streamed assistant message is
      * re-sent as it grows, and adding each arrival would count it twice.
      */
-    const spent = new Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>();
+    const spent = new Map<string, MessageSpend>();
     let ceiling: StoppedReason | undefined;
 
     const run = query({
@@ -520,7 +513,7 @@ export class Reviewer {
       coverage,
       nudges: gate.nudges,
       ...(stopped && { stopped }),
-      usage: result ? this._usage(result) : this._tally(spent),
+      usage: result ? Spend.fromResult(result) : Spend.fromMessages(spent),
       durationMs: Date.now() - startedAt,
       model,
       effort: options.effort ?? this._config.effort,
@@ -569,34 +562,6 @@ export class Reviewer {
     }
   }
 
-  /**
-   * What the run spent, from the running tally.
-   *
-   * No cost: the SDK prices a run in the result message, and this is the path
-   * where there is no result message. Reporting the ceiling as the figure
-   * would be inventing a number — the footer says "cost unreported" instead,
-   * which is true.
-   */
-  private _tally(
-    spent: Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>,
-  ): ReviewUsage {
-    const all = [...spent.values()];
-    const sum = (pick: (m: (typeof all)[number]) => number) => all.reduce((total, m) => total + pick(m), 0);
-
-    const inputTokens = sum((m) => m.input);
-    const outputTokens = sum((m) => m.output);
-    const cachedTokens = sum((m) => m.cacheRead);
-
-    return {
-      inputTokens,
-      outputTokens,
-      totalTokens: inputTokens + outputTokens + cachedTokens + sum((m) => m.cacheWrite),
-      cachedTokens,
-      reasoningTokens: 0,
-      modelCalls: all.length,
-    };
-  }
-
   /** Said in place of a summary the run never wrote. */
   private _summarise(stopped: StoppedReason | undefined, coverage: CoverageLedger): string {
     if (!stopped) return 'The model returned no summary.';
@@ -628,35 +593,5 @@ export class Reviewer {
       );
     }
     return parsed.data;
-  }
-
-
-  /**
-   * Totals across every call the run made.
-   *
-   * `modelUsage` rather than `usage`, because `usage` covers the main loop
-   * alone. The SDK makes auxiliary calls of its own — measured: 80k input
-   * tokens through Haiku on a single review — and a report that omits them
-   * understates what the run cost by more than a rounding error.
-   */
-  private _usage(result: Extract<SDKMessage, { type: 'result' }>): ReviewUsage {
-    const models = Object.values(result.modelUsage ?? {});
-    const sum = (pick: (m: (typeof models)[number]) => number | undefined) =>
-      models.reduce((total, m) => total + (pick(m) ?? 0), 0);
-
-    const inputTokens = sum((m) => m.inputTokens);
-    const outputTokens = sum((m) => m.outputTokens);
-    const cachedTokens = sum((m) => m.cacheReadInputTokens);
-
-    return {
-      inputTokens,
-      outputTokens,
-      totalTokens: inputTokens + outputTokens + cachedTokens + sum((m) => m.cacheCreationInputTokens),
-      cachedTokens,
-      reasoningTokens: sum((m) => m.thinkingTokens),
-      cost: result.total_cost_usd,
-      // One `query()` call, however many round trips it made inside.
-      modelCalls: result.num_turns,
-    };
   }
 }

@@ -72,6 +72,8 @@ export { ReviewCommand, runReviewCommand } from './review-cli.js';
 export { Reviewer, CoverageLedger, ReviewOutputParser } from './reviewer.js';
 export { RefuteBrief, RefuteOutcome, Refuter, RulingSet } from './refute.js';
 export { Ceilings } from './ceilings.js';
+export { Spend } from './usage.js';
+export type { ReviewUsage, MessageSpend } from './usage.js';
 export type { StoppedReason } from './ceilings.js';
 export type { RefuteResult, RefuteRunOptions } from './refute.js';
 export type { ReviewResult, ReviewRunOptions, ReviewEvent } from './reviewer.js';

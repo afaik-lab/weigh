@@ -12,6 +12,7 @@ import {
 } from './findings.js';
 import { harnessOptions } from './harness.js';
 import { Ceilings, type StoppedReason } from './ceilings.js';
+import { Spend, type MessageSpend, type ReviewUsage } from './usage.js';
 import type { ReviewEvent } from './reviewer.js';
 
 /**
@@ -190,6 +191,15 @@ export interface RefuteResult {
    * dropped something.
    */
   stopped?: StoppedReason;
+  /**
+   * What this call spent, on its own.
+   *
+   * Reported separately rather than folded into the review's, because the
+   * caller is the only party that can decide what the two together mean —
+   * see `Spend.merge`. A pass that never ran spent nothing, and says so
+   * rather than being absent.
+   */
+  usage: ReviewUsage;
   durationMs: number;
   model: string;
 }
@@ -401,11 +411,26 @@ export class Refuter {
     // Nothing to rule on is not a model call. An empty review is the common
     // case on a sound change, and paying a second call to confirm that a list
     // of nothing contains nothing is the easiest waste here to avoid.
-    if (findings.isEmpty) return { rulings: RulingSet.none(), durationMs: 0, model };
+    if (findings.isEmpty) return { rulings: RulingSet.none(), usage: Spend.none(), durationMs: 0, model };
 
     const ceilings = new Ceilings(this._config.maxSteps, options.maxCost ?? this._config.maxCost);
-    const outcome = await this._call(findings, context, options, model).then(
-      (result) => RefuteOutcome.of(ceilings, result),
+    /**
+     * Usage as it accrues, keyed by message id.
+     *
+     * The same shape the reviewer keeps, and for the same reason: a call that
+     * hits its budget throws instead of producing a result, and the result is
+     * where the totals live. Without this a refute pass that spent real money
+     * and then died would report having spent nothing — which is the one
+     * reading of a ceiling nobody could act on.
+     */
+    const spent = new Map<string, MessageSpend>();
+    let result: Extract<SDKMessage, { type: 'result' }> | undefined;
+
+    const outcome = await this._call(findings, context, options, model, spent).then(
+      (message) => {
+        result = message;
+        return RefuteOutcome.of(ceilings, message);
+      },
       (err) => RefuteOutcome.threw(ceilings, err),
     );
 
@@ -414,6 +439,7 @@ export class Refuter {
       // finding it has no ruling for — so a failed pass takes nothing with it.
       rulings: RulingSet.match(outcome.output, findings),
       ...(outcome.stopped && { stopped: outcome.stopped }),
+      usage: result ? Spend.fromResult(result) : Spend.fromMessages(spent),
       durationMs: Date.now() - startedAt,
       model,
     };
@@ -425,6 +451,7 @@ export class Refuter {
     context: ReviewContext,
     options: RefuteRunOptions,
     model: string,
+    spent: Map<string, MessageSpend>,
   ): Promise<Extract<SDKMessage, { type: 'result' }> | undefined> {
     const brief = new RefuteBrief(findings, context);
     const controller = new AbortController();
@@ -457,6 +484,17 @@ export class Refuter {
     try {
       for await (const message of run) {
         if (message.type === 'result') result = message;
+        // Keyed rather than summed: a streamed assistant message is re-sent as
+        // it grows, and adding each arrival would count it twice.
+        else if (message.type === 'assistant' && message.message.usage) {
+          const usage = message.message.usage;
+          spent.set(message.message.id, {
+            input: usage.input_tokens ?? 0,
+            output: usage.output_tokens ?? 0,
+            cacheRead: usage.cache_read_input_tokens ?? 0,
+            cacheWrite: usage.cache_creation_input_tokens ?? 0,
+          });
+        }
       }
     } finally {
       options.signal?.removeEventListener('abort', onAbort);
