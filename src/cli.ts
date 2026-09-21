@@ -98,6 +98,7 @@ try {
       'max-steps': { type: 'string' },
       'max-cost': { type: 'string' },
       'coverage-floor': { type: 'string' },
+      refute: { type: 'boolean', default: false },
       effort: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -138,6 +139,8 @@ Options:
       --max-steps <n>       Maximum number of agent steps
       --max-cost <n>        Maximum cost in dollars
       --coverage-floor <n>  Share of changed files a review must open (0 disables)
+      --refute              Put the findings to a second call that tries to kill them.
+                            Fewer false positives, roughly twice the calls
       --effort <level>      Reasoning depth: low | medium | high | xhigh | max
   -h, --help                Show this help message
 
@@ -237,6 +240,7 @@ if (positionals[0] === 'review') {
         ...(values['coverage-floor'] !== undefined && {
           coverageFloor: parseShare('--coverage-floor', values['coverage-floor']),
         }),
+        refute: Boolean(values.refute),
         uncommitted: Boolean(values.uncommitted),
         dryRun: Boolean(values['dry-run']),
         json: Boolean(values.json),

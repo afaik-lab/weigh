@@ -6,6 +6,10 @@ import { collectDiff, resolveCommit, workingState } from './diff.js';
 import type { Severity } from './findings.js';
 import { readProfile } from './profile.js';
 import { Reviewer, type ReviewResult } from './reviewer.js';
+import { Refuter } from './refute.js';
+import { Spend } from './usage.js';
+import type { ReviewEvent } from './events.js';
+import type { ProgressReporter as Progress } from './progress.js';
 import { writeOut } from './stdout.js';
 import { resolveTarget } from './target.js';
 import { createWorkspace, type Workspace } from './workspace.js';
@@ -22,6 +26,14 @@ export interface ReviewOptions {
   maxCost?: number;
   coverageFloor?: number;
   effort?: Effort;
+  /**
+   * Put the findings to a second call that tries to kill them.
+   *
+   * Off by default because it roughly doubles what a review costs in calls,
+   * and because a review is useful without it. Switching it on is a trade a
+   * reader makes knowingly: fewer false positives, a longer run.
+   */
+  refute?: boolean;
   quiet?: boolean;
   /** Skip the running commentary on stderr. `--quiet` implies it. */
   noProgress?: boolean;
@@ -152,9 +164,20 @@ export class ReviewCommand {
       `${context.totals.files} file(s) against ${context.repo.base} · ${config.model} · ${config.effort} effort`,
     );
 
-    const result = await new Reviewer(config).review(context, {
-      ...(progress && { onEvent: (event) => progress.handle(event) }),
+    // `done` writes the blank line that separates the progress from the
+    // report, so it has to be the last thing printed. When a refute pass
+    // follows, the review is not the last thing to happen.
+    const refuting = Boolean(this._options.refute);
+    const relay = (event: ReviewEvent) => {
+      if (refuting && event.type === 'done') return;
+      progress?.handle(event);
+    };
+
+    const reviewed = await new Reviewer(config).review(context, {
+      ...(progress && { onEvent: relay }),
     });
+    const result = refuting ? await this._refute(context, config, reviewed, progress) : reviewed;
+    if (refuting) progress?.handle({ type: 'done', findings: result.findings.size });
 
     // A review that stopped on its ceilings is not a review that passed. It
     // still prints everything it computed — coverage, spend, whatever findings
@@ -201,6 +224,66 @@ export class ReviewCommand {
         nudges: result.nudges,
         durationMs: result.durationMs,
         usage: result.usage,
+      },
+    };
+  }
+
+  /**
+   * The second pass, and the accounting that makes it one review.
+   *
+   * Not run on a review that did not finish. Its findings are the ones it
+   * managed to reach, its budget is spent, and paying for a second call to
+   * take some of them away is the wrong thing to do with what is left. The
+   * reason is recorded rather than silently skipped, so a reader who asked
+   * for `--refute` learns why they did not get one.
+   */
+  private async _refute(
+    context: ReviewContext,
+    config: AgentConfig,
+    result: ReviewResult,
+    progress: Progress | undefined,
+  ): Promise<ReviewResult> {
+    if (result.stopped) {
+      return {
+        ...result,
+        refuted: {
+          dropped: 0,
+          kept: result.findings.size,
+          stopped: { reason: 'error', detail: 'it was not run — the review itself did not finish.' },
+          usage: Spend.none(),
+          durationMs: 0,
+        },
+      };
+    }
+
+    const before = result.findings;
+    // No heading when there is nothing to rule on: `Refuter` makes no call in
+    // that case, and a heading over no tool calls reads as a pass that hung.
+    if (!before.isEmpty) {
+      progress?.refuting(`${before.size} finding${before.size === 1 ? '' : 's'} · ${result.model}`);
+    }
+
+    const pass = await new Refuter(config).refute(before, context, {
+      ...(progress && { onEvent: (event) => progress.handle(event) }),
+      // What is left of the ceiling, not a second helping of it.
+      maxCost: Refuter.remainingBudget(config.maxCost, result.usage.cost),
+    });
+
+    const findings = pass.rulings.applyTo(before);
+    return {
+      ...result,
+      findings,
+      // One review, whatever it took to produce. A footer showing the first
+      // call's spend under a report the second call changed would be a figure
+      // about something the reader is not looking at.
+      usage: Spend.merge(result.usage, pass.usage),
+      durationMs: result.durationMs + pass.durationMs,
+      refuted: {
+        dropped: findings.suppressed.length,
+        kept: findings.size,
+        ...(pass.stopped && { stopped: pass.stopped }),
+        usage: pass.usage,
+        durationMs: pass.durationMs,
       },
     };
   }

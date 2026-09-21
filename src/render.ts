@@ -407,9 +407,14 @@ export class ReviewRenderer {
   private _refuted(refuted: RunFooter['refuted']): string {
     if (!refuted) return '';
     const total = refuted.dropped + refuted.kept;
-    // Joined on the footer's own separator so a narrow terminal folds it
-    // between facts rather than through the middle of one.
-    if (refuted.stopped) return ['did not finish', refuted.stopped, 'nothing dropped'].join(' · ');
+    // An empty review has nothing for a second pass to argue with, and no
+    // call was made. "kept all 0" reads as a pass that did some work.
+    if (total === 0 && !refuted.stopped) return 'nothing to rule on';
+    // The detail already reads as "it …", so it needs no prefix — one would
+    // have produced "did not finish · the review itself did not finish" on
+    // the pass that never started. Joined on the footer's own separator so a
+    // narrow terminal folds between facts rather than through one.
+    if (refuted.stopped) return [refuted.stopped, 'nothing dropped'].join(' · ');
     if (refuted.dropped === 0) return `a second pass kept all ${total}`;
     return `a second pass dropped ${refuted.dropped} of ${total} · listed above`;
   }

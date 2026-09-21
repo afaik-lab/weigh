@@ -324,6 +324,21 @@ describe('carrying what was killed', () => {
     expect(after.suppressed).toHaveLength(0);
   });
 
+  test('a kill on a ground nothing can check is not a kill', () => {
+    // `corrected` asserts a human already ruled on this fingerprint. Nothing
+    // records such a ruling and the brief prints none, so the claim cites a
+    // thing that does not exist — and the rule this pass rests on is that a
+    // kill points at something outside the finding.
+    const after = apply(kill(first!.id, { ground: 'corrected' }));
+    expect(after.size).toBe(2);
+    expect(after.suppressed).toHaveLength(0);
+  });
+
+  test('the grounds that can be checked still kill', () => {
+    expect(apply(kill(first!.id, { ground: 'code' })).size).toBe(1);
+    expect(apply(kill(first!.id, { ground: 'convention' })).size).toBe(1);
+  });
+
   test('a kill with a ground but no reason still counts', () => {
     const after = apply(kill(first!.id, { reason: null }));
     expect(after.size).toBe(1);
@@ -421,5 +436,25 @@ describe('a pass that failed drops nothing', () => {
     const after = RulingSet.match(outcome.output, set).applyTo(set);
     expect(after.size).toBe(2);
     expect(after.suppressed).toHaveLength(0);
+  });
+});
+
+describe('what the second call is allowed to spend', () => {
+  test('what is left of the ceiling, not a second helping of it', () => {
+    // `--max-cost 1` has to mean a review costs at most a dollar. A review is
+    // two calls when this pass runs, and giving the second one the whole
+    // ceiling again lets a flag that says one dollar spend two.
+    expect(Refuter.remainingBudget(1.0, 0.09)).toBeCloseTo(0.91, 10);
+  });
+
+  test('a review that spent the lot leaves nothing, not a negative budget', () => {
+    expect(Refuter.remainingBudget(1.0, 1.4)).toBe(0);
+  });
+
+  test('an unpriced review subtracts nothing', () => {
+    // A run on a subscription reports no cost because nothing was metered.
+    // Reading "unknown" as "all of it" would leave no budget for a call that
+    // is not being billed in the first place.
+    expect(Refuter.remainingBudget(1.0, undefined)).toBe(1.0);
   });
 });

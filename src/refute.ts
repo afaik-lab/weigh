@@ -8,6 +8,7 @@ import {
   type Finding,
   type RefuteOutput,
   Suppression,
+  type Ground,
   type Ruling,
 } from './findings.js';
 import { harnessOptions } from './harness.js';
@@ -301,11 +302,12 @@ export class RulingSet implements Iterable<Ruling> {
   /**
    * The findings that survive these rulings, carrying the ones that did not.
    *
-   * Three things read as a keep, and only one of them is the refuter saying
+   * Four things read as a keep, and only one of them is the refuter saying
    * keep. A finding it never mentioned stands, because nobody argued against
-   * it. And a kill that named no ground stands too: the instructions say a
-   * kill carries what kills it, so a kill without one is the model failing to
+   * it. A kill that named no ground stands too: the instructions say a kill
+   * carries what kills it, so a kill without one is the model failing to
    * justify itself, and the answer to that is the finding, not its absence.
+   * And a kill on a ground that cannot hold stands — see `_holds`.
    *
    * Suppressions already on the set are carried forward rather than replaced.
    * Nothing applies two passes today; a method that quietly discarded the
@@ -317,7 +319,7 @@ export class RulingSet implements Iterable<Ruling> {
 
     for (const finding of findings) {
       const ruling = this.for(finding);
-      if (ruling?.decision !== 'drop' || !ruling.ground) {
+      if (ruling?.decision !== 'drop' || !ruling.ground || !RulingSet._holds(ruling.ground)) {
         kept.push(finding);
         continue;
       }
@@ -325,6 +327,28 @@ export class RulingSet implements Iterable<Ruling> {
     }
 
     return new FindingSet(kept, [...findings.suppressed, ...suppressed]);
+  }
+
+  /**
+   * Whether a ground is one this pass can actually be standing on.
+   *
+   * `corrected` asserts that a human already ruled on this fingerprint. No
+   * such ruling is recorded anywhere yet, and `RefuteBrief` prints none under
+   * the finding — so a refuter answering `corrected` today is citing a thing
+   * that does not exist, and the prompt saying "where there is none, this
+   * ground does not apply" is a rule nothing enforces.
+   *
+   * That matters more than an unusable enum value. The design rests on a kill
+   * pointing at something outside the finding that contradicts it, and a
+   * ground nobody can check is a kill that points at nothing. Leaving it to
+   * the model's good behaviour is leaving the one rule that makes this pass
+   * safe to the party the pass exists to check.
+   *
+   * When corrections land this becomes a lookup for the finding's id rather
+   * than a constant.
+   */
+  private static _holds(ground: Ground): boolean {
+    return ground !== 'corrected';
   }
 }
 
@@ -414,14 +438,32 @@ interface RefuteResultMessage {
  * claims nothing about files it did not open: it reads what the findings point
  * at, and a finding it never investigated it keeps.
  *
- * Nothing thrown by the call escapes this class, which is where it parts
- * company with the reviewer. A review that fails has produced nothing, so
- * raising is the honest answer. A refute pass that fails has a finished review
- * sitting behind it, and discarding that because the optional second opinion
- * broke would be the tool throwing away work it had already done.
+ * Nothing thrown by the call escapes this class except a cancellation, which
+ * is where it parts company with the reviewer. A review that fails has
+ * produced nothing, so raising is the honest answer. A refute pass that fails
+ * has a finished review sitting behind it, and discarding that because the
+ * optional second opinion broke would be the tool throwing away work it had
+ * already done. An abort is different in kind: it is not the pass failing, it
+ * is the caller saying stop.
  */
 export class Refuter {
   constructor(private readonly _config: AgentConfig) {}
+
+  /**
+   * What is left of a review's ceiling once the review itself is paid for.
+   *
+   * `--max-cost` names what a review may cost, and a review is two calls when
+   * this pass runs. Handing the second call the whole ceiling again would
+   * quietly let a flag that says one dollar spend two.
+   *
+   * An unpriced review subtracts nothing. That is not an oversight: a run on
+   * a subscription reports no cost because nothing was metered, and treating
+   * "unknown" as "all of it" would leave no budget for a call that is not
+   * being billed in the first place.
+   */
+  static remainingBudget(maxCost: number, spent: number | undefined): number {
+    return Math.max(0, maxCost - (spent ?? 0));
+  }
 
   async refute(
     findings: FindingSet,
@@ -454,7 +496,15 @@ export class Refuter {
         result = message;
         return RefuteOutcome.of(ceilings, message);
       },
-      (err) => RefuteOutcome.threw(ceilings, err),
+      (err) => {
+        // A cancellation is the caller saying stop, and it is the one throw
+        // this class must not absorb. Everything else here is a second
+        // opinion that failed to arrive, which is worth reporting under a
+        // finished review; a Ctrl-C is not, and swallowing it would print a
+        // full report underneath someone's attempt to stop the run.
+        if (options.signal?.aborted) throw err;
+        return RefuteOutcome.threw(ceilings, err);
+      },
     );
 
     return {

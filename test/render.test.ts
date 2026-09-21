@@ -365,17 +365,28 @@ describe('the footer line about the second pass', () => {
     expect(withRefuted({ dropped: 2, kept: 7 })).toContain('dropped 2 of 9');
   });
 
+  test('an empty review had nothing to rule on, and no call was made', () => {
+    // "kept all 0" reads as a pass that did some work.
+    expect(withRefuted({ dropped: 0, kept: 0 })).toContain('nothing to rule on');
+  });
+
   test('a pass that dropped nothing is not the same as no pass', () => {
     // Both leave every finding standing. Only one of them means the findings
     // have been argued with.
     expect(withRefuted({ dropped: 0, kept: 7 })).toContain('kept all 7');
   });
 
+  test('a pass that never ran is not reported as one that kept everything', () => {
+    const out = withRefuted({ dropped: 0, kept: 7, stopped: 'it was not run — the review itself did not finish.' });
+    expect(out).toContain('it was not run');
+    expect(out).not.toContain('kept all');
+  });
+
   test('a pass that failed says so, and says nothing was dropped', () => {
     // The failure that looks like success: a broken second call and a clean
     // review read identically without this line.
     const out = withRefuted({ dropped: 0, kept: 7, stopped: 'it failed — socket hang up.' });
-    expect(out).toContain('did not finish');
+    expect(out).toContain('it failed — socket hang up.');
     expect(out).toContain('nothing dropped');
   });
 });

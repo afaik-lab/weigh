@@ -89,6 +89,18 @@ export class ProgressReporter {
     this._write('review', this._palette.dim(detail));
   }
 
+  /**
+   * Announced before the second model call, for the same reason as the first.
+   *
+   * A refute pass reads files and takes minutes, and without a heading its
+   * tool calls appear under the review's as though the review had gone back
+   * for more. The caller holds back the review's `done` when a pass follows,
+   * so this is not printed after the line that closes the run.
+   */
+  refuting(detail: string): void {
+    this._write('refute', this._palette.dim(detail));
+  }
+
   handle(event: ReviewEvent): void {
     if (event.type === 'tool_call') {
       const verb = VERBS[event.name] ?? event.name;

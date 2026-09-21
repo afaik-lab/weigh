@@ -76,6 +76,16 @@ describe('what a run looks like while it runs', () => {
     expect(stream.lines[0]).toBe('[0:00]  report\n');
   });
 
+  test('the second call gets a heading of its own', () => {
+    // Without one its reads appear under the review's, as though the review
+    // had gone back for more.
+    const clock = { t: 0 };
+    const { stream, progress } = reporter(clock);
+    clock.t = 62_000;
+    progress.refuting('3 findings · claude-sonnet-5');
+    expect(stream.lines[0]).toBe('[1:02]  refute 3 findings · claude-sonnet-5\n');
+  });
+
   test('the end says how many findings, then clears the way for the report', () => {
     const clock = { t: 0 };
     const { stream, progress } = reporter(clock);
