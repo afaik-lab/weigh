@@ -7,13 +7,13 @@ import {
   strictJsonSchema,
   type Finding,
   type RefuteOutput,
+  Suppression,
   type Ruling,
-  type Suppression,
 } from './findings.js';
 import { harnessOptions } from './harness.js';
 import { Ceilings, type StoppedReason } from './ceilings.js';
 import { Spend, type MessageSpend, type ReviewUsage } from './usage.js';
-import type { ReviewEvent } from './reviewer.js';
+import type { ReviewEvent } from './events.js';
 
 /**
  * What the refute pass is told, and what it is shown.
@@ -180,6 +180,26 @@ export interface RefuteRunOptions {
   onEvent?: (event: ReviewEvent) => void;
 }
 
+/**
+ * That a refute pass ran, and how it went.
+ *
+ * Carried on the review rather than returned beside it, because the thing a
+ * reader needs is not "here are two results" — it is one review, minus what a
+ * second opinion took out of it, with the taking accounted for. Absent means
+ * no pass ran, which is not the same as a pass that dropped nothing.
+ */
+export interface RefutePass {
+  /** Findings it took out. The detail of each is on `findings.suppressed`. */
+  dropped: number;
+  /** Findings it left standing. */
+  kept: number;
+  /** Why it did not finish, when it did not — and then `dropped` is zero. */
+  stopped?: StoppedReason;
+  /** What the second call spent, already counted in the review's totals. */
+  usage: ReviewUsage;
+  durationMs: number;
+}
+
 export interface RefuteResult {
   /** What the pass ruled, joined to the findings it was given. */
   rulings: RulingSet;
@@ -301,7 +321,7 @@ export class RulingSet implements Iterable<Ruling> {
         kept.push(finding);
         continue;
       }
-      suppressed.push({ finding, ground: ruling.ground, reason: ruling.reason ?? undefined });
+      suppressed.push(new Suppression(finding, ruling.ground, ruling.reason ?? undefined));
     }
 
     return new FindingSet(kept, [...findings.suppressed, ...suppressed]);
@@ -333,7 +353,10 @@ export class RefuteOutcome {
       undefined,
       ceilings.fromError(err) ?? {
         reason: 'error',
-        detail: `the refute pass failed — ${err instanceof Error ? err.message : String(err)}.`,
+        // Phrased to follow "it did not finish because…", the way every
+        // `StoppedReason` in the tool reads. The label beside it already says
+        // which pass this is about.
+        detail: `it failed — ${err instanceof Error ? err.message : String(err)}.`,
       },
     );
   }
@@ -343,7 +366,7 @@ export class RefuteOutcome {
     if (!result) {
       return new RefuteOutcome(undefined, {
         reason: 'error',
-        detail: 'the refute pass ended without a result.',
+        detail: 'it ended without a result.',
       });
     }
     if (result.subtype !== 'success') return new RefuteOutcome(undefined, ceilings.fromResult(result));
@@ -355,7 +378,7 @@ export class RefuteOutcome {
     if (!parsed.success) {
       return new RefuteOutcome(undefined, {
         reason: 'error',
-        detail: 'it returned nothing matching the ruling schema, so nothing was dropped.',
+        detail: 'it returned nothing matching the ruling schema.',
       });
     }
     // An empty list of rulings is a finished pass that argued with nothing,

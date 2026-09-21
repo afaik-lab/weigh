@@ -13,6 +13,8 @@ import {
 import { harnessOptions } from './harness.js';
 import { Ceilings, type StoppedReason } from './ceilings.js';
 import { Spend, type MessageSpend, type ReviewUsage } from './usage.js';
+import type { ReviewEvent } from './events.js';
+import type { RefutePass } from './refute.js';
 
 /**
  * Which changed files the reviewer actually opened.
@@ -241,6 +243,14 @@ export interface ReviewResult {
   coverage: CoverageLedger;
   /** How many times the run was sent back for reading too little. */
   nudges: number;
+  /**
+   * What a refute pass did to these findings, when one ran.
+   *
+   * Absent when none ran, which is not the same as one that dropped nothing —
+   * a reader who cannot tell those apart cannot tell whether the review in
+   * front of them has been second-guessed.
+   */
+  refuted?: RefutePass;
   /** Present only when the review did not run to the end. */
   stopped?: StoppedReason;
   /**
@@ -269,10 +279,7 @@ export interface ReviewRunOptions {
   onEvent?: (event: ReviewEvent) => void;
 }
 
-export type ReviewEvent =
-  | { type: 'tool_call'; name: string; detail?: string }
-  | { type: 'coverage_nudge'; read: number; expected: number }
-  | { type: 'done'; findings: number };
+export type { ReviewEvent };
 
 /**
  * Reads a review out of whatever text is left when the structured channel

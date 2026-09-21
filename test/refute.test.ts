@@ -380,7 +380,7 @@ describe('whether the pass actually finished', () => {
     const outcome = RefuteOutcome.of(ceilings, { subtype: 'success' });
     expect(outcome.completed).toBe(false);
     expect(outcome.output).toBeUndefined();
-    expect(outcome.stopped?.detail).toContain('nothing was dropped');
+    expect(outcome.stopped?.detail).toContain('nothing matching the ruling schema');
   });
 
   test('something came back that is not a set of rulings', () => {

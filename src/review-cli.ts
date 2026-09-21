@@ -1,6 +1,6 @@
 import { loadConfig, type AgentConfig, type Effort } from './config.js';
 import { ProgressReporter } from './progress.js';
-import { ReviewRenderer } from './render.js';
+import { ReviewRenderer, type RunFooter } from './render.js';
 import { buildContext, renderContext, type ReviewContext } from './context.js';
 import { collectDiff, resolveCommit, workingState } from './diff.js';
 import type { Severity } from './findings.js';
@@ -182,6 +182,12 @@ export class ReviewCommand {
       ...(result.stopped && { stopped: result.stopped }),
       summary: result.summary,
       findings: result.findings.toJSON(),
+      // Only when a pass ran. An always-present empty array would say a second
+      // pass looked and found nothing to drop, which is a different claim.
+      ...(result.refuted && {
+        refuted: result.refuted,
+        suppressed: result.findings.suppressed.map((s) => s.toJSON()),
+      }),
       coverage: {
         changed: result.coverage.changedCount,
         opened: result.coverage.opened,
@@ -201,7 +207,7 @@ export class ReviewCommand {
 
   /** Layout lives in ReviewRenderer; this only supplies the facts. */
   private _render(context: ReviewContext, result: ReviewResult): string {
-    return ReviewRenderer.for(process.stdout).review(result.summary, result.findings.bySeverity(), result.verdict, {
+    const footer: RunFooter = {
       coverage: result.coverage.describe(),
       coverageRatio: result.coverage.ratio,
       model: result.model,
@@ -209,6 +215,13 @@ export class ReviewCommand {
       channel: result.channel,
       ...(result.stopped && { stopped: result.stopped.detail }),
       nudges: result.nudges,
+      ...(result.refuted && {
+        refuted: {
+          dropped: result.refuted.dropped,
+          kept: result.refuted.kept,
+          ...(result.refuted.stopped && { stopped: result.refuted.stopped.detail }),
+        },
+      }),
       modelCalls: result.usage.modelCalls,
       inputTokens: result.usage.inputTokens,
       outputTokens: result.usage.outputTokens,
@@ -218,7 +231,15 @@ export class ReviewCommand {
       base: context.repo.base,
       baseSha: context.repo.baseSha,
       head: context.repo.uncommitted ? 'working tree' : (context.repo.headSha?.slice(0, 8) ?? '—'),
-    });
+    };
+
+    return ReviewRenderer.for(process.stdout).review(
+      result.summary,
+      result.findings.bySeverity(),
+      result.verdict,
+      footer,
+      result.findings.suppressed,
+    );
   }
 }
 

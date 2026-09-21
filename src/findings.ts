@@ -492,6 +492,21 @@ export class Finding {
 }
 
 /**
+ * A suppression as `--json` carries it.
+ *
+ * Declared rather than left as an anonymous object, because this is a wire
+ * format: something downstream parses it, and a shape that exists only inside
+ * a method body changes without anyone noticing. `reason` is null rather than
+ * absent so a consumer never has to tell "no reason given" from "this build
+ * did not have the field".
+ */
+export interface SuppressionJson {
+  finding: ReturnType<Finding['toJSON']>;
+  ground: Ground;
+  reason: string | null;
+}
+
+/**
  * A finding the refute pass killed, and what killed it.
  *
  * Kept rather than deleted, because a finding that vanishes between the review
@@ -500,12 +515,22 @@ export class Finding {
  * refuter quietly eating the thing they needed to see, and the second failure
  * looks exactly like a cleaner review.
  */
-export interface Suppression {
-  finding: Finding;
-  /** Narrow by construction — one of GROUNDS, never "I was not convinced". */
-  ground: Ground;
-  /** One line a human can check the ground against, when the pass gave one. */
-  reason: string | undefined;
+export class Suppression {
+  constructor(
+    readonly finding: Finding,
+    /** Narrow by construction — one of GROUNDS, never "I was not convinced". */
+    readonly ground: Ground,
+    /** One line a human can check the ground against, when the pass gave one. */
+    readonly reason: string | undefined,
+  ) {}
+
+  toJSON(): SuppressionJson {
+    return {
+      finding: this.finding.toJSON(),
+      ground: this.ground,
+      reason: this.reason ?? null,
+    };
+  }
 }
 
 /** The findings from one review, and the operations that only make sense over all of them. */

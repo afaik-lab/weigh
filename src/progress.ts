@@ -14,7 +14,7 @@
  * untouched.
  */
 import { Palette } from './render.js';
-import type { ReviewEvent } from './reviewer.js';
+import type { ReviewEvent } from './events.js';
 
 /** How a tool call reads as one line: the verb, then what it was pointed at. */
 const VERBS: Record<string, string> = {

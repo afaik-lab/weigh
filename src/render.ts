@@ -7,7 +7,7 @@
  * evidence is set apart from the claim so a reader can check one against the
  * other without parsing prose.
  */
-import type { Finding, Severity, Verdict, VerdictLevel } from './findings.js';
+import type { Finding, Severity, Suppression, Verdict, VerdictLevel } from './findings.js';
 
 /** Below this share of changed files read, a recommendation is qualified. */
 const LOW_COVERAGE = 0.5;
@@ -151,6 +151,13 @@ export interface RunFooter {
   stopped?: string;
   /** Times the run was sent back for reading too little. Absent means none. */
   nudges?: number;
+  /** What a refute pass did, when one ran. Absent means none did. */
+  refuted?: {
+    dropped: number;
+    kept: number;
+    /** Why it did not finish, when it did not. */
+    stopped?: string;
+  };
   modelCalls: number;
   inputTokens: number;
   outputTokens: number;
@@ -188,6 +195,8 @@ export class ReviewRenderer {
     groups: Map<Severity, Finding[]>,
     verdict: Verdict,
     footer: RunFooter,
+    /** What a refute pass took out, listed after what survived it. */
+    suppressed: readonly Suppression[] = [],
   ): string {
     // Numbered once, here, so the index and the detail below cannot disagree
     // about which finding is #3.
@@ -209,7 +218,7 @@ export class ReviewRenderer {
       if (numbered.length > 1) out.push(...this._index(numbered), '');
 
       for (const [severity, findings] of groups) {
-        out.push(this._heading(severity, findings.length), '');
+        out.push(this._severityHeading(severity, findings.length), '');
         for (const finding of findings) {
           const n = numbered.find(([, f]) => f === finding)![0];
           out.push(...this._finding(finding, n), '');
@@ -217,8 +226,39 @@ export class ReviewRenderer {
       }
     }
 
+    if (suppressed.length) out.push(...this._suppressed(suppressed), '');
+
     out.push(...this._footer(footer));
     return out.join('\n') + '\n';
+  }
+
+  /**
+   * What a second pass took out, and what it rested on.
+   *
+   * Last, and shorter than a finding: these are not being reported, they are
+   * being accounted for. But they are shown, because a finding that vanishes
+   * between the review and the report is indistinguishable from one that was
+   * never written — and a reader who cannot see the kill cannot disagree with
+   * it. The ground and the reason are the whole point of the section; a line
+   * saying only "2 dropped" would be worse than saying nothing.
+   */
+  private _suppressed(suppressed: readonly Suppression[]): string[] {
+    const indent = '  ';
+    const body = this._width - indent.length;
+    const lines = [this._heading('suppressed', `${suppressed.length} dropped`), ''];
+
+    suppressed.forEach((suppression, i) => {
+      if (i > 0) lines.push('');
+      const { finding } = suppression;
+      lines.push(`${indent}${this._palette.path(`${finding.path}:${finding.line}`)}`);
+      for (const line of wrap(finding.title, body)) lines.push(indent + line);
+      // The ground, the reason and the fingerprint on one dim run: what
+      // killed it, the line to check that against, and the name to argue
+      // about it by.
+      const grounds = [suppression.ground, suppression.reason ?? 'no reason given', finding.id];
+      for (const line of packSegments(grounds, body)) lines.push(indent + this._palette.dim(line));
+    });
+    return lines;
   }
 
   /** `BLOCK · 1 high, 2 medium` — the recommendation, and what it rests on. */
@@ -297,15 +337,17 @@ export class ReviewRenderer {
   }
 
   /** `── high ──────────────── 2 findings ──`, severity-coloured. */
-  private _heading(severity: Severity, count: number): string {
-    const tail = `${count} finding${count === 1 ? '' : 's'}`;
-    const label = `── ${severity} `;
-    const fill = Math.max(2, this._width - label.length - tail.length - 4);
-    return (
-      this._palette.severity(severity, this._palette.bold(label)) +
-      this._palette.dim('─'.repeat(fill)) +
-      this._palette.dim(` ${tail} ──`)
+  private _severityHeading(severity: Severity, count: number): string {
+    return this._heading(severity, `${count} finding${count === 1 ? '' : 's'}`, (text) =>
+      this._palette.severity(severity, text),
     );
+  }
+
+  /** A rule with a label at one end and a count at the other. */
+  private _heading(label: string, tail: string, paint: (text: string) => string = (t) => this._palette.dim(t)): string {
+    const head = `── ${label} `;
+    const fill = Math.max(2, this._width - head.length - tail.length - 4);
+    return paint(this._palette.bold(head)) + this._palette.dim('─'.repeat(fill)) + this._palette.dim(` ${tail} ──`);
   }
 
   /**
@@ -353,6 +395,25 @@ export class ReviewRenderer {
     return lines;
   }
 
+  /**
+   * One line on the second pass, or nothing when there was not one.
+   *
+   * A pass that failed says so here rather than in `stopped`, which is about
+   * the review. The two failures mean different things: a stopped review has
+   * findings it never looked for, while a stopped refute pass has findings it
+   * never argued with — the first is a gap in the answer, the second is only
+   * a second opinion that did not arrive.
+   */
+  private _refuted(refuted: RunFooter['refuted']): string {
+    if (!refuted) return '';
+    const total = refuted.dropped + refuted.kept;
+    // Joined on the footer's own separator so a narrow terminal folds it
+    // between facts rather than through the middle of one.
+    if (refuted.stopped) return ['did not finish', refuted.stopped, 'nothing dropped'].join(' · ');
+    if (refuted.dropped === 0) return `a second pass kept all ${total}`;
+    return `a second pass dropped ${refuted.dropped} of ${total} · listed above`;
+  }
+
   private _footer(f: RunFooter): string[] {
     const cached = f.cachedTokens ? ` (${f.cachedTokens.toLocaleString()} cached)` : '';
     const tokens = `${f.inputTokens.toLocaleString()} in${cached} / ${f.outputTokens.toLocaleString()} out`;
@@ -376,6 +437,7 @@ export class ReviewRenderer {
       // Only when it did stop, and above `reported` — what a review is worth
       // depends first on whether it finished.
       ['stopped', f.stopped ?? ''],
+      ['refuted', this._refuted(f.refuted)],
       [
         'reported',
         `via ${

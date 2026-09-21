@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { Finding, FindingSet, StaticFiles, Verdict, type ReportedFinding } from '../src/findings.js';
+import { Finding, FindingSet, StaticFiles, Suppression, Verdict, type ReportedFinding } from '../src/findings.js';
 import { Palette, ReviewRenderer, ellipsise, packSegments, wrap, type RunFooter } from '../src/render.js';
 
 const PATH = 'src/total.ts';
@@ -307,5 +307,75 @@ describe('rendering a review', () => {
   test('an unreported cost is absent, not $0.0000', () => {
     const { cost, ...withoutCost } = footer;
     expect(plain().review('', groups(), verdictOf(), withoutCost)).toContain('cost unreported');
+  });
+});
+
+describe('what a second pass took out', () => {
+  const killed = new Suppression(
+    finding({ title: 'Unvalidated input reaches the query' }),
+    'code',
+    'The router validates every handler before dispatch.',
+  );
+
+  const withSuppressed = (suppressed: Suppression[], over: Partial<RunFooter> = {}) =>
+    plain().review('Summary.', groups(finding()), verdictOf(finding()), { ...footer, ...over }, suppressed);
+
+  test('the dropped finding is shown, not merely counted', () => {
+    // A finding that vanishes between the review and the report is
+    // indistinguishable from one that was never written.
+    const out = withSuppressed([killed]);
+    expect(out).toContain('suppressed');
+    expect(out).toContain('Unvalidated input reaches the query');
+  });
+
+  test('with the ground and the line to check it against', () => {
+    const out = withSuppressed([killed]);
+    expect(out).toContain('code');
+    expect(out).toContain('The router validates every handler before dispatch.');
+  });
+
+  test('and its fingerprint, which is how anyone argues with the kill', () => {
+    expect(withSuppressed([killed])).toContain(killed.finding.id);
+  });
+
+  test('a kill with no reason says so rather than showing a gap', () => {
+    const bare = new Suppression(finding(), 'convention', undefined);
+    expect(withSuppressed([bare])).toContain('no reason given');
+  });
+
+  test('nothing dropped means no section at all', () => {
+    expect(withSuppressed([])).not.toContain('suppressed');
+  });
+
+  test('the survivors are still rendered in full above it', () => {
+    const out = withSuppressed([killed]);
+    expect(out.indexOf('Integer overflow')).toBeLessThan(out.indexOf('suppressed'));
+  });
+});
+
+describe('the footer line about the second pass', () => {
+  const withRefuted = (refuted: RunFooter['refuted']) =>
+    render(plain(), 'Summary.', [finding()], refuted ? { refuted } : {});
+
+  test('no pass ran, so the footer says nothing about one', () => {
+    expect(withRefuted(undefined)).not.toContain('refuted');
+  });
+
+  test('a pass that dropped something says how much of what', () => {
+    expect(withRefuted({ dropped: 2, kept: 7 })).toContain('dropped 2 of 9');
+  });
+
+  test('a pass that dropped nothing is not the same as no pass', () => {
+    // Both leave every finding standing. Only one of them means the findings
+    // have been argued with.
+    expect(withRefuted({ dropped: 0, kept: 7 })).toContain('kept all 7');
+  });
+
+  test('a pass that failed says so, and says nothing was dropped', () => {
+    // The failure that looks like success: a broken second call and a clean
+    // review read identically without this line.
+    const out = withRefuted({ dropped: 0, kept: 7, stopped: 'it failed — socket hang up.' });
+    expect(out).toContain('did not finish');
+    expect(out).toContain('nothing dropped');
   });
 });

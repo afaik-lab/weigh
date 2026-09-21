@@ -54,6 +54,7 @@ export type {
   ReportedFinding,
   ReviewOutput,
   Suppression,
+  SuppressionJson,
   Evidence,
   Severity,
   VerdictLevel,
@@ -76,7 +77,8 @@ export { Spend } from './usage.js';
 export type { ReviewUsage, MessageSpend } from './usage.js';
 export type { StoppedReason } from './ceilings.js';
 export type { RefuteResult, RefuteRunOptions } from './refute.js';
-export type { ReviewResult, ReviewRunOptions, ReviewEvent } from './reviewer.js';
+export type { ReviewResult, ReviewRunOptions } from './reviewer.js';
+export type { ReviewEvent } from './events.js';
 export type { ReviewOptions } from './review-cli.js';
 export { writeOut } from './stdout.js';
 export { Palette, ReviewRenderer, wrap, packSegments, ellipsise } from './render.js';
