@@ -11,6 +11,7 @@ import {
   type Suppression,
 } from './findings.js';
 import { harnessOptions } from './harness.js';
+import { Ceilings, type StoppedReason } from './ceilings.js';
 import type { ReviewEvent } from './reviewer.js';
 
 /**
@@ -181,6 +182,14 @@ export interface RefuteRunOptions {
 export interface RefuteResult {
   /** What the pass ruled, joined to the findings it was given. */
   rulings: RulingSet;
+  /**
+   * Present only when the pass did not run to the end.
+   *
+   * When it is set, `rulings` is empty and every finding survives. The two
+   * always move together: there is no state where this pass both failed and
+   * dropped something.
+   */
+  stopped?: StoppedReason;
   durationMs: number;
   model: string;
 }
@@ -290,6 +299,74 @@ export class RulingSet implements Iterable<Ruling> {
 }
 
 /**
+ * What came back from a refute call, and whether the call finished at all.
+ *
+ * Its own class because this is the decision the pass most needs to get right
+ * and cannot be seen getting wrong. Every failure here — the call threw, it
+ * hit a ceiling, it answered with something that is not a set of rulings —
+ * produces the same visible result as a pass that read everything and decided
+ * to keep it all: nothing is dropped. One of those is the tool working and
+ * the other is the tool broken, and without this distinction the report says
+ * the same thing about both.
+ */
+export class RefuteOutcome {
+  private constructor(
+    /** The rulings, when there are any to have. */
+    readonly output: RefuteOutput | undefined,
+    /** Why the pass did not finish, when it did not. */
+    readonly stopped: StoppedReason | undefined,
+  ) {}
+
+  /** A call that ended in a throw: a ceiling, or a fault. */
+  static threw(ceilings: Ceilings, err: unknown): RefuteOutcome {
+    return new RefuteOutcome(
+      undefined,
+      ceilings.fromError(err) ?? {
+        reason: 'error',
+        detail: `the refute pass failed — ${err instanceof Error ? err.message : String(err)}.`,
+      },
+    );
+  }
+
+  /** A call that ran to a result, whatever that result turned out to be. */
+  static of(ceilings: Ceilings, result: RefuteResultMessage | undefined): RefuteOutcome {
+    if (!result) {
+      return new RefuteOutcome(undefined, {
+        reason: 'error',
+        detail: 'the refute pass ended without a result.',
+      });
+    }
+    if (result.subtype !== 'success') return new RefuteOutcome(undefined, ceilings.fromResult(result));
+
+    // Covers a missing `structured_output` as well as a malformed one: both
+    // are the channel failing to produce rulings, and the answer to either is
+    // to keep every finding.
+    const parsed = refuteOutputSchema.safeParse(result.structured_output);
+    if (!parsed.success) {
+      return new RefuteOutcome(undefined, {
+        reason: 'error',
+        detail: 'it returned nothing matching the ruling schema, so nothing was dropped.',
+      });
+    }
+    // An empty list of rulings is a finished pass that argued with nothing,
+    // not a failure. It reads identically to every failure above, which is
+    // the entire reason this class exists.
+    return new RefuteOutcome(parsed.data, undefined);
+  }
+
+  get completed(): boolean {
+    return this.stopped === undefined;
+  }
+}
+
+/** As much of the SDK's result message as this pass has an opinion about. */
+interface RefuteResultMessage {
+  subtype: string;
+  errors?: readonly string[];
+  structured_output?: unknown;
+}
+
+/**
  * Runs the refute pass: one call over the findings a review produced.
  *
  * One call over all of them rather than one per finding, and not only because
@@ -303,6 +380,12 @@ export class RulingSet implements Iterable<Ruling> {
  * wrong" — which is worth something only if the files were opened. A refuter
  * claims nothing about files it did not open: it reads what the findings point
  * at, and a finding it never investigated it keeps.
+ *
+ * Nothing thrown by the call escapes this class, which is where it parts
+ * company with the reviewer. A review that fails has produced nothing, so
+ * raising is the honest answer. A refute pass that fails has a finished review
+ * sitting behind it, and discarding that because the optional second opinion
+ * broke would be the tool throwing away work it had already done.
  */
 export class Refuter {
   constructor(private readonly _config: AgentConfig) {}
@@ -320,13 +403,34 @@ export class Refuter {
     // of nothing contains nothing is the easiest waste here to avoid.
     if (findings.isEmpty) return { rulings: RulingSet.none(), durationMs: 0, model };
 
+    const ceilings = new Ceilings(this._config.maxSteps, options.maxCost ?? this._config.maxCost);
+    const outcome = await this._call(findings, context, options, model).then(
+      (result) => RefuteOutcome.of(ceilings, result),
+      (err) => RefuteOutcome.threw(ceilings, err),
+    );
+
+    return {
+      // Empty whenever the pass did not finish, and `applyTo` keeps every
+      // finding it has no ruling for — so a failed pass takes nothing with it.
+      rulings: RulingSet.match(outcome.output, findings),
+      ...(outcome.stopped && { stopped: outcome.stopped }),
+      durationMs: Date.now() - startedAt,
+      model,
+    };
+  }
+
+  /** The call itself. Throws what the SDK throws; the caller reads it. */
+  private async _call(
+    findings: FindingSet,
+    context: ReviewContext,
+    options: RefuteRunOptions,
+    model: string,
+  ): Promise<Extract<SDKMessage, { type: 'result' }> | undefined> {
     const brief = new RefuteBrief(findings, context);
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     options.signal?.addEventListener('abort', onAbort);
     if (options.signal?.aborted) controller.abort();
-
-    let result: Extract<SDKMessage, { type: 'result' }> | undefined;
 
     const run = query({
       prompt: brief.render(),
@@ -349,6 +453,7 @@ export class Refuter {
       },
     });
 
+    let result: Extract<SDKMessage, { type: 'result' }> | undefined;
     try {
       for await (const message of run) {
         if (message.type === 'result') result = message;
@@ -356,28 +461,6 @@ export class Refuter {
     } finally {
       options.signal?.removeEventListener('abort', onAbort);
     }
-
-    return {
-      rulings: RulingSet.match(this._read(result), findings),
-      durationMs: Date.now() - startedAt,
-      model,
-    };
-  }
-
-  /**
-   * The rulings, from the structured channel or not at all.
-   *
-   * No prose recovery, and this is the one place the pass deliberately does
-   * less than the reviewer does. Mining half-written prose for a review
-   * recovers work that was actually carried out; mining it for refutations
-   * manufactures kills out of a model that never committed to them. The two
-   * failures are not symmetric — a review lost is visible, a finding lost is
-   * not — so the salvage that is worth it there is not worth it here.
-   */
-  private _read(result: Extract<SDKMessage, { type: 'result' }> | undefined): RefuteOutput | undefined {
-    const structured = result?.subtype === 'success' ? result.structured_output : undefined;
-    if (structured === undefined) return undefined;
-    const parsed = refuteOutputSchema.safeParse(structured);
-    return parsed.success ? parsed.data : undefined;
+    return result;
   }
 }

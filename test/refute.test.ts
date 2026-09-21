@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { RefuteBrief, Refuter, RulingSet } from '../src/refute.js';
+import { RefuteBrief, RefuteOutcome, Refuter, RulingSet } from '../src/refute.js';
+import { Ceilings } from '../src/ceilings.js';
 import { FindingSet, StaticFiles, type RefuteOutput, type ReportedFinding, type Ruling } from '../src/findings.js';
 import type { ReviewContext } from '../src/context.js';
 import type { RepoProfile } from '../src/profile.js';
@@ -340,5 +341,75 @@ describe('carrying what was killed', () => {
     const twice = RulingSet.match({ rulings: [kill(second!.id)] }, once).applyTo(once);
     expect(twice.suppressed).toHaveLength(2);
     expect(twice.size).toBe(0);
+  });
+});
+
+describe('whether the pass actually finished', () => {
+  const ceilings = new Ceilings(60, 1.0);
+  const rulings = [{ fingerprint: 'a1b2c3d4e5f60718', decision: 'keep', ground: null, reason: null }];
+
+  test('a pass that ruled is a pass that finished', () => {
+    const outcome = RefuteOutcome.of(ceilings, {
+      subtype: 'success',
+      structured_output: { rulings },
+    });
+    expect(outcome.completed).toBe(true);
+    expect(outcome.output?.rulings).toHaveLength(1);
+  });
+
+  test('a pass that argued with nothing also finished', () => {
+    // This is the case every failure below is mistaken for. A refuter that
+    // read everything and kept everything did its job; the report must not
+    // say the same thing about it as about a call that never ran.
+    const outcome = RefuteOutcome.of(ceilings, { subtype: 'success', structured_output: { rulings: [] } });
+    expect(outcome.completed).toBe(true);
+    expect(outcome.output?.rulings).toEqual([]);
+  });
+
+  test('nothing came back through the channel, so the pass failed', () => {
+    const outcome = RefuteOutcome.of(ceilings, { subtype: 'success' });
+    expect(outcome.completed).toBe(false);
+    expect(outcome.output).toBeUndefined();
+    expect(outcome.stopped?.detail).toContain('nothing was dropped');
+  });
+
+  test('something came back that is not a set of rulings', () => {
+    const outcome = RefuteOutcome.of(ceilings, { subtype: 'success', structured_output: { findings: [] } });
+    expect(outcome.completed).toBe(false);
+  });
+
+  test('a ceiling is reported as the ceiling it was', () => {
+    expect(RefuteOutcome.of(ceilings, { subtype: 'error_max_turns' }).stopped?.reason).toBe('steps');
+    expect(RefuteOutcome.of(ceilings, { subtype: 'error_max_budget_usd' }).stopped?.reason).toBe('cost');
+  });
+
+  test('a call that produced no result at all', () => {
+    expect(RefuteOutcome.of(ceilings, undefined).completed).toBe(false);
+  });
+
+  test('a throw is caught and named, not raised', () => {
+    // The review behind this pass is already finished. Losing it because the
+    // optional second opinion broke would throw away work already done.
+    const outcome = RefuteOutcome.threw(ceilings, new Error('socket hang up'));
+    expect(outcome.completed).toBe(false);
+    expect(outcome.stopped?.reason).toBe('error');
+    expect(outcome.stopped?.detail).toContain('socket hang up');
+  });
+
+  test('a throw that was a ceiling is still a ceiling', () => {
+    expect(RefuteOutcome.threw(ceilings, new Error('Exceeded maximum budget')).stopped?.reason).toBe('cost');
+  });
+});
+
+describe('a pass that failed drops nothing', () => {
+  const set = FindingSet.from([reported(), reported({ category: 'performance' })], files);
+
+  test('every finding survives, and none is recorded as suppressed', () => {
+    // The failure mode this whole task exists for: a broken second call that
+    // looks exactly like a clean review.
+    const outcome = RefuteOutcome.threw(new Ceilings(60, 1.0), new Error('socket hang up'));
+    const after = RulingSet.match(outcome.output, set).applyTo(set);
+    expect(after.size).toBe(2);
+    expect(after.suppressed).toHaveLength(0);
   });
 });

@@ -11,6 +11,7 @@ import {
   type ReviewOutput,
 } from './findings.js';
 import { harnessOptions } from './harness.js';
+import { Ceilings, type StoppedReason } from './ceilings.js';
 
 /**
  * Which changed files the reviewer actually opened.
@@ -229,12 +230,7 @@ export interface ReviewUsage {
   modelCalls: number;
 }
 
-/** Why a review stopped before it finished, when it did. */
-export interface StoppedReason {
-  reason: 'cost' | 'steps' | 'error';
-  /** A sentence, ending in a full stop, naming the fix where there is one. */
-  detail: string;
-}
+export type { StoppedReason };
 
 export interface ReviewResult {
   /**
@@ -494,7 +490,7 @@ export class Reviewer {
       // A ceiling is an outcome, not a failure: the run did the work, it just
       // ran out of room. Anything else — no credentials, a broken workspace —
       // is a failure, and dressing one up as an empty review would hide it.
-      ceiling = this._ceiling(err);
+      ceiling = this._ceilings.fromError(err);
       if (!ceiling) throw err;
     } finally {
       options.signal?.removeEventListener('abort', onAbort);
@@ -558,29 +554,9 @@ export class Reviewer {
     }
   }
 
-  /**
-   * The stop reason behind a thrown iteration, or undefined if it was a fault.
-   *
-   * The SDK reports a ceiling two different ways: `maxTurns` comes back as an
-   * `error_max_turns` result, while `maxBudgetUsd` throws out of the iterator
-   * before any result is produced. Matched on the message because that is what
-   * the throw carries — there is no code on it to switch on.
-   */
-  private _ceiling(err: unknown): StoppedReason | undefined {
-    const message = err instanceof Error ? err.message : String(err);
-    if (/maximum budget|max budget/i.test(message)) {
-      return {
-        reason: 'cost',
-        detail: `it reached the ceiling of $${this._config.maxCost}. Raise --max-cost to let it run longer.`,
-      };
-    }
-    if (/maximum (number of )?turns|max turns/i.test(message)) {
-      return {
-        reason: 'steps',
-        detail: `it reached the ceiling of ${this._config.maxSteps} steps. Raise --max-steps to let it run longer.`,
-      };
-    }
-    return undefined;
+  /** The ceilings this review was given, for reading back out of a run that hit one. */
+  private get _ceilings(): Ceilings {
+    return new Ceilings(this._config.maxSteps, this._config.maxCost);
   }
 
   /** Whatever prose survived a run that threw before reporting. */
@@ -634,25 +610,10 @@ export class Reviewer {
   }
 
   private _describeStop(result: Extract<SDKMessage, { type: 'result' }>): StoppedReason {
-    switch (result.subtype) {
-      case 'error_max_turns':
-        return {
-          reason: 'steps',
-          detail: `it reached the ceiling of ${this._config.maxSteps} steps. Raise --max-steps to let it run longer.`,
-        };
-      case 'error_max_budget_usd':
-        return {
-          reason: 'cost',
-          detail: `it reached the ceiling of $${this._config.maxCost}. Raise --max-cost to let it run longer.`,
-        };
-      default:
-        return {
-          reason: 'error',
-          detail: `the run ended as ${result.subtype}${
-            'errors' in result && result.errors.length ? ` — ${result.errors[0]}` : ''
-          }.`,
-        };
-    }
+    return this._ceilings.fromResult({
+      subtype: result.subtype,
+      ...('errors' in result && { errors: result.errors }),
+    });
   }
 
   /** The structured channel is schema-constrained, not schema-guaranteed. */
