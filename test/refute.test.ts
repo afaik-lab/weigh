@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { RefuteBrief } from '../src/refute.js';
-import { FindingSet, StaticFiles, type ReportedFinding } from '../src/findings.js';
+import { RefuteBrief, Refuter, RulingSet } from '../src/refute.js';
+import { FindingSet, StaticFiles, type RefuteOutput, type ReportedFinding, type Ruling } from '../src/findings.js';
 import type { ReviewContext } from '../src/context.js';
 import type { RepoProfile } from '../src/profile.js';
 
@@ -174,5 +174,93 @@ describe('what the refuter is handed', () => {
 
   test('one finding is not "1 findings"', () => {
     expect(brief([reported()]).render()).toContain('1 finding, most serious first');
+  });
+});
+
+describe('joining rulings to the findings they are about', () => {
+  const set = FindingSet.from([reported(), reported({ category: 'performance' })], files);
+  const [first, second] = [...set];
+
+  const ruling = (over: Partial<Ruling> & { fingerprint: string }): Ruling => ({
+    decision: 'drop',
+    ground: 'code',
+    reason: 'The guard is two lines above.',
+    ...over,
+  });
+  const output = (...rulings: Ruling[]): RefuteOutput => ({ rulings });
+
+  test('a ruling on a finding that exists is kept, and findable by that finding', () => {
+    const matched = RulingSet.match(output(ruling({ fingerprint: first!.id })), set);
+    expect(matched.size).toBe(1);
+    expect(matched.for(first!)?.decision).toBe('drop');
+  });
+
+  test('a finding nobody ruled on has no ruling, which is a keep', () => {
+    const matched = RulingSet.match(output(ruling({ fingerprint: first!.id })), set);
+    expect(matched.for(second!)).toBeUndefined();
+  });
+
+  test('a ruling naming a fingerprint no finding carries is dropped, and counted', () => {
+    // A model that paraphrases the key instead of copying it produces a pass
+    // that looks like it worked and ruled on nothing. This is the number that
+    // tells those two apart.
+    const matched = RulingSet.match(output(ruling({ fingerprint: 'not-a-fingerprint' })), set);
+    expect(matched.size).toBe(0);
+    expect(matched.unmatched).toBe(1);
+  });
+
+  test('one bad fingerprint does not cost the rulings that were good', () => {
+    const matched = RulingSet.match(
+      output(ruling({ fingerprint: 'invented' }), ruling({ fingerprint: first!.id })),
+      set,
+    );
+    expect(matched.size).toBe(1);
+    expect(matched.unmatched).toBe(1);
+  });
+
+  test('a finding ruled on twice the same way keeps the first ruling', () => {
+    const matched = RulingSet.match(
+      output(
+        ruling({ fingerprint: first!.id, reason: 'first' }),
+        ruling({ fingerprint: first!.id, reason: 'second' }),
+      ),
+      set,
+    );
+    expect(matched.for(first!)?.reason).toBe('first');
+  });
+
+  test('a keep beats a kill when the pass contradicts itself, in either order', () => {
+    // Contradicting itself is the model saying it is not sure, and unsure is
+    // exactly what keep is for.
+    const keep = ruling({ fingerprint: first!.id, decision: 'keep', ground: null, reason: null });
+    const kill = ruling({ fingerprint: first!.id });
+
+    expect(RulingSet.match(output(keep, kill), set).for(first!)?.decision).toBe('keep');
+    expect(RulingSet.match(output(kill, keep), set).for(first!)?.decision).toBe('keep');
+  });
+
+  test('nothing parseable came back, so nothing was ruled', () => {
+    const matched = RulingSet.match(undefined, set);
+    expect(matched.size).toBe(0);
+    expect(matched.unmatched).toBe(0);
+  });
+});
+
+describe('a pass with nothing to rule on', () => {
+  const config = {
+    model: 'claude-sonnet-5',
+    effort: 'high',
+    maxSteps: 60,
+    maxCost: 1.0,
+  } as any;
+
+  test('an empty review is not a model call', async () => {
+    // The common case on a sound change. Paying a second call to confirm that
+    // a list of nothing contains nothing is the easiest waste here to avoid —
+    // and this test would need credentials if the short circuit were missing.
+    const result = await new Refuter(config).refute(new FindingSet(), context());
+    expect(result.rulings.size).toBe(0);
+    expect(result.durationMs).toBe(0);
+    expect(result.model).toBe('claude-sonnet-5');
   });
 });

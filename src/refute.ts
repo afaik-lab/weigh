@@ -1,5 +1,16 @@
+import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { AgentConfig, Effort } from './config.js';
 import { describeProfile, type ReviewContext } from './context.js';
-import type { Finding, FindingSet } from './findings.js';
+import {
+  refuteOutputSchema,
+  strictJsonSchema,
+  type Finding,
+  type FindingSet,
+  type RefuteOutput,
+  type Ruling,
+} from './findings.js';
+import { harnessOptions } from './harness.js';
+import type { ReviewEvent } from './reviewer.js';
 
 /**
  * What the refute pass is told, and what it is shown.
@@ -143,5 +154,200 @@ export class RefuteBrief {
       for (const cited of finding.evidence) out.push(`  ${cited.path}:${cited.line}  ${cited.snippet}`);
     }
     return out;
+  }
+}
+
+export interface RefuteRunOptions {
+  signal?: AbortSignal;
+  /** Overrides the configured model for this call. */
+  model?: string;
+  /** Overrides the configured effort for this call. */
+  effort?: Effort;
+  /**
+   * What this call may spend.
+   *
+   * Defaults to the whole configured ceiling, which means a refuted review can
+   * cost up to twice what `--max-cost` names. That is the honest reading of
+   * the flag today — it bounds a call, and there are now two. The caller is
+   * the only party that knows what the review already spent, so passing the
+   * remainder is its job, and wiring that up is what the accounting task is
+   * for.
+   */
+  maxCost?: number;
+  onEvent?: (event: ReviewEvent) => void;
+}
+
+export interface RefuteResult {
+  /** What the pass ruled, joined to the findings it was given. */
+  rulings: RulingSet;
+  durationMs: number;
+  model: string;
+}
+
+/**
+ * The rulings a pass produced, joined to the findings they are about.
+ *
+ * A class rather than an array because the join is the part that can go wrong
+ * silently, and it is worth having one place that does it. The refuter answers
+ * by fingerprint; nothing stops it answering about a fingerprint it invented,
+ * or about the same one twice, and either mistake looks from the outside like
+ * a pass that simply ruled on less than it was asked to.
+ */
+export class RulingSet implements Iterable<Ruling> {
+  private constructor(
+    private readonly _byFingerprint: Map<string, Ruling>,
+    /**
+     * Rulings naming a fingerprint no finding carries.
+     *
+     * Counted rather than discarded quietly. A model paraphrasing the key
+     * instead of copying it produces a pass that appears to work and rules on
+     * nothing, and this number is the only thing that tells the two apart.
+     */
+    readonly unmatched: number,
+  ) {}
+
+  /**
+   * Joins rulings to findings on the fingerprint, and throws away the rest.
+   *
+   * A ruling naming a finding that does not exist is dropped rather than
+   * raised: it changes nothing by definition, and failing the whole pass over
+   * it would discard every ruling that did match.
+   *
+   * A finding ruled on twice keeps the first ruling — unless one of them is a
+   * keep, in which case the keep wins. A model that contradicted itself about
+   * a finding has said it is not sure, and unsure is what keep is for.
+   */
+  static match(output: RefuteOutput | undefined, findings: FindingSet): RulingSet {
+    const known = new Set([...findings].map((f) => f.id));
+    const byFingerprint = new Map<string, Ruling>();
+    let unmatched = 0;
+
+    for (const ruling of output?.rulings ?? []) {
+      if (!known.has(ruling.fingerprint)) {
+        unmatched++;
+        continue;
+      }
+      const existing = byFingerprint.get(ruling.fingerprint);
+      if (existing && (existing.decision === 'keep' || ruling.decision !== 'keep')) continue;
+      byFingerprint.set(ruling.fingerprint, ruling);
+    }
+
+    return new RulingSet(byFingerprint, unmatched);
+  }
+
+  /** A pass that ruled on nothing — and the answer when there was nothing to rule on. */
+  static none(): RulingSet {
+    return new RulingSet(new Map(), 0);
+  }
+
+  get size(): number {
+    return this._byFingerprint.size;
+  }
+
+  [Symbol.iterator](): Iterator<Ruling> {
+    return this._byFingerprint.values();
+  }
+
+  /**
+   * What was ruled about one finding, or nothing.
+   *
+   * Nothing is the common answer, and it means keep: a finding the pass never
+   * mentioned is a finding nobody argued against.
+   */
+  for(finding: Finding): Ruling | undefined {
+    return this._byFingerprint.get(finding.id);
+  }
+}
+
+/**
+ * Runs the refute pass: one call over the findings a review produced.
+ *
+ * One call over all of them rather than one per finding, and not only because
+ * it is cheaper. A refuter holding the whole list can see that three findings
+ * rest on the same misreading of one function, which is a thing no run that
+ * sees them one at a time can notice.
+ *
+ * It gets the same harness the review got: the same root, the same withheld
+ * tools, the same confinement. What it does not get is the coverage floor.
+ * That floor exists because a review claims an absence — "nothing else here is
+ * wrong" — which is worth something only if the files were opened. A refuter
+ * claims nothing about files it did not open: it reads what the findings point
+ * at, and a finding it never investigated it keeps.
+ */
+export class Refuter {
+  constructor(private readonly _config: AgentConfig) {}
+
+  async refute(
+    findings: FindingSet,
+    context: ReviewContext,
+    options: RefuteRunOptions = {},
+  ): Promise<RefuteResult> {
+    const startedAt = Date.now();
+    const model = options.model ?? this._config.model;
+
+    // Nothing to rule on is not a model call. An empty review is the common
+    // case on a sound change, and paying a second call to confirm that a list
+    // of nothing contains nothing is the easiest waste here to avoid.
+    if (findings.isEmpty) return { rulings: RulingSet.none(), durationMs: 0, model };
+
+    const brief = new RefuteBrief(findings, context);
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    options.signal?.addEventListener('abort', onAbort);
+    if (options.signal?.aborted) controller.abort();
+
+    let result: Extract<SDKMessage, { type: 'result' }> | undefined;
+
+    const run = query({
+      prompt: brief.render(),
+      options: {
+        ...harnessOptions({
+          root: context.repo.root,
+          instructions: brief.instructions(),
+          model,
+          effort: options.effort ?? this._config.effort,
+          maxSteps: this._config.maxSteps,
+          maxCost: options.maxCost ?? this._config.maxCost,
+          hooks: {
+            ...(options.onEvent && {
+              onCall: (name, detail) => options.onEvent!({ type: 'tool_call', name, ...(detail && { detail }) }),
+            }),
+          },
+        }),
+        outputFormat: { type: 'json_schema', schema: strictJsonSchema(refuteOutputSchema) },
+        abortController: controller,
+      },
+    });
+
+    try {
+      for await (const message of run) {
+        if (message.type === 'result') result = message;
+      }
+    } finally {
+      options.signal?.removeEventListener('abort', onAbort);
+    }
+
+    return {
+      rulings: RulingSet.match(this._read(result), findings),
+      durationMs: Date.now() - startedAt,
+      model,
+    };
+  }
+
+  /**
+   * The rulings, from the structured channel or not at all.
+   *
+   * No prose recovery, and this is the one place the pass deliberately does
+   * less than the reviewer does. Mining half-written prose for a review
+   * recovers work that was actually carried out; mining it for refutations
+   * manufactures kills out of a model that never committed to them. The two
+   * failures are not symmetric — a review lost is visible, a finding lost is
+   * not — so the salvage that is worth it there is not worth it here.
+   */
+  private _read(result: Extract<SDKMessage, { type: 'result' }> | undefined): RefuteOutput | undefined {
+    const structured = result?.subtype === 'success' ? result.structured_output : undefined;
+    if (structured === undefined) return undefined;
+    const parsed = refuteOutputSchema.safeParse(structured);
+    return parsed.success ? parsed.data : undefined;
   }
 }
