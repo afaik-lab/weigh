@@ -390,21 +390,52 @@ describe('the recommendation after a refute pass', () => {
   const set = (...severities: Array<ReportedFinding['severity']>) =>
     new FindingSet(severities.map((severity, i) => Finding.from(reported({ severity, line: i + 1 }), files(FILE))));
 
-  test('drops the only high, and BLOCK goes with it', () => {
+  test('the floor the dropped finding created goes with it', () => {
     // The bug this exists for: BLOCK printed over a report whose only high
-    // finding is listed as dropped. It is the one thing a gate acts on.
+    // finding is listed as dropped. It is the one thing a gate acts on, and
+    // nothing left in the report supports it.
     const before = set('high', 'nit');
-    const verdict = Verdict.from('block', before).afterRefute(before, set('nit'));
+    const verdict = Verdict.from('approve', before).afterRefute(before, set('nit'));
     expect(verdict.level).toBe('approve');
-    expect(verdict.lowered).toBe(true);
-    expect(verdict.raised).toBe(false);
+    expect(verdict.loweredFrom).toBe('block');
   });
 
-  test('says what it was lowered from, and does not claim it was raised', () => {
-    const before = set('high');
-    const verdict = Verdict.from('block', before).afterRefute(before, set());
-    expect(verdict.reported).toBe('block');
-    expect(verdict.toJSON()).toMatchObject({ level: 'approve', reported: 'block', lowered: true, raised: false });
+  test("a reviewer that said block still says block", () => {
+    // Where the refuter's authority stops. It rules on findings, has not seen
+    // the change, and by its own instructions never formed a view on whether
+    // the change should ship — so it can take the findings out from under a
+    // recommendation, but it cannot overturn one, and it must never be able
+    // to manufacture an approval.
+    const before = set('high', 'nit');
+    const verdict = Verdict.from('block', before);
+    expect(verdict.afterRefute(before, set('nit'))).toBe(verdict);
+  });
+
+  test('a level lowered from block can still be above what the model said', () => {
+    // Both are true at once, and a boolean `lowered` could not say so: the
+    // model said approve, the high that forced block is gone, and the medium
+    // that survives still overrules the model.
+    const before = set('high', 'medium');
+    const verdict = Verdict.from('approve', before).afterRefute(before, set('medium'));
+    expect(verdict.level).toBe('needs_work');
+    expect(verdict.loweredFrom).toBe('block');
+    expect(verdict.raised).toBe(true);
+    expect(verdict.toJSON()).toMatchObject({
+      level: 'needs_work',
+      reported: 'approve',
+      raised: true,
+      lowered: true,
+      loweredFrom: 'block',
+    });
+  });
+
+  test("the model's own answer is a floor the pass cannot go under", () => {
+    // Reported needs_work on [high, low]. Dropping the high leaves a floor of
+    // approve, but the reviewer's own answer stands above it.
+    const before = set('high', 'low');
+    const verdict = Verdict.from('needs_work', before).afterRefute(before, set('low'));
+    expect(verdict.level).toBe('needs_work');
+    expect(verdict.loweredFrom).toBe('block');
   });
 
   test('a judgement the findings never compelled survives the pass', () => {
@@ -434,7 +465,7 @@ describe('the recommendation after a refute pass', () => {
     const before = set('medium');
     const verdict = Verdict.from(undefined, before).afterRefute(before, set());
     expect(verdict.level).toBe('approve');
-    expect(verdict.lowered).toBe(true);
+    expect(verdict.loweredFrom).toBe('needs_work');
     expect(verdict.reported).toBeUndefined();
   });
 });

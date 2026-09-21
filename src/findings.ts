@@ -244,14 +244,15 @@ export class Verdict {
      */
     readonly complete: boolean = true,
     /**
-     * Whether a refute pass took away what this recommendation rested on.
+     * The level this one came down from, when a refute pass undercut it.
      *
-     * Kept apart from `raised` rather than folded into it: both mean the
-     * reported level and the printed level disagree, and they disagree in
-     * opposite directions for opposite reasons. Reading one as the other
-     * would print "raised from block" above an approval.
+     * The previous *level*, not the model's answer — they are only the same
+     * thing when the model was never overruled. A verdict can be lowered from
+     * `block` and still be above what the model reported, and a boolean here
+     * forced the renderer to name `reported` as the origin, which in that
+     * case is the wrong end of the move.
      */
-    readonly lowered: boolean = false,
+    readonly loweredFrom: VerdictLevel | undefined = undefined,
   ) {}
 
   static from(reported: VerdictLevel | null | undefined, findings: FindingSet): Verdict {
@@ -275,24 +276,29 @@ export class Verdict {
   /**
    * The recommendation, re-judged once a refute pass has taken findings away.
    *
-   * A verdict is formed against a set of findings, and dropping one of them
-   * invalidates it in exactly the way the floor exists to prevent in the
-   * other direction. `BLOCK · nothing to fix` is as unusable as `APPROVE ·
-   * 1 critical`, and worse in one respect: it is the answer a gate acts on,
-   * and it would be resting on a finding the report itself lists as dropped.
+   * What moves is the floor, and only the floor. A dropped finding stops
+   * compelling a level it used to compel, in exactly the way the floor exists
+   * to compel it in the first place — leaving `BLOCK` standing on a finding
+   * the report lists as dropped is as unusable as `APPROVE · 1 critical`, and
+   * worse in one respect: it is the answer a gate acts on.
    *
-   * The model's own judgement stands unless the findings were what compelled
-   * it. That is the whole test here: if the findings used to force this level
-   * and no longer do, the level goes with them. If the model chose a harder
-   * answer than its findings required — a medium it considers dangerous in
-   * context — that choice survives, because nothing that was dropped is what
-   * it rested on.
+   * What does not move is the model's own answer. `Verdict.from` is applied
+   * again rather than the bare floor taken, so a reviewer that said `block`
+   * still says `block` after the pass. That is deliberate, and it is where
+   * the refuter's authority stops: it rules on findings, it has not seen the
+   * change, and by its own instructions it never formed a view about whether
+   * the change should ship. A second pass may take the findings out from
+   * under a recommendation; it may not overturn one, and it must never be
+   * able to manufacture an approval.
+   *
+   * A level the model chose above its own floor is left alone entirely —
+   * nothing that was dropped is what it rested on.
    */
   afterRefute(before: FindingSet, after: FindingSet): Verdict {
-    const compelled = Verdict._floor(before) === this.level;
-    const floor = Verdict._floor(after);
-    if (!compelled || floor === this.level) return this;
-    return new Verdict(floor, this.reported, this.complete, true);
+    if (Verdict._floor(before) !== this.level) return this;
+    const rejudged = Verdict.from(this.reported, after);
+    if (rejudged.level === this.level) return this;
+    return new Verdict(rejudged.level, this.reported, this.complete, this.level);
   }
 
   /** The mildest recommendation the findings themselves can support. */
@@ -305,9 +311,22 @@ export class Verdict {
     return floor;
   }
 
-  /** True when the findings overruled a softer answer. */
+  /**
+   * True when the findings overruled a softer answer.
+   *
+   * Unaffected by a refute pass, and the two can hold at once: a verdict
+   * lowered from `block` to `needs_work` is still above a model that said
+   * `approve`, and both facts are worth a line. `level` is never below
+   * `reported` — `from` only ever raises — so a disagreement between them is
+   * always this one.
+   */
   get raised(): boolean {
-    return !this.lowered && this.reported !== undefined && this.reported !== this.level;
+    return this.reported !== undefined && this.reported !== this.level;
+  }
+
+  /** True when a refute pass took away what the level rested on. */
+  get lowered(): boolean {
+    return this.loweredFrom !== undefined;
   }
 
   get label(): string {
@@ -330,10 +349,12 @@ export class Verdict {
       level: this.level,
       ...(this.reported && { reported: this.reported }),
       raised: this.raised,
-      // Present always, like `raised`: a consumer comparing `level` against
-      // `reported` needs to know which way they parted, and an absent key is
-      // read as false by some and as unknown by others.
+      // Present always, like `raised`, because an absent key is read as false
+      // by some consumers and as unknown by others. `loweredFrom` comes with
+      // it when there is one: the level it came down from is the fact, and it
+      // is not derivable from `reported`.
       lowered: this.lowered,
+      ...(this.loweredFrom && { loweredFrom: this.loweredFrom }),
       complete: true,
     };
   }

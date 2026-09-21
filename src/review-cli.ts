@@ -8,6 +8,7 @@ import { readProfile } from './profile.js';
 import { Reviewer, type ReviewResult } from './reviewer.js';
 import { Refuter } from './refute.js';
 import { Spend } from './usage.js';
+import type { StoppedReason } from './ceilings.js';
 import type { ReviewEvent } from './events.js';
 import type { ProgressReporter as Progress } from './progress.js';
 import { writeOut } from './stdout.js';
@@ -244,16 +245,15 @@ export class ReviewCommand {
     progress: Progress | undefined,
   ): Promise<ReviewResult> {
     if (result.stopped) {
-      return {
-        ...result,
-        refuted: {
-          dropped: 0,
-          kept: result.findings.size,
-          stopped: { reason: 'error', detail: 'it was not run — the review itself did not finish.' },
-          usage: Spend.none(),
-          durationMs: 0,
-        },
-      };
+      return this._notRefuted(result, 'error', 'it was not run — the review itself did not finish.');
+    }
+
+    // A call given no budget is a call that fails, and it would fail after
+    // spawning a subprocess and reporting a ceiling nobody can act on. Saying
+    // so costs nothing and reads as what it is.
+    const budget = Refuter.remainingBudget(config.maxCost, result.usage.cost);
+    if (budget === 0) {
+      return this._notRefuted(result, 'cost', 'it was not run — the review used the whole --max-cost ceiling.');
     }
 
     const before = result.findings;
@@ -266,7 +266,7 @@ export class ReviewCommand {
     const pass = await new Refuter(config).refute(before, context, {
       ...(progress && { onEvent: (event) => progress.handle(event) }),
       // What is left of the ceiling, not a second helping of it.
-      maxCost: Refuter.remainingBudget(config.maxCost, result.usage.cost),
+      maxCost: budget,
     });
 
     const findings = pass.rulings.applyTo(before);
@@ -289,6 +289,20 @@ export class ReviewCommand {
         ...(pass.stopped && { stopped: pass.stopped }),
         usage: pass.usage,
         durationMs: pass.durationMs,
+      },
+    };
+  }
+
+  /** A review the pass never ran on, and the reason it did not. */
+  private _notRefuted(result: ReviewResult, reason: StoppedReason['reason'], detail: string): ReviewResult {
+    return {
+      ...result,
+      refuted: {
+        dropped: 0,
+        kept: result.findings.size,
+        stopped: { reason, detail },
+        usage: Spend.none(),
+        durationMs: 0,
       },
     };
   }

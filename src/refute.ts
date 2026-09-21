@@ -478,7 +478,13 @@ export class Refuter {
     // of nothing contains nothing is the easiest waste here to avoid.
     if (findings.isEmpty) return { rulings: RulingSet.none(), usage: Spend.none(), durationMs: 0, model };
 
-    const ceilings = new Ceilings(this._config.maxSteps, options.maxCost ?? this._config.maxCost);
+    // Built from the configured ceiling, not from what this call may spend.
+    // The two differ when the caller passes the remainder of a shared budget,
+    // and the message this produces is read by a person who set `--max-cost`
+    // once: naming the leftover as "the ceiling" would report a number they
+    // never chose. The remainder still binds the call — it goes to
+    // `harnessOptions` below — it just does not name itself in the answer.
+    const ceilings = new Ceilings(this._config.maxSteps, this._config.maxCost);
     /**
      * Usage as it accrues, keyed by message id.
      *

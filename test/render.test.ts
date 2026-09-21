@@ -392,13 +392,24 @@ describe('the footer line about the second pass', () => {
 });
 
 describe('a recommendation the second pass undercut', () => {
-  test('says it was lowered, not that it was raised', () => {
+  test('names the level it came down from, not what the model said', () => {
     const before = new FindingSet([finding({ severity: 'high' })]);
-    const verdict = Verdict.from('block', before).afterRefute(before, new FindingSet());
+    const verdict = Verdict.from('approve', before).afterRefute(before, new FindingSet());
     const out = plain().review('Summary.', new Map(), verdict, { ...footer, refuted: { dropped: 1, kept: 0 } });
     expect(out).toContain('APPROVE');
     expect(out).toContain('lowered from "block"');
-    expect(out).not.toContain('raised from');
+  });
+
+  test('a verdict can be lowered and still raised, and says both', () => {
+    // Lowered from block because the high is gone; still above the model's
+    // approve because the medium is not.
+    const before = new FindingSet([finding({ severity: 'high' }), finding({ severity: 'medium', line: 2 })]);
+    const after = new FindingSet([finding({ severity: 'medium', line: 2 })]);
+    const verdict = Verdict.from('approve', before).afterRefute(before, after);
+    const out = plain().review('Summary.', after.bySeverity(), verdict, { ...footer, refuted: { dropped: 1, kept: 1 } });
+    expect(out).toContain('NEEDS WORK');
+    expect(out).toContain('raised from "approve"');
+    expect(out).toContain('lowered from "block"');
   });
 
   test('the summary is marked as predating the drop', () => {

@@ -298,12 +298,15 @@ export class ReviewRenderer {
     if (verdict.raised) {
       lines.push(this._palette.dim(`  raised from "${verdict.reported}" — the findings below do not support it`));
     }
-    if (verdict.lowered) {
-      // The reported level may be absent — the reviewer need not give one,
-      // in which case the level was the findings' floor all along and the
-      // floor is what moved.
-      const from = verdict.reported ? ` from "${verdict.reported}"` : '';
-      lines.push(this._palette.dim(`  lowered${from} — a second pass removed the findings it rested on`));
+    // Named from the level it came down from, not from what the model said:
+    // a verdict can be lowered from `block` and still sit above a `reported`
+    // of `approve`, and both lines are then true at once.
+    if (verdict.loweredFrom) {
+      lines.push(
+        this._palette.dim(
+          `  lowered from "${verdict.loweredFrom}" — a second pass removed the findings it rested on`,
+        ),
+      );
     }
 
     // A recommendation is only as good as what was read to reach it, and an

@@ -50,7 +50,10 @@ export class Ceilings {
   private _cost(): StoppedReason {
     return {
       reason: 'cost',
-      detail: `it reached the ceiling of $${this._maxCost}. Raise --max-cost to let it run longer.`,
+      // Rounded, because this number can be arithmetic rather than a figure
+      // someone typed: what is left of a ceiling after a first call is a
+      // float, and `$0.8765432109999999` reads as a bug in the tool.
+      detail: `it reached the ceiling of $${this._maxCost.toFixed(2)}. Raise --max-cost to let it run longer.`,
     };
   }
 
