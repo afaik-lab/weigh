@@ -90,6 +90,30 @@ export class ProgressReporter {
   }
 
   /**
+   * Announced before a prompt run, which has no diff to describe.
+   *
+   * The same job as `start` above with a different verb, because the two are
+   * different runs: one is handed a change to judge, the other a question to
+   * answer, and a line that said `review` over a question would be wrong about
+   * which of them is happening.
+   */
+  asking(detail: string): void {
+    this._write('ask', this._palette.dim(detail));
+  }
+
+  /**
+   * A blank line, for when the answer starts arriving on stdout.
+   *
+   * The run is no longer searching, it is answering, and a progress line
+   * landing mid-paragraph would splice itself into the output the user is
+   * reading. `done` writes this for a review; a prompt run has no findings to
+   * count, so it just needs the separation.
+   */
+  settled(): void {
+    this._stream.write('\n');
+  }
+
+  /**
    * Announced before the second model call, for the same reason as the first.
    *
    * A refute pass reads files and takes minutes, and without a heading its

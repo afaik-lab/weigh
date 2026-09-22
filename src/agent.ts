@@ -2,6 +2,7 @@ import { query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claud
 import type { AgentConfig } from './config.js';
 import { harnessOptions } from './harness.js';
 import { refreshCatalogue } from './models.js';
+import { Spend, type ReviewUsage } from './usage.js';
 import { capture, createMemoryStore, formatMemories, recall, resolveScope } from './memory/index.js';
 import type { MemoryStore } from './memory/index.js';
 
@@ -18,7 +19,8 @@ export type AgentEvent =
   | { type: 'turn_end' }
   | {
       type: 'done';
-      usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number } | null | undefined;
+      /** Null when the run produced no result message — a ceiling, or a fault. */
+      usage: ReviewUsage | null;
       durationMs: number;
     };
 
@@ -188,13 +190,13 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
     }
   }
 
-  const usage = result
-    ? {
-        inputTokens: result.usage.input_tokens,
-        outputTokens: result.usage.output_tokens,
-        totalTokens: result.usage.input_tokens + result.usage.output_tokens,
-      }
-    : null;
+  // `Spend.fromResult`, the same accounting a review reports, rather than
+  // `result.usage`. That field covers the main loop alone: the SDK makes
+  // auxiliary calls of its own — measured at 80k input tokens through Haiku on
+  // one run — and reading it here produced figures like 10 input tokens for a
+  // run that had just read a six-hundred-line file. It also carries the cost,
+  // which was absent entirely.
+  const usage = result ? Spend.fromResult(result) : null;
 
   const durationMs = Date.now() - startedAt;
   options?.onEvent?.({ type: 'done', usage, durationMs });
@@ -202,9 +204,13 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
 }
 
 /**
- * Retry on 429/5xx — but ONLY if no tool calls have been executed yet.
- * Once a mutating tool (file_write, shell, etc.) has run, replaying the
- * whole agent from the initial prompt would double-execute side effects.
+ * Retry on 429/5xx, and only while no tool has executed yet.
+ *
+ * The guard predates the read-only tool surface, when replaying a run could
+ * repeat a write. Nothing in the request mutates now, so what it buys is
+ * narrower and still worth having: a run that has already read half a
+ * repository has already been paid for, and replaying it from the prompt
+ * spends that again for the same answer.
  */
 export async function runAgentWithRetry(
   config: AgentConfig,

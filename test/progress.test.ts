@@ -76,6 +76,25 @@ describe('what a run looks like while it runs', () => {
     expect(stream.lines[0]).toBe('[0:00]  report\n');
   });
 
+  test('a prompt run is announced as asking, not as reviewing', () => {
+    // Different runs: one is handed a change to judge, the other a question to
+    // answer. A line saying `review` over a question is wrong about which.
+    const clock = { t: 0 };
+    const { stream, progress } = reporter(clock);
+    clock.t = 2_000;
+    progress.asking('claude-sonnet-5 · high effort · /repo');
+    expect(stream.lines[0]).toBe('[0:02]  ask    claude-sonnet-5 · high effort · /repo\n');
+  });
+
+  test('the answer gets a blank line to itself', () => {
+    // A prompt run has no findings to count, so `done` is the wrong closer —
+    // what it needs is separation before prose starts on stdout.
+    const { stream, progress } = reporter({ t: 0 });
+    progress.handle({ type: 'tool_call', name: 'Read', detail: 'a.ts' });
+    progress.settled();
+    expect(stream.lines[1]).toBe('\n');
+  });
+
   test('the second call gets a heading of its own', () => {
     // Without one its reads appear under the review's, as though the review
     // had gone back for more.

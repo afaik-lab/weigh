@@ -25,6 +25,7 @@ import { runDoctor } from './doctor.js';
 import { resolveTarget, type Target } from './target.js';
 import { runReviewCommand } from './review-cli.js';
 import { exitAfterFlush } from './stdout.js';
+import { ProgressReporter } from './progress.js';
 
 // ── Argument parsing ────────────────────────────────────────────────
 // Pre-scan argv for output mode so the catch below can format errors
@@ -115,7 +116,7 @@ try {
 
 if (values.help) {
   console.log(`Usage: nimbus [options] [prompt]
-       nimbus review [--base <ref>] [--head <ref>] [--uncommitted] --dry-run
+       nimbus review [--base <ref>] [--head <ref>] [--uncommitted] [--refute] [--dry-run]
        nimbus memory <status|list|search|clear> [options]
        nimbus sessions <list|prune> [options]
        nimbus config <list|get|set|path> [key] [value]
@@ -123,7 +124,7 @@ if (values.help) {
        nimbus doctor
 
 Options:
-  -p, --prompt <text>       Prompt to send to the agent
+  -p, --prompt <text>       Ask the read-only reviewer a question about the repository
   -j, --json                Output an NDJSON event stream instead of text
   -q, --quiet               No output; exit 0 on success, 1 on error
       --no-session          Disable session persistence for this run. Memories are
@@ -364,6 +365,15 @@ try {
   let hasEmittedText = false;
   let recalled = 0;
   let stored = 0;
+  // The same running commentary a review writes. Without it a prompt run that
+  // greps four times before answering is silent for half a minute, which is
+  // indistinguishable from a hang — the events were already being emitted and
+  // nothing in text mode printed them.
+  const progress = ProgressReporter.for({
+    quiet: Boolean(values.quiet),
+    noProgress: Boolean(values['no-progress']),
+  });
+  progress?.asking(`${config.model} · ${config.effort} effort · ${target.root}`);
   // Warnings raised mid-stream would splice themselves into the middle of the
   // model's output line, so once text is flowing they wait for the end.
   const deferredWarnings: string[] = [];
@@ -375,6 +385,21 @@ try {
       if (event.type === 'memory_recall') recalled = event.count;
       if (event.type === 'memory_capture') stored = event.count;
 
+      // Progress is on stderr, so it runs in NDJSON mode too — `--json | jq`
+      // is unaffected and the user still sees the run happening. In text mode
+      // it stops once the answer starts arriving: the run is no longer
+      // searching, and a line landing mid-paragraph would splice itself into
+      // what is being read. In NDJSON mode nothing is being read, so it does
+      // not stop.
+      if (event.type === 'tool_call' && !hasEmittedText) {
+        const detail = event.args.detail;
+        progress?.handle({
+          type: 'tool_call',
+          name: event.name,
+          ...(typeof detail === 'string' && detail && { detail }),
+        });
+      }
+
       if (values.json) {
         // NDJSON mode: write every event as a JSON line (including turn_end and done)
         process.stdout.write(JSON.stringify(event) + '\n');
@@ -382,6 +407,7 @@ try {
         // Text mode: stream text deltas, insert newline at turn boundaries.
         // Everything else stays off stdout so the output stays pipeable.
         if (event.type === 'text') {
+          if (!hasEmittedText) progress?.settled();
           process.stdout.write(event.delta);
           hasEmittedText = true;
         } else if (event.type === 'turn_end' && hasEmittedText) {
