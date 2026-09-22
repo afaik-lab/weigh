@@ -266,11 +266,17 @@ export class ReviewRenderer {
       const { finding } = suppression;
       lines.push(`${indent}${this._palette.path(`${finding.path}:${finding.line}`)}`);
       for (const line of wrap(finding.title, body)) lines.push(indent + line);
-      // The ground, the reason and the fingerprint on one dim run: what
-      // killed it, the line to check that against, and the name to argue
-      // about it by.
-      const grounds = [suppression.ground, suppression.reason ?? 'no reason given', finding.id];
-      for (const line of packSegments(grounds, body)) lines.push(indent + this._palette.dim(line));
+      // Two dim runs, not one. The ground and the fingerprint are short facts
+      // and pack together; the reason is a sentence and has to wrap.
+      // `packSegments` only ever breaks between segments, so a reason longer
+      // than the measure hangs over the right margin and leaves its separator
+      // dangling at the end of the line.
+      for (const line of packSegments([suppression.ground, finding.id], body)) {
+        lines.push(indent + this._palette.dim(line));
+      }
+      for (const line of wrap(suppression.reason ?? 'No reason given.', body)) {
+        lines.push(line ? indent + this._palette.dim(line) : '');
+      }
     });
     return lines;
   }

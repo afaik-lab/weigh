@@ -338,9 +338,23 @@ describe('what a second pass took out', () => {
     expect(withSuppressed([killed])).toContain(killed.finding.id);
   });
 
+  test('a long reason wraps inside the measure', () => {
+    // packSegments only breaks between segments, so a reason longer than the
+    // measure used to hang over the right margin with its separator dangling.
+    const wordy = new Suppression(
+      finding(),
+      'code',
+      'src/reviewer.ts:57 already guards the zero case with a ternary on the same line as the ' +
+        'division, so the NaN this finding describes is not reachable from any input.',
+    );
+    const out = plain(88).review('Summary.', new Map(), verdictOf(), footer, [wordy]);
+    expect(out).toContain('not reachable from any input');
+    for (const line of out.split('\n')) expect(line.length).toBeLessThanOrEqual(88);
+  });
+
   test('a kill with no reason says so rather than showing a gap', () => {
     const bare = new Suppression(finding(), 'convention', undefined);
-    expect(withSuppressed([bare])).toContain('no reason given');
+    expect(withSuppressed([bare])).toContain('No reason given.');
   });
 
   test('nothing dropped means no section at all', () => {
