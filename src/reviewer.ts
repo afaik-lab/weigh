@@ -507,7 +507,13 @@ export class Reviewer {
     // the one thing they already know and none of the things they do not.
     const stopped = ceiling ?? (result!.subtype === 'success' ? undefined : this._describeStop(result!));
     const output = result ? this._readOutput(result, text) : this._recover(text);
-    const findings = FindingSet.from(output?.findings ?? [], new WorkspaceFiles(context.repo.root)).deduped();
+    // Deduped, then floored. The floor runs before the verdict is formed, so a
+    // finding too uncertain to report is also too uncertain to compel a
+    // recommendation — a `high` the model rated 0.3 should not be the reason a
+    // change is blocked while going unmentioned in the report.
+    const findings = FindingSet.from(output?.findings ?? [], new WorkspaceFiles(context.repo.root))
+      .deduped()
+      .atLeastConfident(this._config.confidenceFloor);
 
     options.onEvent?.({ type: 'done', findings: findings.size });
 

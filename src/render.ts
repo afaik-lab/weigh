@@ -151,6 +151,8 @@ export interface RunFooter {
   stopped?: string;
   /** Times the run was sent back for reading too little. Absent means none. */
   nudges?: number;
+  /** Findings the confidence floor withheld, when it withheld any. */
+  withheld?: { count: number; floor: number };
   /** What a refute pass did, when one ran. Absent means none did. */
   refuted?: {
     dropped: number;
@@ -259,7 +261,10 @@ export class ReviewRenderer {
   private _suppressed(suppressed: readonly Suppression[]): string[] {
     const indent = '  ';
     const body = this._width - indent.length;
-    const lines = [this._heading('suppressed', `${suppressed.length} dropped`), ''];
+    // "not reported" rather than "dropped": these arrive from two places now,
+    // a refute pass that argued one away and a confidence floor that withheld
+    // one without arguing at all. The ground on each line says which.
+    const lines = [this._heading('suppressed', `${suppressed.length} not reported`), ''];
 
     suppressed.forEach((suppression, i) => {
       if (i > 0) lines.push('');
@@ -434,6 +439,19 @@ export class ReviewRenderer {
    * never argued with — the first is a gap in the answer, the second is only
    * a second opinion that did not arrive.
    */
+  /**
+   * One line on the confidence floor, or nothing when it withheld nothing.
+   *
+   * Silent when the floor is 0 or everything cleared it — a row saying "0
+   * withheld" on every clean review is noise, and the floor is a number the
+   * user set, so they already know it is there.
+   */
+  private _withheld(withheld: RunFooter['withheld']): string {
+    if (!withheld?.count) return '';
+    const findings = `${withheld.count} finding${withheld.count === 1 ? '' : 's'}`;
+    return `${findings} below the ${withheld.floor.toFixed(2)} confidence floor · listed above`;
+  }
+
   private _refuted(refuted: RunFooter['refuted']): string {
     if (!refuted) return '';
     const total = refuted.dropped + refuted.kept;
@@ -472,6 +490,9 @@ export class ReviewRenderer {
       // Only when it did stop, and above `reported` — what a review is worth
       // depends first on whether it finished.
       ['stopped', f.stopped ?? ''],
+      // Before `refuted`, because it happens first: the floor is the reviewer's
+      // bar on its own output, and the pass is a second opinion on what clears it.
+      ['withheld', this._withheld(f.withheld)],
       ['refuted', this._refuted(f.refuted)],
       [
         'reported',

@@ -99,6 +99,7 @@ try {
       'max-steps': { type: 'string' },
       'max-cost': { type: 'string' },
       'coverage-floor': { type: 'string' },
+      'confidence-floor': { type: 'string' },
       refute: { type: 'boolean', default: false },
       effort: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
@@ -140,6 +141,9 @@ Options:
       --max-steps <n>       Maximum number of agent steps
       --max-cost <n>        Maximum cost in dollars
       --coverage-floor <n>  Share of changed files a review must open (0 disables)
+      --confidence-floor <n>
+                            Confidence a finding needs to be reported. What falls
+                            below is shown as suppressed, not dropped (0 disables)
       --refute              Put the findings to a second call that tries to kill them.
                             Fewer false positives, roughly twice the calls
       --effort <level>      Reasoning depth: low | medium | high | xhigh | max
@@ -240,6 +244,9 @@ if (positionals[0] === 'review') {
         ...(values.effort !== undefined && { effort: parseEffort(values.effort) }),
         ...(values['coverage-floor'] !== undefined && {
           coverageFloor: parseShare('--coverage-floor', values['coverage-floor']),
+        }),
+        ...(values['confidence-floor'] !== undefined && {
+          confidenceFloor: parseShare('--confidence-floor', values['confidence-floor']),
         }),
         refute: Boolean(values.refute),
         uncommitted: Boolean(values.uncommitted),

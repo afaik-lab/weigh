@@ -70,6 +70,13 @@ export interface AgentConfig {
    * 0 disables the floor; 1 demands every one.
    */
   coverageFloor: number;
+  /**
+   * Confidence a finding needs before it is reported. 0 reports every one.
+   *
+   * Withheld findings are kept and shown as suppressed, not deleted — the
+   * point of a floor you set by hand is being able to see what fell below it.
+   */
+  confidenceFloor: number;
   sessionDir: string;
   sessionEnabled: boolean;
   /** Keep only the newest N transcripts; 0 keeps every one. */
@@ -175,6 +182,12 @@ const DEFAULTS: AgentConfig = {
   // every branch. Deleted, binary and generated files are excluded from the
   // denominator, so this is a share of what could actually inform the review.
   coverageFloor: 0.6,
+  // Off. Every other default here is a judgement nimbus is entitled to make;
+  // this one is not. A confidence floor says which of the model's own doubts
+  // are worth acting on, and that threshold has to be set against findings
+  // from the repository it will run on — a number picked here would be a
+  // guess applied to everyone.
+  confidenceFloor: 0,
   // Resolved lazily below — the default must follow NIMBUS_HOME, and a literal
   // here would write transcripts into whatever repo you happened to run in.
   sessionDir: '',
@@ -349,6 +362,12 @@ export function loadConfigDetailed(
   // than merely strict, and would send every run back twice for nothing.
   if (config.coverageFloor > 1) {
     warnings.push(`NIMBUS_COVERAGE_FLOOR must be between 0 and 1, got: ${config.coverageFloor}`);
+  }
+
+  // A floor above 1 is not strictness, it is a review that reports nothing:
+  // the schema caps confidence at 1, so every finding would fall below it.
+  if (config.confidenceFloor > 1) {
+    warnings.push(`NIMBUS_CONFIDENCE_FLOOR must be between 0 and 1, got: ${config.confidenceFloor}`);
   }
 
   const embedder = EMBEDDER_DEFAULTS[config.memory.oss.embeddingProvider];

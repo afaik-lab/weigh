@@ -26,6 +26,7 @@ export interface ReviewOptions {
   maxSteps?: number;
   maxCost?: number;
   coverageFloor?: number;
+  confidenceFloor?: number;
   effort?: Effort;
   /**
    * Put the findings to a second call that tries to kill them.
@@ -121,6 +122,7 @@ export class ReviewCommand {
       ...(this._options.maxSteps !== undefined && { maxSteps: this._options.maxSteps }),
       ...(this._options.maxCost !== undefined && { maxCost: this._options.maxCost }),
       ...(this._options.coverageFloor !== undefined && { coverageFloor: this._options.coverageFloor }),
+      ...(this._options.confidenceFloor !== undefined && { confidenceFloor: this._options.confidenceFloor }),
       ...(this._options.effort !== undefined && { effort: this._options.effort }),
     });
   }
@@ -206,12 +208,14 @@ export class ReviewCommand {
       ...(result.stopped && { stopped: result.stopped }),
       summary: result.summary,
       findings: result.findings.toJSON(),
-      // Only when a pass ran. An always-present empty array would say a second
-      // pass looked and found nothing to drop, which is a different claim.
-      ...(result.refuted && {
-        refuted: result.refuted,
+      // Whenever something was taken out, by either hand. `refuted` is separate
+      // and stays absent unless a pass ran: an always-present empty block would
+      // say a second pass looked and found nothing, which is a different claim
+      // from nobody having looked.
+      ...(result.findings.suppressed.length > 0 && {
         suppressed: result.findings.suppressed.map((s) => s.toJSON()),
       }),
+      ...(result.refuted && { refuted: result.refuted }),
       coverage: {
         changed: result.coverage.changedCount,
         opened: result.coverage.opened,
@@ -270,6 +274,10 @@ export class ReviewCommand {
     });
 
     const findings = pass.rulings.applyTo(before);
+    // What this pass took, not what the set carries: the confidence floor has
+    // already put its own withheld findings in there, and counting those as
+    // refute kills would credit the second call with work it never did.
+    const dropped = findings.suppressed.length - before.suppressed.length;
     return {
       ...result,
       findings,
@@ -284,7 +292,7 @@ export class ReviewCommand {
       usage: Spend.merge(result.usage, pass.usage),
       durationMs: result.durationMs + pass.durationMs,
       refuted: {
-        dropped: findings.suppressed.length,
+        dropped,
         kept: findings.size,
         ...(pass.stopped && { stopped: pass.stopped }),
         usage: pass.usage,
@@ -309,6 +317,8 @@ export class ReviewCommand {
 
   /** Layout lives in ReviewRenderer; this only supplies the facts. */
   private _render(context: ReviewContext, result: ReviewResult): string {
+    const config = this._config();
+    const withheld = result.findings.suppressed.filter((s) => s.ground === 'confidence').length;
     const footer: RunFooter = {
       coverage: result.coverage.describe(),
       coverageRatio: result.coverage.ratio,
@@ -317,6 +327,7 @@ export class ReviewCommand {
       channel: result.channel,
       ...(result.stopped && { stopped: result.stopped.detail }),
       nudges: result.nudges,
+      ...(withheld > 0 && { withheld: { count: withheld, floor: config.confidenceFloor } }),
       ...(result.refuted && {
         refuted: {
           dropped: result.refuted.dropped,

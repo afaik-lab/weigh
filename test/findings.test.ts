@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   CodeAnchor,
+  Suppression,
   Verdict,
   strictJsonSchema,
   Finding,
@@ -383,6 +384,43 @@ describe('the schema as a provider must receive it', () => {
     // over an absent `verdict` would be worse than the failure this fixes.
     const parsed = reviewOutputSchema.safeParse({ findings: [], summary: 'Nothing to say.' });
     expect(parsed.success).toBe(true);
+  });
+});
+
+describe('the confidence floor', () => {
+  const set = (...confidences: number[]) =>
+    new FindingSet(confidences.map((confidence, i) => Finding.from(reported({ confidence, line: i + 1 }), files(FILE))));
+
+  test('a floor of zero is no floor, and the same set comes back', () => {
+    const before = set(0.2, 0.9);
+    expect(before.atLeastConfident(0)).toBe(before);
+  });
+
+  test('what falls below is withheld, not deleted', () => {
+    // The floor is a number someone guessed at, and the only way to tell
+    // whether they guessed well is to see what fell below it.
+    const after = set(0.3, 0.9).atLeastConfident(0.5);
+    expect(after.size).toBe(1);
+    expect(after.suppressed).toHaveLength(1);
+    expect(after.suppressed[0]!.ground).toBe('confidence');
+  });
+
+  test('the reason names both numbers, so the floor can be judged', () => {
+    const [withheld] = set(0.3).atLeastConfident(0.5).suppressed;
+    expect(withheld!.reason).toBe('the reviewer rated it 0.30, below the 0.50 floor');
+  });
+
+  test('a finding exactly at the floor clears it', () => {
+    expect(set(0.5).atLeastConfident(0.5).size).toBe(1);
+  });
+
+  test('it adds to whatever was already suppressed rather than replacing it', () => {
+    const before = new FindingSet(
+      [Finding.from(reported({ confidence: 0.3 }), files(FILE))],
+      [new Suppression(Finding.from(reported({ line: 2 }), files(FILE)), 'code', 'already dead')],
+    );
+    const after = before.atLeastConfident(0.5);
+    expect(after.suppressed.map((s) => s.ground)).toEqual(['code', 'confidence']);
   });
 });
 

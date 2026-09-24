@@ -57,6 +57,8 @@ export const SETTINGS: readonly Setting[] = [
     describe: 'How hard the model thinks before it answers.' },
   { key: 'coverageFloor', env: 'NIMBUS_COVERAGE_FLOOR', type: 'number',
     describe: 'Share of readable changed files to open before reporting. 0 disables.' },
+  { key: 'confidenceFloor', env: 'NIMBUS_CONFIDENCE_FLOOR', type: 'number',
+    describe: 'Confidence a finding needs to be reported. 0 reports every one.' },
   { key: 'systemPrompt', type: 'string', describe: 'Reviewer instructions.' },
   { key: 'name', type: 'string', describe: 'Display name.' },
   { key: 'outputMode', type: 'enum', values: ['text', 'json', 'quiet'],

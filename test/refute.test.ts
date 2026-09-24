@@ -351,7 +351,8 @@ describe('carrying what was killed', () => {
     // lose the account of what is missing.
     const after = apply(kill(first!.id));
     expect(after.deduped().suppressed).toHaveLength(1);
-    expect(after.atLeastConfident(0.9).suppressed).toHaveLength(1);
+    // A floor nothing falls below, so the only suppression is the kill.
+    expect(after.atLeastConfident(0.5).suppressed).toHaveLength(1);
   });
 
   test('size and isEmpty count survivors, not the dead', () => {

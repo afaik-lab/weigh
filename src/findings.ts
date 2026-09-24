@@ -557,9 +557,19 @@ export class Finding {
  * absent so a consumer never has to tell "no reason given" from "this build
  * did not have the field".
  */
+/**
+ * What took a finding out of a review.
+ *
+ * The three refute grounds, plus the one thing that removes a finding without
+ * arguing with it: the reviewer's own confidence, measured against a floor the
+ * user set. Kept in one type because the accounting is the same either way —
+ * a finding is gone, and the report has to say by whose hand.
+ */
+export type SuppressionGround = Ground | 'confidence';
+
 export interface SuppressionJson {
   finding: ReturnType<Finding['toJSON']>;
-  ground: Ground;
+  ground: SuppressionGround;
   reason: string | null;
 }
 
@@ -575,8 +585,8 @@ export interface SuppressionJson {
 export class Suppression {
   constructor(
     readonly finding: Finding,
-    /** Narrow by construction — one of GROUNDS, never "I was not convinced". */
-    readonly ground: Ground,
+    /** A refute ground, or `confidence` when a floor withheld it. */
+    readonly ground: SuppressionGround,
     /** One line a human can check the ground against, when the pass gave one. */
     readonly reason: string | undefined,
   ) {}
@@ -641,12 +651,37 @@ export class FindingSet implements Iterable<Finding> {
     return new FindingSet([...best.values()], this._suppressed);
   }
 
-  /** Drops anything the reviewer is not sure enough about to be worth saying. */
+  /**
+   * Withholds anything the reviewer is not sure enough about to be worth saying.
+   *
+   * The withheld findings are kept, not deleted, and for the same reason a
+   * refuted one is: a finding that vanishes between the model and the report
+   * is indistinguishable from one that was never written. That matters more
+   * here than it does for a kill, because this floor is a number the user
+   * guessed at — and the only way to tell whether they guessed well is to see
+   * what fell below it.
+   *
+   * A floor of 0 withholds nothing and is the default. The threshold is not
+   * ours to pick: it wants real findings to be set against.
+   */
   atLeastConfident(floor: number): FindingSet {
-    return new FindingSet(
-      this.findings.filter((f) => f.confidence >= floor),
-      this._suppressed,
-    );
+    if (floor <= 0) return this;
+
+    const kept: Finding[] = [];
+    const withheld: Suppression[] = [];
+    for (const finding of this.findings) {
+      if (finding.confidence >= floor) kept.push(finding);
+      else {
+        withheld.push(
+          new Suppression(
+            finding,
+            'confidence',
+            `the reviewer rated it ${finding.confidence.toFixed(2)}, below the ${floor.toFixed(2)} floor`,
+          ),
+        );
+      }
+    }
+    return new FindingSet(kept, [...this._suppressed, ...withheld]);
   }
 
   ranked(): Finding[] {

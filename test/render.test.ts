@@ -357,6 +357,16 @@ describe('what a second pass took out', () => {
     expect(withSuppressed([bare])).toContain('No reason given.');
   });
 
+  test('a withheld finding reads as withheld, not as argued away', () => {
+    // Two hands take findings out now. The ground on each line is what says
+    // which, and the heading can no longer call all of them dropped.
+    const low = new Suppression(finding(), 'confidence', 'the reviewer rated it 0.30, below the 0.50 floor');
+    const out = withSuppressed([low]);
+    expect(out).toContain('1 not reported');
+    expect(out).toContain('confidence');
+    expect(out).toContain('below the 0.50 floor');
+  });
+
   test('nothing dropped means no section at all', () => {
     expect(withSuppressed([])).not.toContain('suppressed');
   });
@@ -364,6 +374,28 @@ describe('what a second pass took out', () => {
   test('the survivors are still rendered in full above it', () => {
     const out = withSuppressed([killed]);
     expect(out.indexOf('Integer overflow')).toBeLessThan(out.indexOf('suppressed'));
+  });
+});
+
+describe('the footer line about the confidence floor', () => {
+  const withWithheld = (withheld: RunFooter['withheld']) =>
+    render(plain(), 'Summary.', [finding()], withheld ? { withheld } : {});
+
+  test('nothing withheld, nothing said', () => {
+    // A row reading "0 withheld" on every clean review is noise, and the floor
+    // is a number the user set — they know it is there.
+    expect(withWithheld(undefined)).not.toContain('withheld');
+    expect(withWithheld({ count: 0, floor: 0.5 })).not.toContain('withheld');
+  });
+
+  test('says how many fell below, and below what', () => {
+    const out = withWithheld({ count: 2, floor: 0.5 });
+    expect(out).toContain('2 findings below the 0.50 confidence floor');
+    expect(out).toContain('listed above');
+  });
+
+  test('one finding is not "1 findings"', () => {
+    expect(withWithheld({ count: 1, floor: 0.4 })).toContain('1 finding below');
   });
 });
 

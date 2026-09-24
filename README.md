@@ -61,6 +61,7 @@ echo 'MEM0_API_KEY=m0-...' >> ~/.nimbus/.env   # hosted Mem0, nothing else to ru
 nimbus review --base main                     # review the branch
 nimbus review --uncommitted                   # review the working tree as it stands
 nimbus review --base main --refute            # put the findings to a second call
+nimbus review --base main --confidence-floor 0.5   # withhold what the model is unsure of
 nimbus review --base main --json | jq .findings
 nimbus review --base main --dry-run           # what a review would be handed, no model call
 nimbus review --base main --dry-run --json | jq .estimate
@@ -190,6 +191,38 @@ honest about the diff, not flattering about the run.
 coverage   read 5 of 5 changed files
 reported   via the review schema · sent back once for coverage
 ```
+
+### The confidence floor
+
+Every finding carries the model's own estimate that it is real. `--confidence-floor`
+(or `NIMBUS_CONFIDENCE_FLOOR`) sets how sure it has to be before the finding is reported.
+
+It withholds rather than deletes. What falls below the floor is listed in the same
+suppressed section a refuted finding lands in, with the number it was rated and the number
+it missed:
+
+```
+── suppressed ──────────────────────────────────────────── 2 not reported ──
+
+  src/cart.ts:1
+  Race between the cache write and the invalidation
+  confidence · 358f1eade1576846
+  the reviewer rated it 0.35, below the 0.50 floor
+
+withheld   2 findings below the 0.50 confidence floor · listed above
+```
+
+That is the point of it. The floor is a number you guessed at, and the only way to tell
+whether you guessed well is to see what fell below it — a floor that silently deleted
+findings would hide the evidence you need to set it.
+
+**The default is `0`, which reports everything.** Every other default in nimbus is a
+judgement it is entitled to make; this one is not. Which of a model's doubts are worth
+acting on depends on the repository, so run a few reviews, read what comes back at 0.4 and
+0.5, and then set it.
+
+The floor is applied before the verdict is formed, so a finding too uncertain to report is
+also too uncertain to block a merge.
 
 ### A second opinion on the findings
 
@@ -442,6 +475,7 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | `NIMBUS_MAX_COST` | `1.0` |
 | `NIMBUS_EFFORT` | `high` — `low`, `medium`, `high`, `xhigh`, `max` |
 | `NIMBUS_COVERAGE_FLOOR` | `0.6` — share of readable changed files a review must open; `0` disables |
+| `NIMBUS_CONFIDENCE_FLOOR` | `0` — confidence a finding needs to be reported; what falls below is shown as suppressed |
 | `NIMBUS_SESSIONS` | `1` — set `0` to stop writing transcripts |
 | `NIMBUS_SESSION_DIR` | `~/.nimbus/sessions` |
 | `NIMBUS_SESSION_RETENTION` | `0` — keep every transcript |
