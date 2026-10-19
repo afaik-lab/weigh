@@ -1,0 +1,72 @@
+import type { Finding } from '../findings.js';
+import type { Outcome } from './outcome.js';
+import { RECONCILED, type ReconciledJson, type ReconciledStatus } from './schema.js';
+
+/** The order the statuses are reported in: what still stands, before what does not. */
+const ORDER: readonly ReconciledStatus[] = ['open', 'superseded', 'unverified', 'fixed'];
+
+/** One review set against the one before it. */
+export class Reconciliation {
+  constructor(
+    /** The id of the review this was compared against. */
+    readonly against: string,
+    /** When that review was, ISO 8601. */
+    readonly at: string,
+    private readonly _outcomes: readonly Outcome[],
+    private readonly _fresh: readonly Finding[],
+  ) {}
+
+  /** What became of each finding the last review reported. */
+  get outcomes(): readonly Outcome[] {
+    return this._outcomes;
+  }
+
+  /**
+   * Findings reported for the first time this run.
+   *
+   * A restatement is not new. It carries a new fingerprint, because the code it
+   * names has changed, but the problem is one the last review already made —
+   * and counting it twice would say this run found something it did not.
+   */
+  get fresh(): readonly Finding[] {
+    return this._fresh;
+  }
+
+  /** Nothing carried over and nothing new: there is no comparison to print. */
+  get isEmpty(): boolean {
+    return this._outcomes.length === 0 && this._fresh.length === 0;
+  }
+
+  count(status: ReconciledStatus): number {
+    return this._outcomes.filter((o) => o.status === status).length;
+  }
+
+  /** Outcomes in report order: what still stands first, then what was closed. */
+  ordered(): Outcome[] {
+    return [...this._outcomes].sort(
+      (a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.finding.compare(b.finding),
+    );
+  }
+
+  /** `1 still open · 2 fixed · 1 new`, leaving out whatever is zero. */
+  describe(): string {
+    const labels: Record<ReconciledStatus, string> = {
+      open: 'still open',
+      superseded: 'superseded',
+      unverified: 'unverified',
+      fixed: 'fixed',
+    };
+    const parts = RECONCILED.filter((s) => this.count(s) > 0).map((s) => `${this.count(s)} ${labels[s]}`);
+    if (this._fresh.length) parts.push(`${this._fresh.length} new`);
+    return parts.join(' · ');
+  }
+
+  toJSON(): ReconciledJson {
+    return {
+      against: this.against,
+      at: this.at,
+      outcomes: this.ordered().map((o) => o.toJSON()),
+      new: this._fresh.map((f) => f.id),
+    };
+  }
+}

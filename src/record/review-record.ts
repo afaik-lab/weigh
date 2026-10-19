@@ -55,6 +55,7 @@ export class ReviewRecord {
         suppressed: result.findings.suppressed.map((s) => s.toJSON()),
       }),
       ...(result.refuted && { refuted: { ...result.refuted } }),
+      ...(result.reconciled && { reconciled: result.reconciled.toJSON() }),
       coverage: {
         changed: result.coverage.changedCount,
         opened: result.coverage.opened,

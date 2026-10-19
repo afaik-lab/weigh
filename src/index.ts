@@ -73,6 +73,8 @@ export { ReviewCommand, runReviewCommand } from './review-cli.js';
 export { Reviewer, CoverageLedger, ReviewOutputParser } from './reviewer.js';
 export { RECORD_VERSION, ReviewRecord, ReviewStore, StoredReview, reviewRecordSchema } from './record/index.js';
 export type { ReviewRecordJson } from './record/index.js';
+export { RECONCILED, Outcome, Reconciliation, outcomeSchema, reconciledSchema } from './reconcile/index.js';
+export type { OutcomeJson, ReconciledJson, ReconciledStatus } from './reconcile/index.js';
 export { RefuteBrief, RefuteOutcome, Refuter, RulingSet } from './refute.js';
 export { Ceilings } from './ceilings.js';
 export { Spend } from './usage.js';

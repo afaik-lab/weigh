@@ -61,17 +61,23 @@ export class ReviewStore {
   }
 
   /**
-   * The most recent review of a repository, if there is one.
+   * The most recent review of a repository, or of one branch of it.
    *
    * By id rather than by mtime: the id is when the run started, and that is
    * the order reconciliation means by "the last review". A file touched since
    * is still the review it was.
+   *
+   * A branch narrows it, because reconciling one branch's findings against
+   * another's would report fixes that are only a different change. Narrowed, it
+   * reads records newest-first until one matches rather than loading them all.
    */
-  latest(target: string): StoredReview | undefined {
-    // `.at(-1)` rather than `ids[ids.length - 1]`: it is typed `string |
-    // undefined`, so the empty case is one the compiler makes us answer.
-    const id = this.ids(target).at(-1);
-    return id ? StoredReview.read(join(this.dirFor(target), `${id}.json`)) : undefined;
+  latest(target: string, branch?: string): StoredReview | undefined {
+    const dir = this.dirFor(target);
+    for (const id of this.ids(target).reverse()) {
+      const review = StoredReview.read(join(dir, `${id}.json`));
+      if (branch === undefined || review.repo.branch === branch) return review;
+    }
+    return undefined;
   }
 
   /**

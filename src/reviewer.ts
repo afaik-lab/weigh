@@ -14,6 +14,7 @@ import { harnessOptions } from './harness.js';
 import { Ceilings, type StoppedReason } from './ceilings.js';
 import { Spend, type MessageSpend, type ReviewUsage } from './usage.js';
 import type { ReviewEvent } from './events.js';
+import type { Reconciliation } from './reconcile/index.js';
 import type { RefutePass } from './refute.js';
 
 /**
@@ -228,6 +229,13 @@ export type { ReviewUsage };
 export type { StoppedReason };
 
 export interface ReviewResult {
+  /**
+   * What became of the last review's findings, when there was a last review.
+   *
+   * Set by the command rather than by the loop, for the same reason `refuted`
+   * is: the loop knows what it found, not what the run before it found.
+   */
+  reconciled?: Reconciliation;
   /**
    * What the review is reporting — and, on `findings.suppressed`, what a
    * refute pass took out of it.

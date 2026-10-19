@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { GROUNDS, reportedFindingSchema } from '../findings.js';
+import { reconciledSchema } from '../reconcile/schema.js';
 
 /**
  * The shape a stored review has on disk.
@@ -78,6 +79,8 @@ export const reviewRecordSchema = z.object({
   }),
   run: z.record(z.string(), z.unknown()),
   refuted: z.record(z.string(), z.unknown()).optional(),
+  /** This review set against the one before it. Absent when there was none. */
+  reconciled: reconciledSchema.optional(),
 });
 
 export type ReviewRecordJson = z.infer<typeof reviewRecordSchema>;

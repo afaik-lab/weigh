@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Finding, FindingSet, StaticFiles, Suppression, Verdict, type ReportedFinding } from '../src/findings.js';
+import { Outcome, Reconciliation } from '../src/reconcile/index.js';
 import { Palette, ReviewRenderer, ellipsise, packSegments, wrap, type RunFooter } from '../src/render.js';
 
 const PATH = 'src/total.ts';
@@ -475,5 +476,78 @@ describe('a recommendation the second pass undercut', () => {
   test('a pass that dropped nothing leaves the summary alone', () => {
     const out = render(plain(), 'Summary.', [finding()], { refuted: { dropped: 0, kept: 1 } });
     expect(out).not.toContain('Written before');
+  });
+});
+
+describe('this review against the last one', () => {
+  const since = (outcomes: Outcome[], fresh: Finding[] = []) =>
+    new Reconciliation('2026-10-18T09-00-00-000Z-a1b2', '2026-10-18T09:00:00.000Z', outcomes, fresh);
+
+  /** `review()` with a reconciliation attached. */
+  const withSince = (reconciliation: Reconciliation, findings: Finding[] = []) =>
+    plain().review(
+      'A summary.',
+      groups(...findings),
+      verdictOf(...findings),
+      footer,
+      [],
+      reconciliation,
+    );
+
+  test('each outcome carries its status, its location and the reason', () => {
+    const out = withSince(since([new Outcome(finding(), 'fixed', 'total.ts is no longer in the tree')]));
+    expect(out).toContain('since the last review');
+    expect(out).toContain('1 fixed');
+    expect(out).toContain('fixed');
+    expect(out).toContain(`${PATH}:3`);
+    expect(out).toContain('no longer in the tree');
+  });
+
+  test('a state name a reader would have to translate is a sentence instead', () => {
+    const out = withSince(since([new Outcome(finding(), 'open', 'the code it points at is unchanged')]));
+    expect(out).toContain('still open');
+  });
+
+  test('a restated finding points at the number this report gave it', () => {
+    // The pointer and the index are numbered from the same list, so they
+    // cannot disagree about which finding "#1" is.
+    const restated = finding({ title: 'still truncating' });
+    const out = withSince(
+      since([new Outcome(finding(), 'superseded', 'the code it pointed at changed', restated)]),
+      [restated],
+    );
+    expect(out).toContain('superseded');
+    expect(out).toContain('→ #1');
+  });
+
+  test('an outcome with nothing in this run to point at gets no pointer', () => {
+    const out = withSince(since([new Outcome(finding(), 'unverified', 'this run did not open it')]));
+    expect(out).toContain('unverified');
+    expect(out).not.toContain('→ #');
+  });
+
+  test('a clean review before this one still says so', () => {
+    // Heading plus nothing reads as a bug, and "the last one found nothing" is
+    // the context for everything above being new.
+    const out = withSince(since([], [finding()]), [finding()]);
+    expect(out).toContain('1 new');
+    expect(out).toContain('The last review reported no findings, so every finding above is new.');
+  });
+
+  test('no last review, no section', () => {
+    expect(render(plain(), 'A summary.', [finding()])).not.toContain('since the last review');
+  });
+
+  test('every line fits the terminal, however narrow', () => {
+    const outcome = new Outcome(
+      finding(),
+      'unverified',
+      'the code it rested on changed, and this run did not open src/total.ts',
+    );
+    for (const columns of [40, 60, 100]) {
+      const out = plain(columns).review('A summary.', groups(), verdictOf(), footer, [], since([outcome]));
+      const widest = Math.max(...out.split('\n').map((l) => l.length));
+      expect(widest).toBeLessThanOrEqual(Math.max(48, Math.min(96, columns)));
+    }
   });
 });

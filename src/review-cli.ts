@@ -216,6 +216,11 @@ export class ReviewCommand {
     return code;
   }
 
+  /** Stderr, where it is visible without being part of the report. */
+  private _warn(message: string): void {
+    if (!this._options.quiet) process.stderr.write(`Warning: ${message}\n`);
+  }
+
   /**
    * Writes the review where a later run can find it, and returns the path.
    *
@@ -230,9 +235,7 @@ export class ReviewCommand {
     try {
       return new ReviewStore().save(record);
     } catch (err: any) {
-      if (!this._options.quiet) {
-        process.stderr.write(`Warning: review not saved — ${err?.message ?? err}\n`);
-      }
+      this._warn(`review not saved — ${err?.message ?? err}`);
       return undefined;
     }
   }
@@ -357,6 +360,7 @@ export class ReviewCommand {
       result.verdict,
       footer,
       result.findings.suppressed,
+      result.reconciled,
     );
   }
 }

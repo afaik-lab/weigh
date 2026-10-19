@@ -368,11 +368,11 @@ NIMBUS_SESSIONS=0 nimbus review        # the same, for every run
 nimbus config path                     # reviews  ~/.nimbus/reviews
 ```
 
-Three things need a review that outlives its run, and none of them exist yet: telling on the
-next run which findings were fixed, naming a finding from a review you have already read, and
-refuting one without re-running it. Each is keyed to the finding's fingerprint, which is a
-function of the code the finding points at — so a stored finding is the same finding by name,
-and that is what the record exists to preserve.
+Three things need a review that outlives its run, and none of them are built yet: handing the
+next review of this branch what this one found, naming a finding from a review you have already
+read, and refuting one without re-running it. Each is keyed to the finding's fingerprint, which
+is a function of the code the finding points at, so a stored finding is the same finding by name.
+That is what the record exists to preserve.
 
 It lives under `~/.nimbus` rather than the cache beside the worktrees. A clone can be deleted
 and fetched again; a review is the only copy of what a run found.
@@ -561,6 +561,11 @@ src/
     review-record.ts  one review, on its way to disk or to --json
     stored-review.ts  one read back: its findings, by the numbers the report used
     store.ts      where reviews live, and how one is found by id
+    index.ts      what the rest of nimbus imports
+  reconcile/      the vocabulary for one review against the last one
+    schema.ts     the shape a stored review carries a comparison in
+    outcome.ts    one prior finding, and what a later review found of it
+    reconciliation.ts  the whole comparison: outcomes, what is new, counts
     index.ts      what the rest of nimbus imports
   memory/
     types.ts      backend-neutral MemoryStore contract

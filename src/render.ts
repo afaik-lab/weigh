@@ -8,6 +8,15 @@
  * other without parsing prose.
  */
 import type { Finding, Severity, Suppression, Verdict, VerdictLevel } from './findings.js';
+import type { Outcome, Reconciliation, ReconciledStatus } from './reconcile/index.js';
+
+/** How a status reads on the page. `open` is a sentence, not a state name. */
+const RECONCILED_LABEL: Record<ReconciledStatus, string> = {
+  open: 'still open',
+  superseded: 'superseded',
+  unverified: 'unverified',
+  fixed: 'fixed',
+};
 
 /** Below this share of changed files read, a recommendation is qualified. */
 const LOW_COVERAGE = 0.5;
@@ -206,6 +215,8 @@ export class ReviewRenderer {
     footer: RunFooter,
     /** What a refute pass took out, listed after what survived it. */
     suppressed: readonly Suppression[] = [],
+    /** This review against the last one, when there was a last one. */
+    reconciled?: Reconciliation,
   ): string {
     // Numbered once, here, so the index and the detail below cannot disagree
     // about which finding is #3.
@@ -250,6 +261,7 @@ export class ReviewRenderer {
     }
 
     if (suppressed.length) out.push(...this._suppressed(suppressed), '');
+    if (reconciled) out.push(...this._reconciled(reconciled, numbered), '');
 
     out.push(...this._footer(footer));
     return out.join('\n') + '\n';
@@ -291,6 +303,89 @@ export class ReviewRenderer {
       }
     });
     return lines;
+  }
+
+  /**
+   * This review against the last one.
+   *
+   * After the findings, because what is wrong now comes before what used to be
+   * wrong — but before the footer, because this is about the code and the
+   * footer is about the run. Each line carries the reason behind its status: a
+   * bare "fixed" is a claim, and the reader has to be able to disagree with it.
+   *
+   * The pointer is the number in *this* report, taken from the same numbering
+   * the index uses, so "still open → #2" and "#2" below cannot disagree about
+   * which finding they mean.
+   */
+  private _reconciled(reconciled: Reconciliation, numbered: ReadonlyArray<[number, Finding]>): string[] {
+    const indent = '  ';
+    const label = Math.max(...Object.values(RECONCILED_LABEL).map((l) => l.length));
+    const gutter = indent.length + label + 2;
+    const outcomes = reconciled.ordered();
+    const lines = [this._heading('since the last review', reconciled.describe()), ''];
+
+    // The last review reported nothing, so there is nothing to have become of
+    // anything. A heading over an empty space reads as a bug, and the fact
+    // itself is worth a line: a clean review before this one is context for
+    // whatever is above.
+    if (outcomes.length === 0) {
+      const said = reconciled.fresh.length
+        ? 'The last review reported no findings, so every finding above is new.'
+        : 'The last review reported no findings.';
+      for (const line of wrap(said, this._width - indent.length)) {
+        lines.push(indent + this._palette.dim(line));
+      }
+      return lines;
+    }
+
+    // Sized to the paths it actually holds, not to the widest one allowed. A
+    // fixed column pads a short path out to 34 and charges the title for it.
+    const locationWidth = Math.min(
+      34,
+      Math.max(...outcomes.map((o) => `${o.finding.path}:${o.finding.line}`.length)),
+    );
+
+    for (const outcome of outcomes) {
+      const { finding } = outcome;
+      const pointer = this._pointer(outcome, numbered);
+      const where = ellipsise(`${finding.path}:${finding.line}`, locationWidth, 'tail');
+      const title = ellipsise(finding.title, Math.max(8, this._width - gutter - locationWidth - 2 - pointer.length));
+      lines.push(
+        indent +
+          this._status(outcome, RECONCILED_LABEL[outcome.status].padEnd(label)) +
+          '  ' +
+          this._palette.path(where.padEnd(locationWidth)) +
+          '  ' +
+          title +
+          (pointer ? this._palette.dim(pointer) : ''),
+      );
+      for (const line of wrap(outcome.reason, this._width - gutter)) {
+        lines.push(' '.repeat(gutter) + this._palette.dim(line));
+      }
+    }
+    return lines;
+  }
+
+  /** `  → #2`, when this run reported the same problem and numbered it. */
+  private _pointer(outcome: Outcome, numbered: ReadonlyArray<[number, Finding]>): string {
+    const restated = outcome.restatedAs;
+    if (!restated) return '';
+    const entry = numbered.find(([, f]) => f.id === restated.id);
+    return entry ? `  → #${entry[0]}` : '';
+  }
+
+  /**
+   * A status, coloured by what it means for the reader.
+   *
+   * A fix is good news and reads as it. Anything still standing is painted by
+   * the finding's own severity, because that is what it costs to leave. An
+   * `unverified` is dim: it is the absence of an answer, and colouring it would
+   * give it a weight it has not earned.
+   */
+  private _status(outcome: Outcome, text: string): string {
+    if (outcome.status === 'fixed') return this._palette.good(text);
+    if (outcome.status === 'unverified') return this._palette.dim(text);
+    return this._palette.severity(outcome.finding.severity, text);
   }
 
   /** `BLOCK · 1 high, 2 medium` — the recommendation, and what it rests on. */
