@@ -128,8 +128,10 @@ Options:
   -p, --prompt <text>       Ask the read-only reviewer a question about the repository
   -j, --json                Output an NDJSON event stream instead of text
   -q, --quiet               No output; exit 0 on success, 1 on error
-      --no-session          Disable session persistence for this run. Memories are
-                            still written, but without a session to attribute them to
+      --no-session          Keep no record of this run. On a prompt, that is the
+                            transcript — memories are still written, without a
+                            session to attribute them to. On a review, it is the
+                            stored review, which later runs reconcile against
       --resume <file>       Continue a previous session (.sessions/*.jsonl)
       --repo <path>         Repository to review (default: the working directory)
       --base <ref>          Compare against this ref (default: the repo's default branch)
@@ -254,6 +256,7 @@ if (positionals[0] === 'review') {
         json: Boolean(values.json),
         quiet: Boolean(values.quiet),
         noProgress: Boolean(values['no-progress']),
+        noSession: Boolean(values['no-session']),
       }),
     );
   } catch (err) {

@@ -15,8 +15,10 @@ export type MemoryBackend = 'platform' | 'oss' | 'disabled';
  *               the long-term axis.
  * - `agentId` — which agent wrote it, so several agents can share one user
  *               namespace without bleeding into each other.
- * - `runId`   — the session. Mirrors the JSONL session file so a memory can be
- *               traced back to the conversation that produced it.
+ * - `runId`   — the run. On a prompt it is the JSONL session file's name, so a
+ *               memory can be traced back to the conversation that produced it;
+ *               on a review it is the review's own id, which exists whether or
+ *               not anything was written to disk.
  */
 export interface MemoryScope {
   userId: string;

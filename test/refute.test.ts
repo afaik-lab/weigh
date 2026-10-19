@@ -47,6 +47,7 @@ function context(over: Partial<ReviewContext['repo']> = {}): ReviewContext {
   return {
     repo: {
       root: '/repo',
+      target: '/repo',
       branch: 'feat/total',
       base: 'main',
       baseSha: 'abcdef1234567890',

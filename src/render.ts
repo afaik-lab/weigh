@@ -169,6 +169,13 @@ export interface RunFooter {
   base: string;
   baseSha: string;
   head: string;
+  /**
+   * Where the review was written, when it was kept.
+   *
+   * On the page because it is how anyone reaches this review again — to refute
+   * it later, or to correct a finding in it. Absent when nothing was written.
+   */
+  saved?: string;
 }
 
 /**
@@ -509,6 +516,10 @@ export class ReviewRenderer {
         }`,
       ],
       ['reviewed', `${f.base} ${f.baseSha.slice(0, 8)} → ${f.head}`],
+      // Last, and a whole path: it is the one line here meant to be copied
+      // rather than read, so it is not folded into the run line beside the
+      // numbers.
+      ['saved', f.saved ?? ''],
     ].filter(([, value]) => value !== '') as Array<[string, string]>;
     // Wrapped with a hanging indent like everything else: the run line is the
     // longest thing nimbus prints, and a terminal narrower than it would fold

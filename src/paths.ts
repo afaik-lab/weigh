@@ -37,6 +37,14 @@ export const paths = {
   envFile: () => join(nimbusHome(), '.env'),
   /** JSONL transcripts, one per invocation. */
   sessions: () => join(nimbusHome(), 'sessions'),
+  /**
+   * Stored reviews, as JSON, one directory per repository.
+   *
+   * Here and not under the cache. A worktree or a clone can be deleted and
+   * rebuilt from the repository; a review is the only copy of what a run found,
+   * and corrections are keyed to the findings in it.
+   */
+  reviews: () => join(nimbusHome(), 'reviews'),
   /** Disposable checkouts of the code under review. */
   workspaces: () => join(nimbusCache(), 'workspaces'),
   /** Clones of repositories we have no local copy of. */

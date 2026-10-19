@@ -71,6 +71,8 @@ export { buildContext, renderContext } from './context.js';
 export type { ReviewContext, ContextFile, ContextInput } from './context.js';
 export { ReviewCommand, runReviewCommand } from './review-cli.js';
 export { Reviewer, CoverageLedger, ReviewOutputParser } from './reviewer.js';
+export { RECORD_VERSION, ReviewRecord, ReviewStore, StoredReview, reviewRecordSchema } from './record/index.js';
+export type { ReviewRecordJson } from './record/index.js';
 export { RefuteBrief, RefuteOutcome, Refuter, RulingSet } from './refute.js';
 export { Ceilings } from './ceilings.js';
 export { Spend } from './usage.js';

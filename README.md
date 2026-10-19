@@ -88,8 +88,8 @@ nimbus --repo ~/code/other-project "What changed on this branch?"
 
 It reads, searches and answers. It cannot change a file, run a command or fetch a URL, so
 *"fix the lint errors"* gets you a patch to apply yourself — the tools to apply it do not
-exist in the request. This path is the one that carries sessions and memory; `nimbus review`
-carries neither.
+exist in the request. This path is the one that carries transcripts and memory; a review keeps
+a [stored review](#stored-reviews) instead, and no memory yet.
 
 What it is doing goes to stderr while it does it, and stops when the answer starts:
 
@@ -311,8 +311,9 @@ first attempt already read.
 ## Sessions
 
 A prompt run appends a verbatim transcript to `~/.nimbus/sessions/<timestamp>.jsonl` — one JSON
-object per message. **`nimbus review` writes none**: the review path has no session code, so
-`--no-session` is a no-op on it. This is separate from memory and serves a different purpose:
+object per message. A review writes no transcript; it writes a [stored review](#stored-reviews)
+instead, and `--no-session` suppresses that. This is separate from memory and serves a different
+purpose:
 
 | | Session JSONL | Memory (Mem0) |
 |---|---|---|
@@ -353,6 +354,34 @@ outside:
 {"type":"session","id":"2026-09-12T13-46-26-039Z","path":"~/.nimbus/sessions/2026-09-12T13-46-26-039Z.jsonl"}
 ```
 
+## Stored reviews
+
+Every review is written to `~/.nimbus/reviews/<repo>/<id>.json`, where `<id>` is the run's own
+name and `<repo>` is the repository it was about. The file is exactly what `--json` prints, plus
+that id and a timestamp — one shape, because two serialisations of one review would drift and
+nothing would notice until something read the wrong one.
+
+```bash
+nimbus review --base main              # … and the footer says where it was saved
+nimbus review --base main --no-session # run it, keep no record
+NIMBUS_SESSIONS=0 nimbus review        # the same, for every run
+nimbus config path                     # reviews  ~/.nimbus/reviews
+```
+
+Three things need a review that outlives its run, and none of them exist yet: telling on the
+next run which findings were fixed, naming a finding from a review you have already read, and
+refuting one without re-running it. Each is keyed to the finding's fingerprint, which is a
+function of the code the finding points at — so a stored finding is the same finding by name,
+and that is what the record exists to preserve.
+
+It lives under `~/.nimbus` rather than the cache beside the worktrees. A clone can be deleted
+and fetched again; a review is the only copy of what a run found.
+
+The id is minted when the run starts and does not come from the file, so a review has a name
+whether or not anything was written — and `--no-session` costs you the record without costing
+the run its identity. Reviews are not pruned: `sessionRetention` is about transcripts, and
+silently deleting the thing a later run reconciles against is not a default anyone wants.
+
 ## Memory
 
 A prompt run remembers across sessions. Before it, the most relevant memories for the current
@@ -371,7 +400,7 @@ Memories are keyed on three axes:
 |---|---|---|
 | `userId` | who the agent works for (default `$USER`) | the long-term axis — crosses every session |
 | `agentId` | which agent wrote it (default `nimbus`) | several agents can share a user without bleeding into each other |
-| `runId` | the session id, matching the `~/.nimbus/sessions/*.jsonl` filename | every memory traces back to the transcript that produced it |
+| `runId` | the run id — a `~/.nimbus/sessions/*.jsonl` filename on a prompt, the review's own id on a review | every memory traces back to the run that produced it |
 
 Memory never takes a run down. A backend that is unreachable or unconfigured warns once on
 stderr and the agent carries on without it.
@@ -490,7 +519,7 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | `OPENROUTER_API_KEY` | *(oss backend — Mem0 fact extraction only)* |
 | `GH_TOKEN` | *(falls back to the `gh` CLI keyring)* |
 | `LINEAR_API_KEY` | *(spec assessment is skipped without it)* |
-| `NIMBUS_HOME` | `~/.nimbus` — config, credentials, sessions |
+| `NIMBUS_HOME` | `~/.nimbus` — config, credentials, sessions, stored reviews |
 | `NIMBUS_CACHE_DIR` | `~/.nimbus/cache` — worktrees, clones, model catalogue; safe to delete |
 
 ## Layout
@@ -516,7 +545,7 @@ src/
   render.ts       how a finished review reads on a terminal
   progress.ts     what the run is doing, while it does it, on stderr
   stdout.ts       writes that survive a pipe
-  paths.ts        where config, credentials, sessions and cache live
+  paths.ts        where config, credentials, sessions, reviews and cache live
   config.ts       layering, credentials, derived defaults
   settings.ts     the settings table every other part is derived from
   config-cli.ts   `nimbus config <verb>`
@@ -527,6 +556,12 @@ src/
   memory-cli.ts   `nimbus memory <verb>`
   session-cli.ts  `nimbus sessions <verb>`
   quiet.ts        silences a dependency banner that corrupts stdout
+  record/         a review after its run — written down, and found again
+    schema.ts     the shape a stored review has on disk
+    review-record.ts  one review, on its way to disk or to --json
+    stored-review.ts  one read back: its findings, by the numbers the report used
+    store.ts      where reviews live, and how one is found by id
+    index.ts      what the rest of nimbus imports
   memory/
     types.ts      backend-neutral MemoryStore contract
     platform.ts   hosted Mem0 adapter

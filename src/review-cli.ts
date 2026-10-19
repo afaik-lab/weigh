@@ -5,6 +5,7 @@ import { buildContext, renderContext, type ReviewContext } from './context.js';
 import { collectDiff, resolveCommit, workingState } from './diff.js';
 import type { Severity } from './findings.js';
 import { readProfile } from './profile.js';
+import { ReviewRecord, ReviewStore } from './record/index.js';
 import { Reviewer, type ReviewResult } from './reviewer.js';
 import { Refuter } from './refute.js';
 import { Spend } from './usage.js';
@@ -39,6 +40,13 @@ export interface ReviewOptions {
   quiet?: boolean;
   /** Skip the running commentary on stderr. `--quiet` implies it. */
   noProgress?: boolean;
+  /**
+   * Keep no record of this review on disk. Mirrors the prompt path's flag.
+   *
+   * The run is still named: the id is minted whether or not anything is
+   * written, so the file stays the record and never becomes the identity.
+   */
+  noSession?: boolean;
 }
 
 /**
@@ -159,6 +167,9 @@ export class ReviewCommand {
 
   private async _review(context: ReviewContext): Promise<number> {
     const config = this._config();
+    // Minted before the call, so a run that stops early is still a run with a
+    // name — and so the id never depends on what the model did.
+    const runId = ReviewRecord.newId();
     const progress = ProgressReporter.for({
       ...(this._options.quiet !== undefined && { quiet: this._options.quiet }),
       ...(this._options.noProgress !== undefined && { noProgress: this._options.noProgress }),
@@ -182,6 +193,12 @@ export class ReviewCommand {
     const result = refuting ? await this._refute(context, config, reviewed, progress) : reviewed;
     if (refuting) progress?.handle({ type: 'done', findings: result.findings.size });
 
+    // Written before anything is printed, and in every output mode. The record
+    // is not a presentation of the review — it is the review, and `--quiet`
+    // asks for no output rather than for no run.
+    const record = new ReviewRecord(runId, context, result);
+    const saved = this._save(record, config);
+
     // A review that stopped on its ceilings is not a review that passed. It
     // still prints everything it computed — coverage, spend, whatever findings
     // it reached — but a caller gating on the exit code must not read an
@@ -192,45 +209,32 @@ export class ReviewCommand {
     // still runs, so a caller using it as a gate gets the same answer.
     if (this._options.quiet) return code;
     if (this._options.json) {
-      await writeOut(JSON.stringify(this._asJson(context, result)) + '\n');
+      await writeOut(JSON.stringify(record.toJSON()) + '\n');
       return code;
     }
-    await writeOut(this._render(context, result));
+    await writeOut(this._render(context, result, saved));
     return code;
   }
 
-  private _asJson(context: ReviewContext, result: ReviewResult): Record<string, unknown> {
-    return {
-      repo: context.repo,
-      verdict: result.verdict.toJSON(),
-      // Top level, beside the verdict rather than inside `run`: whether the
-      // review finished is the first thing a consumer has to know about it.
-      ...(result.stopped && { stopped: result.stopped }),
-      summary: result.summary,
-      findings: result.findings.toJSON(),
-      // Whenever something was taken out, by either hand. `refuted` is separate
-      // and stays absent unless a pass ran: an always-present empty block would
-      // say a second pass looked and found nothing, which is a different claim
-      // from nobody having looked.
-      ...(result.findings.suppressed.length > 0 && {
-        suppressed: result.findings.suppressed.map((s) => s.toJSON()),
-      }),
-      ...(result.refuted && { refuted: result.refuted }),
-      coverage: {
-        changed: result.coverage.changedCount,
-        opened: result.coverage.opened,
-        unopened: result.coverage.unopened,
-        ratio: result.coverage.ratio,
-      },
-      run: {
-        model: result.model,
-        effort: result.effort,
-        channel: result.channel,
-        nudges: result.nudges,
-        durationMs: result.durationMs,
-        usage: result.usage,
-      },
-    };
+  /**
+   * Writes the review where a later run can find it, and returns the path.
+   *
+   * Nothing downstream may fail because of this. The findings are already in
+   * hand; a record that cannot be written costs the next run its history, not
+   * this one its review. So the reason goes to stderr, where it is visible
+   * without being part of the report — and not at all under `--quiet`, which
+   * promises an exit code and nothing else.
+   */
+  private _save(record: ReviewRecord, config: AgentConfig): string | undefined {
+    if (!config.sessionEnabled || this._options.noSession) return undefined;
+    try {
+      return new ReviewStore().save(record);
+    } catch (err: any) {
+      if (!this._options.quiet) {
+        process.stderr.write(`Warning: review not saved — ${err?.message ?? err}\n`);
+      }
+      return undefined;
+    }
   }
 
   /**
@@ -316,7 +320,7 @@ export class ReviewCommand {
   }
 
   /** Layout lives in ReviewRenderer; this only supplies the facts. */
-  private _render(context: ReviewContext, result: ReviewResult): string {
+  private _render(context: ReviewContext, result: ReviewResult, saved?: string): string {
     const config = this._config();
     const withheld = result.findings.suppressed.filter((s) => s.ground === 'confidence').length;
     const footer: RunFooter = {
@@ -344,6 +348,7 @@ export class ReviewCommand {
       base: context.repo.base,
       baseSha: context.repo.baseSha,
       head: context.repo.uncommitted ? 'working tree' : (context.repo.headSha?.slice(0, 8) ?? '—'),
+      ...(saved && { saved }),
     };
 
     return ReviewRenderer.for(process.stdout).review(

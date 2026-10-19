@@ -66,7 +66,7 @@ export const SETTINGS: readonly Setting[] = [
 
   // ── Sessions ──────────────────────────────────────────────────────
   { key: 'sessionEnabled', env: 'NIMBUS_SESSIONS', type: 'boolean',
-    describe: 'Write a JSONL transcript per run.' },
+    describe: 'Keep a record of each run: a transcript for a prompt, the review itself for a review.' },
   { key: 'sessionDir', env: 'NIMBUS_SESSION_DIR', type: 'string',
     describe: 'Where transcripts are written.' },
   { key: 'sessionRetention', env: 'NIMBUS_SESSION_RETENTION', type: 'number',

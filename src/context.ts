@@ -29,7 +29,17 @@ export interface ContextFile {
 
 export interface ReviewContext {
   repo: {
+    /** Where the review is read from: the workspace, which may be disposable. */
     root: string;
+    /**
+     * The repository the review is *about*, which is not always `root`.
+     *
+     * In worktree mode `root` is a checkout under the cache, keyed to a SHA and
+     * deleted when the run ends. Anything that has to recognise this repository
+     * on a later run — a stored review, a correction, a remembered convention —
+     * keys off this instead.
+     */
+    target: string;
     branch: string | null;
     base: string;
     baseSha: string;
@@ -120,6 +130,7 @@ export function buildContext(input: ContextInput): ReviewContext {
   const context: ReviewContext = {
     repo: {
       root: input.workspace.root,
+      target: input.target.root,
       branch: input.target.branch,
       base: input.diff.base,
       baseSha: input.diff.baseSha,
