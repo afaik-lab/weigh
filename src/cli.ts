@@ -101,6 +101,7 @@ try {
       'coverage-floor': { type: 'string' },
       'confidence-floor': { type: 'string' },
       refute: { type: 'boolean', default: false },
+      fresh: { type: 'boolean', default: false },
       effort: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -148,6 +149,8 @@ Options:
                             below is shown as suppressed, not dropped (0 disables)
       --refute              Put the findings to a second call that tries to kill them.
                             Fewer false positives, roughly twice the calls
+      --fresh               Review as though this branch had never been reviewed:
+                            no findings carried, no outcomes (config: continuation)
       --effort <level>      Reasoning depth: low | medium | high | xhigh | max
   -h, --help                Show this help message
 
@@ -251,6 +254,7 @@ if (positionals[0] === 'review') {
           confidenceFloor: parseShare('--confidence-floor', values['confidence-floor']),
         }),
         refute: Boolean(values.refute),
+        fresh: Boolean(values.fresh),
         uncommitted: Boolean(values.uncommitted),
         dryRun: Boolean(values['dry-run']),
         json: Boolean(values.json),

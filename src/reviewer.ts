@@ -14,7 +14,13 @@ import { harnessOptions } from './harness.js';
 import { Ceilings, type StoppedReason } from './ceilings.js';
 import { Spend, type MessageSpend, type ReviewUsage } from './usage.js';
 import type { ReviewEvent } from './events.js';
-import type { Reconciliation } from './reconcile/index.js';
+import {
+  Continuation,
+  OutcomeSet,
+  continuationOutputSchema,
+  type ContinuationOutput,
+  type Reconciliation,
+} from './reconcile/index.js';
 import type { RefutePass } from './refute.js';
 
 /**
@@ -230,10 +236,11 @@ export type { StoppedReason };
 
 export interface ReviewResult {
   /**
-   * What became of the last review's findings, when there was a last review.
+   * What became of the last review's findings, when this run continued one.
    *
-   * Set by the command rather than by the loop, for the same reason `refuted`
-   * is: the loop knows what it found, not what the run before it found.
+   * Absent on a fresh review, which is not the same as a continuation that
+   * found nothing to say: a reader who cannot tell those apart cannot tell
+   * whether this branch has been looked at before.
    */
   reconciled?: Reconciliation;
   /**
@@ -280,6 +287,13 @@ export interface ReviewResult {
 
 export interface ReviewRunOptions {
   signal?: AbortSignal;
+  /**
+   * The review this one continues, when it continues one.
+   *
+   * Decided by the caller from the stored record, because it is a fact about
+   * which reviews exist rather than anything the loop can see.
+   */
+  continuation?: Continuation;
   /** Overrides the configured model for this run. */
   model?: string;
   /** Overrides the configured effort for this run. */
@@ -363,7 +377,7 @@ export class Reviewer {
    * how to review, the context says what is being reviewed. Both are prompt,
    * and this phase is where their wording actually decides quality.
    */
-  private _instructions(context: ReviewContext): string {
+  private _instructions(context: ReviewContext, continuation?: Continuation): string {
     return [
       'You are reviewing a specific set of changes in a repository you have read-only access to.',
       '',
@@ -408,6 +422,9 @@ export class Reviewer {
       '',
       `Repository root: ${context.repo.root}`,
       'Paths you pass to tools are relative to that root.',
+      // Appended rather than interleaved: the standing instructions are what a
+      // review is, and this is one more thing to do within it.
+      ...(continuation ? [continuation.instructions()] : []),
     ].join('\n');
   }
 
@@ -442,12 +459,16 @@ export class Reviewer {
     const spent = new Map<string, MessageSpend>();
     let ceiling: StoppedReason | undefined;
 
+    const continuation = options.continuation;
     const run = query({
-      prompt: renderContext(context),
+      // The findings it is ruling on go after the change, in the same message:
+      // they are material to read, like the diff, not instructions about how to
+      // read it.
+      prompt: continuation ? `${renderContext(context)}\n\n${continuation.render()}` : renderContext(context),
       options: {
         ...harnessOptions({
           root: context.repo.root,
-          instructions: this._instructions(context),
+          instructions: this._instructions(context, continuation),
           model,
           effort: options.effort ?? this._config.effort,
           maxSteps: this._config.maxSteps,
@@ -464,8 +485,13 @@ export class Reviewer {
         }),
         // The review comes back as a parsed object rather than as prose to
         // be mined for one. The same schema the findings model defines, so
-        // there is no second description of a finding to drift from it.
-        outputFormat: { type: 'json_schema', schema: strictJsonSchema(reviewOutputSchema) },
+        // there is no second description of a finding to drift from it — and
+        // when the run is a continuation, that schema with somewhere to put a
+        // ruling on each finding it was handed.
+        outputFormat: {
+          type: 'json_schema',
+          schema: strictJsonSchema(continuation ? continuationOutputSchema : reviewOutputSchema),
+        },
         abortController: controller,
       },
     });
@@ -514,14 +540,23 @@ export class Reviewer {
     // throwing all of that away to report "exceeded max cost" tells the user
     // the one thing they already know and none of the things they do not.
     const stopped = ceiling ?? (result!.subtype === 'success' ? undefined : this._describeStop(result!));
-    const output = result ? this._readOutput(result, text) : this._recover(text);
+    const output = result ? this._readOutput(result, text, continuation) : this._recover(text);
     // Deduped, then floored. The floor runs before the verdict is formed, so a
     // finding too uncertain to report is also too uncertain to compel a
     // recommendation — a `high` the model rated 0.3 should not be the reason a
     // change is blocked while going unmentioned in the report.
-    const findings = FindingSet.from(output?.findings ?? [], new WorkspaceFiles(context.repo.root))
+    const reported = FindingSet.from(output?.findings ?? [], new WorkspaceFiles(context.repo.root))
       .deduped()
       .atLeastConfident(this._config.confidenceFloor);
+
+    // A continuation was told not to restate what it was handed, so what it
+    // reported is not the whole review. Whatever it did not resolve goes back
+    // in before anything downstream counts findings — the verdict below is
+    // formed from this set, and a carried critical finding has to reach it.
+    const outcomes = continuation
+      ? OutcomeSet.match(this._rulings(output), continuation, reported)
+      : undefined;
+    const findings = outcomes ? outcomes.applyTo(reported) : reported;
 
     options.onEvent?.({ type: 'done', findings: findings.size });
 
@@ -533,6 +568,7 @@ export class Reviewer {
       verdict: stopped ? Verdict.stopped(findings) : Verdict.from(output?.verdict, findings),
       coverage,
       nudges: gate.nudges,
+      ...(outcomes && { reconciled: outcomes.reconciliation() }),
       ...(stopped && { stopped }),
       usage: result ? Spend.fromResult(result) : Spend.fromMessages(spent),
       durationMs: Date.now() - startedAt,
@@ -557,9 +593,10 @@ export class Reviewer {
   private _readOutput(
     result: Extract<SDKMessage, { type: 'result' }>,
     text: string,
+    continuation?: Continuation,
   ): ReviewOutput | undefined {
     const structured = result.subtype === 'success' ? result.structured_output : undefined;
-    if (structured !== undefined) return this._parseStructured(structured);
+    if (structured !== undefined) return this._parseStructured(structured, continuation);
     if (!text) return undefined;
     try {
       return new ReviewOutputParser().parse(text);
@@ -602,9 +639,20 @@ export class Reviewer {
     });
   }
 
+  /**
+   * The rulings a continuation returned, if it returned any.
+   *
+   * Absent whenever the answer came back as prose — a run recovered after a
+   * ceiling has findings but no outcomes, and `OutcomeSet` reads that as
+   * nothing having been ruled on, which carries everything.
+   */
+  private _rulings(output: ReviewOutput | undefined): ContinuationOutput['outcomes'] | undefined {
+    return output && 'outcomes' in output ? (output as ContinuationOutput).outcomes : undefined;
+  }
+
   /** The structured channel is schema-constrained, not schema-guaranteed. */
-  private _parseStructured(data: unknown): ReviewOutput {
-    const parsed = reviewOutputSchema.safeParse(data);
+  private _parseStructured(data: unknown, continuation?: Continuation): ReviewOutput {
+    const parsed = (continuation ? continuationOutputSchema : reviewOutputSchema).safeParse(data);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       throw new Error(

@@ -179,6 +179,14 @@ export interface RunFooter {
   baseSha: string;
   head: string;
   /**
+   * The review this one continued, when it continued one.
+   *
+   * On the page because a continuation's findings are not all its own: some
+   * were carried from the review named here, and a reader judging this report
+   * should be able to go and read that one.
+   */
+  continued?: string;
+  /**
    * Where the review was written, when it was kept.
    *
    * On the page because it is how anyone reaches this review again — to refute
@@ -611,6 +619,7 @@ export class ReviewRenderer {
         }`,
       ],
       ['reviewed', `${f.base} ${f.baseSha.slice(0, 8)} → ${f.head}`],
+      ['continued', f.continued ?? ''],
       // Last, and a whole path: it is the one line here meant to be copied
       // rather than read, so it is not folded into the run line beside the
       // numbers.

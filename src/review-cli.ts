@@ -5,7 +5,8 @@ import { buildContext, renderContext, type ReviewContext } from './context.js';
 import { collectDiff, resolveCommit, workingState } from './diff.js';
 import type { Severity } from './findings.js';
 import { readProfile } from './profile.js';
-import { ReviewRecord, ReviewStore } from './record/index.js';
+import { ReviewRecord, ReviewStore, type StoredReview } from './record/index.js';
+import { Continuation } from './reconcile/index.js';
 import { Reviewer, type ReviewResult } from './reviewer.js';
 import { Refuter } from './refute.js';
 import { Spend } from './usage.js';
@@ -40,6 +41,13 @@ export interface ReviewOptions {
   quiet?: boolean;
   /** Skip the running commentary on stderr. `--quiet` implies it. */
   noProgress?: boolean;
+  /**
+   * Review as though the branch had never been reviewed before.
+   *
+   * The per-run form of `continuation: false`. The record is still written —
+   * this says not to read one, not to stop keeping them.
+   */
+  fresh?: boolean;
   /**
    * Keep no record of this review on disk. Mirrors the prompt path's flag.
    *
@@ -170,12 +178,24 @@ export class ReviewCommand {
     // Minted before the call, so a run that stops early is still a run with a
     // name — and so the id never depends on what the model did.
     const runId = ReviewRecord.newId();
+    // Read before the review runs, and necessarily before this one is saved:
+    // `latest` would otherwise hand back the record we are about to write.
+    const continuation = this._continuation(context, config);
     const progress = ProgressReporter.for({
       ...(this._options.quiet !== undefined && { quiet: this._options.quiet }),
       ...(this._options.noProgress !== undefined && { noProgress: this._options.noProgress }),
     });
     progress?.start(
-      `${context.totals.files} file(s) against ${context.repo.base} · ${config.model} · ${config.effort} effort`,
+      [
+        `${context.totals.files} file(s) against ${context.repo.base}`,
+        `${config.model} · ${config.effort} effort`,
+        // Worth saying before the run rather than after: it changes what the
+        // model is asked for, and a reader watching a review of a branch they
+        // have reviewed before should see which one it is standing on.
+        ...(continuation
+          ? [`continuing ${continuation.prior.id} · ${continuation.findings.length} finding(s) to rule on`]
+          : []),
+      ].join(' · '),
     );
 
     // `done` writes the blank line that separates the progress from the
@@ -189,6 +209,7 @@ export class ReviewCommand {
 
     const reviewed = await new Reviewer(config).review(context, {
       ...(progress && { onEvent: relay }),
+      ...(continuation && { continuation }),
     });
     const result = refuting ? await this._refute(context, config, reviewed, progress) : reviewed;
     if (refuting) progress?.handle({ type: 'done', findings: result.findings.size });
@@ -214,6 +235,42 @@ export class ReviewCommand {
     }
     await writeOut(this._render(context, result, saved));
     return code;
+  }
+
+  /**
+   * The review this run continues, if it continues one.
+   *
+   * Switched off, the store is not even read: a fresh review is one that does
+   * not know what came before, and reading a record it has been told to ignore
+   * would only produce a warning nobody asked for.
+   */
+  private _continuation(context: ReviewContext, config: AgentConfig): Continuation | undefined {
+    if (this._options.fresh || !config.continuation) return undefined;
+    return Continuation.from(this._prior(context), context);
+  }
+
+  /**
+   * The last review of this branch, when there is one.
+   *
+   * Keyed to the branch rather than to the repository: another branch's
+   * findings are about a different change. Whether it is usable as a baseline
+   * is `Continuation.from`'s judgement, not this method's — all this does is
+   * find the most recent candidate.
+   *
+   * Reading is not writing, so `--no-session` does not suppress it. That flag
+   * says to keep no record of *this* run.
+   */
+  private _prior(context: ReviewContext): StoredReview | undefined {
+    const branch = context.repo.branch;
+    if (!branch) return undefined;
+    try {
+      return new ReviewStore().latest(context.repo.target, branch);
+    } catch (err: any) {
+      // A record that cannot be read costs this run its comparison, not its
+      // review.
+      this._warn(`could not read the last review — ${err?.message ?? err}`);
+      return undefined;
+    }
   }
 
   /** Stderr, where it is visible without being part of the report. */
@@ -351,6 +408,7 @@ export class ReviewCommand {
       base: context.repo.base,
       baseSha: context.repo.baseSha,
       head: context.repo.uncommitted ? 'working tree' : (context.repo.headSha?.slice(0, 8) ?? '—'),
+      ...(result.reconciled && { continued: result.reconciled.against }),
       ...(saved && { saved }),
     };
 

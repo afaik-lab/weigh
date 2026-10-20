@@ -7,13 +7,19 @@
  * in, and the whole reason 2.1 anchored a finding's identity to the code rather
  * than to a line number or the model's wording.
  *
- * Who produces it is the continuation review: a second review of a branch is
- * handed the findings the last one left and rules on them in the same call that
- * reports new ones. Nothing here judges — a deterministic pass over the tree was
- * built for that and dropped, because it could not see a defect fixed anywhere
- * but where it was reported.
+ * The answer comes from the continuation review: `Continuation` decides whether
+ * this run is one and tells the model what it is ruling on, `OutcomeSet` joins
+ * the answer back to the findings and keeps whatever was not resolved in front
+ * of the reader, and `Reconciliation` is what the report and the record carry.
+ *
+ * A deterministic pass over the tree was built for this first and dropped. It
+ * could not see a defect fixed anywhere but where it was reported, and a second
+ * mechanism that defers to the model whenever they disagree is maintenance paid
+ * to be overruled.
  */
-export { RECONCILED, outcomeSchema, reconciledSchema } from './schema.js';
-export type { OutcomeJson, ReconciledJson, ReconciledStatus } from './schema.js';
+export { RECONCILED, continuationOutputSchema, outcomeSchema, reconciledSchema, reportedOutcomeSchema } from './schema.js';
+export type { ContinuationOutput, OutcomeJson, ReconciledJson, ReconciledStatus, ReportedOutcome } from './schema.js';
+export { Continuation } from './continuation.js';
 export { Outcome } from './outcome.js';
+export { OutcomeSet } from './outcome-set.js';
 export { Reconciliation } from './reconciliation.js';

@@ -1,0 +1,284 @@
+import { describe, expect, test } from 'bun:test';
+import type { ReviewContext } from '../src/context.js';
+import {
+  Finding,
+  FindingSet,
+  StaticFiles,
+  Suppression,
+  Verdict,
+  type ReportedFinding,
+} from '../src/findings.js';
+import type { RepoProfile } from '../src/profile.js';
+import { ReviewRecord, StoredReview } from '../src/record/index.js';
+import { Continuation, OutcomeSet, type ReportedOutcome } from '../src/reconcile/index.js';
+import { CoverageLedger, type ReviewResult } from '../src/reviewer.js';
+import { Spend } from '../src/usage.js';
+
+const PATH = 'total.js';
+const FILE = [
+  'export function total(items) {',
+  '  let sum = 0;',
+  '  for (const i of items) sum += parseInt(i.price) * i.qty;',
+  '  return sum;',
+  '}',
+].join('\n');
+
+function reported(over: Partial<ReportedFinding> = {}): ReportedFinding {
+  return {
+    severity: 'high',
+    category: 'correctness',
+    title: 'parseInt() truncates decimal prices',
+    body: 'Prices with cents are silently floored, so the total is wrong.',
+    path: PATH,
+    line: 3,
+    evidence: [{ path: PATH, line: 3, snippet: '  for (const i of items) sum += parseInt(i.price) * i.qty;' }],
+    confidence: 0.9,
+    suggestion: 'Use Number(i.price), or keep prices as numbers at the boundary.',
+    ...over,
+  };
+}
+
+const finding = (over: Partial<ReportedFinding> = {}) =>
+  Finding.from(reported(over), new StaticFiles({ [PATH]: FILE }));
+
+/** The same line, edited. A finding anchored here is a different finding. */
+const MOVED = FILE.replace('i.qty;', 'item.qty;');
+const movedFinding = (over: Partial<ReportedFinding> = {}) =>
+  Finding.from(reported(over), new StaticFiles({ [PATH]: MOVED }));
+
+const profile: RepoProfile = {
+  languages: ['javascript'],
+  packageManager: 'bun',
+  testFramework: null,
+  testConvention: '*.test.js',
+  scripts: {},
+  conventions: [],
+  sources: ['package.json'],
+};
+
+function context(over: Partial<ReviewContext['repo']> = {}): ReviewContext {
+  return {
+    repo: {
+      root: '/workspace',
+      target: '/code/app',
+      branch: 'feat/total',
+      base: 'main',
+      baseSha: 'abcdef1234567890',
+      headSha: '1234567890abcdef',
+      mergeBase: 'aaaaaaaaaaaaaaaa',
+      uncommitted: false,
+      ...over,
+    },
+    workspace: { mode: 'in-place', reason: 'clean tree', submodules: [] },
+    profile,
+    files: [],
+    diff: '',
+    totals: { files: 1, additions: 1, deletions: 1 },
+    estimate: { chars: 0, approxTokens: 0, filesOmitted: 0 },
+  };
+}
+
+function result(findings: FindingSet, over: Partial<ReviewResult> = {}): ReviewResult {
+  return {
+    findings,
+    summary: 'One problem in the total.',
+    verdict: Verdict.from(undefined, findings),
+    coverage: new CoverageLedger([PATH]),
+    nudges: 0,
+    usage: Spend.none(),
+    durationMs: 1,
+    model: 'claude-sonnet-5',
+    effort: 'high',
+    channel: 'structured',
+    ...over,
+  };
+}
+
+/** A stored review, through the serialisation a real one goes through. */
+function stored(
+  findings: Finding[],
+  repo: Partial<ReviewContext['repo']> = {},
+  over: Partial<ReviewResult> = {},
+): StoredReview {
+  const record = new ReviewRecord(
+    'run-1',
+    context(repo),
+    result(new FindingSet(findings), over),
+    new Date('2026-10-18T09:00:00.000Z'),
+  );
+  return StoredReview.parse(JSON.stringify(record.toJSON()));
+}
+
+const continuing = () => Continuation.from(stored([finding()]), context())!;
+
+describe('what makes a review a continuation', () => {
+  test('the last review of this branch, against the same comparison', () => {
+    const it = Continuation.from(stored([finding()]), context());
+    expect(it).toBeDefined();
+    expect(it!.prior.id).toBe('run-1');
+    expect(it!.findings.map((f) => f.id)).toEqual([finding().id]);
+  });
+
+  test('no prior review is a fresh review', () => {
+    expect(Continuation.from(undefined, context())).toBeUndefined();
+  });
+
+  test("another branch's findings are about another change", () => {
+    expect(Continuation.from(stored([finding()], { branch: 'feat/other' }), context())).toBeUndefined();
+  });
+
+  test('a detached HEAD has no branch to be a continuation of', () => {
+    expect(Continuation.from(stored([finding()], { branch: null }), context({ branch: null }))).toBeUndefined();
+  });
+
+  test('a review that stopped on its ceilings is not a baseline', () => {
+    // It never finished forming the list, so a finding missing from it means
+    // nothing at all.
+    const prior = stored([finding()], {}, { stopped: { reason: 'cost', detail: 'It hit the ceiling.' } });
+    expect(Continuation.from(prior, context())).toBeUndefined();
+  });
+
+  test('a review of the working tree has no commit to have been reviewed', () => {
+    expect(Continuation.from(stored([finding()], { uncommitted: true }), context())).toBeUndefined();
+  });
+
+  test('a base or merge base that moved changes the comparison itself', () => {
+    // "Gone from the diff" is not "fixed".
+    expect(Continuation.from(stored([finding()], { base: 'develop' }), context())).toBeUndefined();
+    expect(Continuation.from(stored([finding()], { mergeBase: 'bbbbbbbbbbbbbbbb' }), context())).toBeUndefined();
+  });
+
+  test('a predecessor that found nothing leaves nothing to rule on', () => {
+    expect(Continuation.from(stored([]), context())).toBeUndefined();
+  });
+});
+
+describe('what the review is handed', () => {
+  test('each finding under the fingerprint it has to copy back', () => {
+    const brief = continuing().render();
+    expect(brief).toContain(`## ${finding().id}`);
+    expect(brief).toContain(`${PATH}:3`);
+    expect(brief).toContain('high · correctness · confidence 0.90');
+    expect(brief).toContain('Evidence it cited:');
+  });
+
+  test('including the fix it proposed, unlike the refute brief', () => {
+    // Different question: a refuter is deciding whether to believe the claim,
+    // this review is deciding whether the change answered it.
+    expect(continuing().render()).toContain('Fix it proposed: Use Number(i.price)');
+  });
+
+  test('the instructions name every ruling it may give', () => {
+    const instructions = continuing().instructions();
+    for (const status of ['open', 'superseded', 'fixed', 'unverified', 'outcomes']) {
+      expect(instructions).toContain(status);
+    }
+    expect(instructions).toContain('Do not report them again as findings');
+  });
+});
+
+describe('joining the rulings back to the findings', () => {
+  const ruling = (over: Partial<ReportedOutcome> = {}): ReportedOutcome => ({
+    fingerprint: finding().id,
+    status: 'fixed',
+    reason: 'line 3 now uses Number()',
+    evidence: [{ path: PATH, line: 3, snippet: '  for (const i of items) sum += Number(i.price) * i.qty;' }],
+    ...over,
+  });
+
+  const match = (rulings: ReportedOutcome[] | undefined, reportedNow: Finding[] = []) =>
+    OutcomeSet.match(rulings, continuing(), new FindingSet(reportedNow));
+
+  test('a fix that cites the code that fixed it takes the finding out', () => {
+    const set = match([ruling()]);
+    expect(set.applyTo(new FindingSet([])).size).toBe(0);
+    const [outcome] = set.reconciliation().outcomes;
+    expect(outcome!.status).toBe('fixed');
+    expect(outcome!.toJSON().evidence).toHaveLength(1);
+  });
+
+  test('a fix that cites nothing is not a fix', () => {
+    // Otherwise a finding is deleted on the model's word, with nothing anyone
+    // can check it against.
+    const set = match([ruling({ evidence: [] })]);
+    const [outcome] = set.reconciliation().outcomes;
+    expect(outcome!.status).toBe('unverified');
+    expect(outcome!.reason).toContain('called fixed with nothing cited');
+    expect(set.applyTo(new FindingSet([])).size).toBe(1);
+  });
+
+  test('a fingerprint nobody ruled on is carried, not resolved', () => {
+    const set = match([]);
+    expect(set.reconciliation().outcomes[0]!.status).toBe('unverified');
+    expect(set.reconciliation().outcomes[0]!.reason).toBe('this review did not rule on it');
+    expect(set.applyTo(new FindingSet([])).size).toBe(1);
+  });
+
+  test('a run that produced no rulings at all carries everything', () => {
+    // A continuation that stopped early, or whose answer had to be recovered
+    // from prose. Same reading as a fingerprint left out.
+    const set = match(undefined);
+    expect(set.applyTo(new FindingSet([])).size).toBe(1);
+  });
+
+  test('a finding left open is still reported, in its own words', () => {
+    const set = match([ruling({ status: 'open', reason: 'line 3 is unchanged', evidence: [] })]);
+    const findings = set.applyTo(new FindingSet([]));
+    expect(findings.size).toBe(1);
+    expect([...findings][0]!.title).toBe('parseInt() truncates decimal prices');
+    expect([...findings][0]!.id).toBe(finding().id);
+  });
+
+  test('superseded is matched to the finding that replaced it', () => {
+    // Anchored to the edited line, so it is a different fingerprint — which is
+    // what "superseded" means. A restatement anchored to identical code would
+    // *be* the same finding, title or no title: 2.1 left the wording out of
+    // the identity on purpose.
+    const restated = movedFinding({ line: 3, title: 'parseInt() still truncates' });
+    const set = match([ruling({ status: 'superseded', reason: 'the line moved' })], [restated]);
+    const reconciliation = set.reconciliation();
+    expect(reconciliation.outcomes[0]!.status).toBe('superseded');
+    expect(reconciliation.outcomes[0]!.restatedAs!.id).toBe(restated.id);
+    // Already in the report as a new finding, so it is not carried as well.
+    expect(set.applyTo(new FindingSet([restated])).size).toBe(1);
+    // And not counted as new: the problem is one the last review already made.
+    expect(reconciliation.fresh).toEqual([]);
+  });
+
+  test('superseded by nothing is simply still open', () => {
+    const set = match([ruling({ status: 'superseded', reason: 'the line moved' })]);
+    const [outcome] = set.reconciliation().outcomes;
+    expect(outcome!.status).toBe('open');
+    expect(outcome!.reason).toContain('nothing in this review restates it');
+    expect(set.applyTo(new FindingSet([])).size).toBe(1);
+  });
+
+  test('a finding this review found first is new', () => {
+    const fresh = finding({ category: 'security', line: 4, title: 'unvalidated input' });
+    const set = match([ruling()], [fresh]);
+    expect(set.reconciliation().fresh.map((f) => f.id)).toEqual([fresh.id]);
+  });
+
+  test('a known finding restated anyway is not printed twice', () => {
+    const set = match([ruling({ status: 'open', reason: 'still there', evidence: [] })], [finding()]);
+    expect(set.applyTo(new FindingSet([finding()])).size).toBe(1);
+  });
+
+  test('suppressions survive the merge', () => {
+    const withheld = new Suppression(finding({ line: 4 }), 'confidence', 'below the floor');
+    const merged = match([]).applyTo(new FindingSet([], [withheld]));
+    expect(merged.suppressed).toHaveLength(1);
+  });
+
+  test('a carried finding still compels the recommendation', () => {
+    // The whole reason this class exists. The prompt told the model not to
+    // restate what it was handed, so an unresolved critical finding is absent
+    // from what it reported — and the verdict is computed from the merged set,
+    // not from that.
+    const critical = Finding.from(reported({ severity: 'critical' }), new StaticFiles({ [PATH]: FILE }));
+    const set = OutcomeSet.match(undefined, Continuation.from(stored([critical]), context())!, new FindingSet([]));
+    const findings = set.applyTo(new FindingSet([]));
+    expect(Verdict.from('approve', findings).level).toBe('block');
+    expect(Verdict.from('approve', new FindingSet([])).level).toBe('approve');
+  });
+});

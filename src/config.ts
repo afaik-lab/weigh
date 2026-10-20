@@ -77,6 +77,14 @@ export interface AgentConfig {
    * point of a floor you set by hand is being able to see what fell below it.
    */
   confidenceFloor: number;
+  /**
+   * Whether a review of a branch that has been reviewed before continues it.
+   *
+   * On, a second review is handed the last one's findings and rules on them
+   * instead of restating them. Off, every review is judged on its own: the
+   * record is still written, and nothing reads it.
+   */
+  continuation: boolean;
   sessionDir: string;
   sessionEnabled: boolean;
   /** Keep only the newest N transcripts; 0 keeps every one. */
@@ -188,6 +196,10 @@ const DEFAULTS: AgentConfig = {
   // from the repository it will run on — a number picked here would be a
   // guess applied to everyone.
   confidenceFloor: 0,
+  // On. A review of a branch nobody has reviewed before is unaffected, and one
+  // that has is worth less without it: the reader wants to know what became of
+  // the findings they already read.
+  continuation: true,
   // Resolved lazily below — the default must follow NIMBUS_HOME, and a literal
   // here would write transcripts into whatever repo you happened to run in.
   sessionDir: '',

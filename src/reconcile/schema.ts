@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { evidenceSchema, reviewOutputSchema } from '../findings.js';
 
 /**
  * What a reconciliation says, as a stored review carries it.
@@ -35,6 +36,13 @@ export const outcomeSchema = z.object({
   title: z.string(),
   /** What this run reported in its place, when the claim moved. */
   restatedAs: z.string().optional(),
+  /**
+   * The code the ruling rests on, when it rests on any.
+   *
+   * A fix nobody can point at is a finding deleted on the model's word, so
+   * `fixed` is only accepted with something here — see `OutcomeSet.match`.
+   */
+  evidence: z.array(evidenceSchema).optional(),
 });
 
 export const reconciledSchema = z.object({
@@ -49,3 +57,44 @@ export const reconciledSchema = z.object({
 
 export type OutcomeJson = z.infer<typeof outcomeSchema>;
 export type ReconciledJson = z.infer<typeof reconciledSchema>;
+
+/**
+ * A ruling on one finding the review was handed.
+ *
+ * `reportedOutcomeSchema` is to `Outcome` what `reportedFindingSchema` is to
+ * `Finding`: what the model is allowed to say, before anything has been checked
+ * about it. The fingerprint is how an answer is matched to the finding it is
+ * about, and it is the one string the model has to reproduce exactly.
+ */
+export const reportedOutcomeSchema = z.object({
+  fingerprint: z.string().min(1).describe('The id printed above the finding you are ruling on — copy it exactly'),
+  status: z
+    .enum(RECONCILED)
+    .describe(
+      'open: still there as described. superseded: still there, but the code moved — also report it as a new finding. fixed: this change removed it. unverified: you could not tell.',
+    ),
+  reason: z
+    .string()
+    .min(1)
+    .describe('One line a human can check: name the code that settles it, not your conclusion about it'),
+  evidence: z
+    .array(evidenceSchema)
+    .describe('The lines that justify this ruling — what fixed it, or what shows it standing. Required to call it fixed.'),
+});
+
+/**
+ * What a continuation review returns: the review, plus a ruling on each finding
+ * it was handed.
+ *
+ * One schema rather than a second call. The model is reading the whole change
+ * either way, and asking afterwards whether the last review's findings are
+ * still there would pay a second time for the same reading.
+ */
+export const continuationOutputSchema = reviewOutputSchema.extend({
+  outcomes: z
+    .array(reportedOutcomeSchema)
+    .describe('One entry per finding you were handed, keyed by its fingerprint.'),
+});
+
+export type ReportedOutcome = z.infer<typeof reportedOutcomeSchema>;
+export type ContinuationOutput = z.infer<typeof continuationOutputSchema>;

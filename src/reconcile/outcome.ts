@@ -1,4 +1,4 @@
-import type { Finding } from '../findings.js';
+import type { Evidence, Finding } from '../findings.js';
 import type { OutcomeJson, ReconciledStatus } from './schema.js';
 
 /** One finding from the last review, and what this one found of it. */
@@ -17,6 +17,14 @@ export class Outcome {
      * `unverified` outcome has no restatement precisely because nobody looked.
      */
     readonly restatedAs?: Finding,
+    /**
+     * The code the ruling rests on.
+     *
+     * Empty on most outcomes and never empty on a `fixed` one: a fix is the
+     * only status that takes a finding out of the report, so it is the only one
+     * that has to be checkable without re-running anything.
+     */
+    readonly cited: readonly Evidence[] = [],
   ) {}
 
   /**
@@ -38,6 +46,7 @@ export class Outcome {
       line: this.finding.line,
       title: this.finding.title,
       ...(this.restatedAs && { restatedAs: this.restatedAs.id }),
+      ...(this.cited.length > 0 && { evidence: [...this.cited] }),
     };
   }
 }

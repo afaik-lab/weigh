@@ -61,6 +61,7 @@ echo 'MEM0_API_KEY=m0-...' >> ~/.nimbus/.env   # hosted Mem0, nothing else to ru
 nimbus review --base main                     # review the branch
 nimbus review --uncommitted                   # review the working tree as it stands
 nimbus review --base main --refute            # put the findings to a second call
+nimbus review --base main --fresh             # ignore the last review of this branch
 nimbus review --base main --confidence-floor 0.5   # withhold what the model is unsure of
 nimbus review --base main --json | jq .findings
 nimbus review --base main --dry-run           # what a review would be handed, no model call
@@ -368,11 +369,11 @@ NIMBUS_SESSIONS=0 nimbus review        # the same, for every run
 nimbus config path                     # reviews  ~/.nimbus/reviews
 ```
 
-Three things need a review that outlives its run, and none of them are built yet: handing the
-next review of this branch what this one found, naming a finding from a review you have already
-read, and refuting one without re-running it. Each is keyed to the finding's fingerprint, which
-is a function of the code the finding points at, so a stored finding is the same finding by name.
-That is what the record exists to preserve.
+Three things need a review that outlives its run. One is built — handing the next review of this
+branch what this one found, below — and two are not: naming a finding from a review you have
+already read, and refuting one without re-running it. Each is keyed to the finding's fingerprint,
+which is a function of the code the finding points at, so a stored finding is the same finding by
+name. That is what the record exists to preserve.
 
 It lives under `~/.nimbus` rather than the cache beside the worktrees. A clone can be deleted
 and fetched again; a review is the only copy of what a run found.
@@ -381,6 +382,58 @@ The id is minted when the run starts and does not come from the file, so a revie
 whether or not anything was written — and `--no-session` costs you the record without costing
 the run its identity. Reviews are not pruned: `sessionRetention` is about transcripts, and
 silently deleting the thing a later run reconciles against is not a default anyone wants.
+
+### A second review of the same branch
+
+A branch that has been reviewed before is reviewed differently. The run sees the same full diff —
+coverage is never inherited — plus the findings the last review left standing, and is told to rule
+on each one rather than report it again:
+
+```
+── since the last review ───────────────────────────── 1 still open · 1 fixed ──
+
+  still open  total.js:3  Number() coercion on price lacks test coverage…
+              Number() coercion on line 3 remains without test coverage or
+              documented intent
+  fixed       total.js:8  Division by zero in average() for empty arrays…
+              Guard clause `if (items.length === 0) return 0;` on line 8
+              prevents division by zero before it occurs
+```
+
+| | Means |
+|---|---|
+| `still open` | the defect is still there, as described |
+| `superseded` | still there, but the code moved — reported again as a new finding under a new fingerprint |
+| `fixed` | this change removed it, **and** the review cited the lines that did |
+| `unverified` | the review could not tell, or did not rule on that fingerprint at all |
+
+Only a `fixed` that cites the code which fixed it takes a finding out of the report. Everything
+else is carried back in, in its own words and under its own fingerprint, and that matters more
+than it sounds. The model is told not to restate what it was handed, so a continuation whose
+findings are all known has nothing to report and will answer `approve` — the run above did
+exactly that, and the carried finding is what raised the recommendation to `NEEDS WORK`. Without
+carrying them, a still-open critical defect would print as `APPROVE · nothing to fix`.
+
+A run is a continuation when the last review of the same branch finished, was taken against the
+same base and merge base, and was not a review of the working tree — `--uncommitted` has no commit
+to be a baseline from. Anything else is a fresh review, which is always the safe answer. The
+footer names what it is standing on:
+
+```
+continued  2026-10-19T20-52-32-604Z-c381
+```
+
+`--fresh` forces that fresh review even where a usable record exists, and `continuation` (or
+`NIMBUS_CONTINUATION=0`) does the same for every run. Both only stop a record being *read* — the
+review is still written, so the next run can continue from it:
+
+```bash
+nimbus review --base main --fresh      # judge this branch on its own, once
+NIMBUS_CONTINUATION=0 nimbus review    # judge every branch on its own, always
+```
+
+Worth having while the prompt is being tuned, where two runs of the same branch have to be
+comparable, and anywhere a review is meant to stand on nothing but the change in front of it.
 
 ## Memory
 
@@ -505,6 +558,7 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | `NIMBUS_EFFORT` | `high` — `low`, `medium`, `high`, `xhigh`, `max` |
 | `NIMBUS_COVERAGE_FLOOR` | `0.6` — share of readable changed files a review must open; `0` disables |
 | `NIMBUS_CONFIDENCE_FLOOR` | `0` — confidence a finding needs to be reported; what falls below is shown as suppressed |
+| `NIMBUS_CONTINUATION` | `1` — set `0` to review every run fresh, carrying no findings from the last one |
 | `NIMBUS_SESSIONS` | `1` — set `0` to stop writing transcripts |
 | `NIMBUS_SESSION_DIR` | `~/.nimbus/sessions` |
 | `NIMBUS_SESSION_RETENTION` | `0` — keep every transcript |
@@ -562,8 +616,10 @@ src/
     stored-review.ts  one read back: its findings, by the numbers the report used
     store.ts      where reviews live, and how one is found by id
     index.ts      what the rest of nimbus imports
-  reconcile/      the vocabulary for one review against the last one
-    schema.ts     the shape a stored review carries a comparison in
+  reconcile/      this review against the last one
+    schema.ts     what the model may rule, and how a record carries it
+    continuation.ts  whether this run continues one, and what it is handed
+    outcome-set.ts   joining rulings back to findings, and carrying the rest
     outcome.ts    one prior finding, and what a later review found of it
     reconciliation.ts  the whole comparison: outcomes, what is new, counts
     index.ts      what the rest of nimbus imports
