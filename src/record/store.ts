@@ -1,7 +1,7 @@
-import { createHash } from 'crypto';
 import { existsSync, readdirSync, statSync, writeFileSync } from 'fs';
 import { basename, join } from 'path';
 import { ensureDir, paths } from '../paths.js';
+import { repoSlug } from '../target.js';
 import type { ReviewRecord } from './review-record.js';
 import { StoredReview } from './stored-review.js';
 
@@ -23,15 +23,12 @@ export class ReviewStore {
   /**
    * One directory per repository, named so a human browsing can tell which.
    *
-   * The hash is of the absolute path because two checkouts of the same project
-   * share a basename and are not the same target — reconciling a review of one
-   * against the other would report fixes that never happened. A path is a local
-   * identity and nothing more; a PR target wants the remote's name, and that is
-   * P4's problem rather than a reason to delay this.
+   * The same identity memory scopes a convention under — one rule, in
+   * `target.ts`, so a review and a memory about a repository cannot disagree
+   * about which repository they mean.
    */
   static slug(target: string): string {
-    const hash = createHash('sha256').update(target).digest('hex').slice(0, 8);
-    return `${basename(target) || 'repo'}-${hash}`;
+    return repoSlug(target);
   }
 
   dirFor(target: string): string {

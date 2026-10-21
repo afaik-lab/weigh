@@ -1,6 +1,7 @@
 import { existsSync } from 'fs';
+import { createHash } from 'crypto';
 import { spawnSync } from 'child_process';
-import { resolve } from 'path';
+import { basename, resolve } from 'path';
 
 /**
  * The repository under review, resolved once per run.
@@ -12,6 +13,23 @@ import { resolve } from 'path';
  * from wherever it happens to be standing is a reviewer that reports on the
  * wrong code.
  */
+/**
+ * A repository's local identity: its name, and a hash of where it is.
+ *
+ * Used by everything that has to recognise this repository on a later run —
+ * stored reviews, and the memory scope a convention is remembered under. The
+ * hash is of the absolute path because two checkouts of one project share a
+ * basename and are not the same target; the name is there so a human reading a
+ * directory listing or a memory id can tell which repository it is.
+ *
+ * Local, and only local. A PR target wants the remote's `owner/repo`, and that
+ * identity arrives with the GitHub work rather than being guessed at here.
+ */
+export function repoSlug(root: string): string {
+  const hash = createHash('sha256').update(root).digest('hex').slice(0, 8);
+  return `${basename(root) || 'repo'}-${hash}`;
+}
+
 export interface Target {
   /** Absolute path to the working tree root. Tools are confined to it. */
   root: string;

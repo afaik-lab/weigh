@@ -105,6 +105,13 @@ export {
 } from './session.js';
 export type { SessionSummary } from './session.js';
 
+export { KINDS, SOURCES, Claim, Knowledge, claimInputSchema, claimMetadataSchema } from './knowledge/index.js';
+export type { ClaimInput, ClaimMetadata, ClaimSource, Kind } from './knowledge/index.js';
+export { isContextVerb, runContextCommand, CONTEXT_VERBS } from './context-cli.js';
+export type { ContextCommandOptions, ContextVerb } from './context-cli.js';
+export { repoSlug } from './target.js';
+export { Scope } from './memory/scope.js';
+
 // Memory
 export {
   createMemoryStore,

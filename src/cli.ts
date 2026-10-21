@@ -20,6 +20,7 @@ import { initSessionDir, loadSession, saveMessage, newSessionPath, sessionId, pr
 import type { ChatMessage } from './agent.js';
 import { isMemoryVerb, runMemoryCommand } from './memory-cli.js';
 import { isSessionVerb, runSessionCommand } from './session-cli.js';
+import { isContextVerb, runContextCommand } from './context-cli.js';
 import { isConfigVerb, runConfigCommand } from './config-cli.js';
 import { runDoctor } from './doctor.js';
 import { resolveTarget, type Target } from './target.js';
@@ -63,6 +64,13 @@ function parseShare(flag: string, raw: string): number {
     throw new Error(`${flag} must be between 0 and 1, got: ${raw}`);
   }
   return n;
+}
+
+/** Everything piped in, as text. Both callers want all of it or none. */
+async function readAll(stream: AsyncIterable<unknown>): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString('utf-8').trim();
 }
 
 function parsePositive(flag: string, raw: string): number {
@@ -121,6 +129,7 @@ if (values.help) {
        nimbus review [--base <ref>] [--head <ref>] [--uncommitted] [--refute] [--dry-run]
        nimbus memory <status|list|search|clear> [options]
        nimbus sessions <list|prune> [options]
+       nimbus context <add|list|search|clear> [options]
        nimbus config <list|get|set|path> [key] [value]
        nimbus models
        nimbus doctor
@@ -159,6 +168,8 @@ Memory options:
       --no-memory           Skip recall and capture for this run
       --memory-backend <b>  "platform" (hosted Mem0) or "oss" (self-hosted)
       --session <id>        Scope a memory command to one session
+      --repo <path>         For nimbus context: which repository the claims are
+                            about (default: the working directory)
       --limit <n>           Maximum items to list or search
   -y, --yes                 Confirm a destructive command
 
@@ -215,6 +226,7 @@ function applyOverrides(config: ReturnType<typeof loadConfig>) {
 // prompt that happens to start with the word "memory" still runs as a prompt.
 
 const isMemoryCommand = positionals[0] === 'memory' && isMemoryVerb(positionals[1]);
+const isContextCommand = positionals[0] === 'context' && isContextVerb(positionals[1]);
 const isSessionCommand = positionals[0] === 'sessions' && isSessionVerb(positionals[1]);
 
 if (isMemoryCommand) {
@@ -225,6 +237,27 @@ if (isMemoryCommand) {
       ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
       ...(values.session && { session: values.session }),
       yes: Boolean(values.yes),
+    });
+    await exitAfterFlush(code);
+  } catch (err) {
+    reportError(err);
+  }
+}
+
+if (isContextCommand) {
+  try {
+    const config = applyOverrides(loadConfig());
+    const verb = positionals[1] as any;
+    // `add` takes its claims on stdin, which is how the priming skill writes a
+    // batch of them. Read only for that verb: the others are not pipelines, and
+    // waiting on a TTY nobody is typing into would hang the command.
+    const input = verb === 'add' && !process.stdin.isTTY ? await readAll(process.stdin) : undefined;
+    const code = await runContextCommand(verb, positionals.slice(2), config, {
+      json: Boolean(values.json),
+      ...(values.repo && { repo: values.repo }),
+      ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
+      yes: Boolean(values.yes),
+      ...(input !== undefined && { input }),
     });
     await exitAfterFlush(code);
   } catch (err) {
@@ -315,12 +348,8 @@ if (isSessionCommand) {
 
 let prompt = values.prompt ?? positionals[0];
 
-if (!prompt && !process.stdin.isTTY) {
-  // stdin is piped — read all of it
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  prompt = Buffer.concat(chunks).toString('utf-8').trim();
-}
+// stdin is piped — read all of it
+if (!prompt && !process.stdin.isTTY) prompt = await readAll(process.stdin);
 
 if (!prompt) {
   reportError(new Error('no prompt provided. Use --prompt, a positional arg, or pipe to stdin.'));

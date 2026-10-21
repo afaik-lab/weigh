@@ -15,10 +15,16 @@ export type MemoryBackend = 'platform' | 'oss' | 'disabled';
  *               the long-term axis.
  * - `agentId` — which agent wrote it, so several agents can share one user
  *               namespace without bleeding into each other.
- * - `runId`   — the run. On a prompt it is the JSONL session file's name, so a
- *               memory can be traced back to the conversation that produced it;
- *               on a review it is the review's own id, which exists whether or
- *               not anything was written to disk.
+ * - `runId`   — what this memory is about, and the axis `Scope` gives names to.
+ *               On a prompt it is the JSONL session file's name, so a memory can
+ *               be traced back to the conversation that produced it. On anything
+ *               keyed to code it is a scope id — `repo:<repo>` for what a
+ *               repository is like, `local:<repo>@<branch>` for one change under
+ *               review — and absent for what holds wherever you are working.
+ *
+ * Every read is filtered by the scope it is given, `runId` included. A caller
+ * that wants everything about a user asks at user scope rather than passing a
+ * `runId` it then hopes is ignored.
  */
 export interface MemoryScope {
   userId: string;

@@ -83,7 +83,9 @@ describe('memory config', () => {
     const config = loadConfig({ apiKey: 'k' });
     expect(config.memory.backend).toBe('oss');
     expect(config.memory.enabled).toBe(true);
-    expect(config.memory.autoCapture).toBe(true);
+    // Off by default: what a repository is like is written deliberately through
+    // `nimbus context`, typed and cited, rather than extracted from a turn.
+    expect(config.memory.autoCapture).toBe(false);
   });
 
   test('selects the hosted backend when MEM0_API_KEY is set', () => {
@@ -226,9 +228,38 @@ describe('platform adapter wire format', () => {
     await store.search('what do I prefer?', SCOPE, { topK: 5 });
 
     const [, options] = calls[0]!.args;
-    expect(options.filters).toEqual({ user_id: 'ada', agent_id: 'nimbus' });
+    // Filtered by the scope it was given, run id included. A caller that wants
+    // everything known about a user asks at user scope rather than passing a
+    // scope it hopes will be ignored.
+    expect(options.filters).toEqual({ user_id: 'ada', agent_id: 'nimbus', run_id: 'session-1' });
     expect(options.topK).toBe(5);
     expect(options.userId).toBeUndefined();
+  });
+
+  test('user scope asks about everything, so it filters on nothing narrower', async () => {
+    const { store, calls } = storeWithFakeClient();
+    await store.search('what do I prefer?', { userId: 'ada', agentId: 'nimbus' });
+
+    const [, options] = calls[0]!.args;
+    expect(options.filters).toEqual({ user_id: 'ada', agent_id: 'nimbus' });
+  });
+
+  test('clear deletes within the scope it was given, and no wider', async () => {
+    // The difference between forgetting one repository and forgetting
+    // everything this agent knows about you. Unfiltered, Mem0 deletes the lot.
+    const { store, calls } = storeWithFakeClient();
+    await store.clear(SCOPE);
+
+    const deleteAll = calls.find((c) => c.method === 'deleteAll')!;
+    expect(deleteAll.args[0]).toMatchObject({ userId: 'ada', agentId: 'nimbus', runId: 'session-1' });
+  });
+
+  test('clearing at user scope is the one call that takes everything', async () => {
+    const { store, calls } = storeWithFakeClient();
+    await store.clear({ userId: 'ada', agentId: 'nimbus' });
+
+    const deleteAll = calls.find((c) => c.method === 'deleteAll')!;
+    expect((deleteAll.args[0] as Record<string, unknown>).runId).toBeUndefined();
   });
 
   test('add sends camelCase entity fields including the run id', async () => {

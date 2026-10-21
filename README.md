@@ -453,7 +453,11 @@ Memories are keyed on three axes:
 |---|---|---|
 | `userId` | who the agent works for (default `$USER`) | the long-term axis — crosses every session |
 | `agentId` | which agent wrote it (default `nimbus`) | several agents can share a user without bleeding into each other |
-| `runId` | the run id — a `~/.nimbus/sessions/*.jsonl` filename on a prompt, the review's own id on a review | every memory traces back to the run that produced it |
+| `runId` | what the memory is *about* — a scope id (`repo:<repo>`, `local:<repo>@<branch>`), or a `~/.nimbus/sessions/*.jsonl` filename on a prompt | a convention learned in one repository is not recalled in another |
+
+Every read is filtered by the scope it is given, `runId` included, and so is every delete. A
+caller that wants everything known about a user asks at user scope rather than passing a scope
+it hopes will be ignored.
 
 Memory never takes a run down. A backend that is unreachable or unconfigured warns once on
 stderr and the agent carries on without it.
@@ -524,6 +528,48 @@ a new `collectionName` or a dropped collection — not a config tweak.
 > - A transitive dependency calls dotenv's `config()` at import time, and dotenv 17 prints a
 >   banner to **stdout**, corrupting `--json` output. `src/quiet.ts` sets `DOTENV_CONFIG_QUIET`
 >   before those modules load; import it first if you embed the library rather than the CLI.
+
+## Repository context
+
+What a review cannot read off a diff is what the repository is *like* — which service owns the
+tokens, which patterns are deliberate, which file everything breaks in. That is written down
+separately, and `nimbus context` is the only way in:
+
+```bash
+nimbus context add --repo ~/code/app <<'JSON'
+{ "kind": "invariant",
+  "statement": "All Volvo API calls go through VolvoAuthService; nothing else holds tokens",
+  "evidence": ["apps/api/src/auth/volvo-auth.service.ts:1-40"],
+  "confidence": 0.9 }
+JSON
+
+nimbus context list                      # what is remembered about this repository
+nimbus context search "how is auth done?"
+nimbus context clear --yes               # forget this repository, and only this one
+```
+
+One claim or an array of them, on stdin. Five kinds — `architecture`, `convention`,
+`invariant`, `hotspot`, `glossary` — and three fields that matter:
+
+| Field | Rule |
+|---|---|
+| `statement` | one sentence, true of the repository rather than of a change |
+| `evidence` | **required.** Where it can be checked: `path`, or `path:12-40` |
+| `confidence` | 0 to 1; `0.7` when a writer offers none |
+
+Evidence is required because context goes stale silently, and an agent confidently describing an
+architecture that was refactored away is worse than one with no context at all. A claim nobody
+can check is refused rather than stored.
+
+Claims are stored verbatim — `infer: false` — rather than handed to the backend's own extractor.
+A paraphrase of an invariant is not the invariant, and nothing downstream could check it. For
+the same reason the prompt path's blanket capture is now **off** by default
+(`NIMBUS_MEMORY_CAPTURE=1` brings it back): an untyped extraction of a conversation is not
+something a review can read or verify.
+
+This is also the seam the priming skill is written against — an agent that explores an
+unfamiliar repository and writes what it finds through this CLI. One writer, one schema, one
+place a malformed claim is refused. Nothing reaches a review yet; that is the next step.
 
 ## Configuration
 
@@ -623,8 +669,15 @@ src/
     outcome.ts    one prior finding, and what a later review found of it
     reconciliation.ts  the whole comparison: outcomes, what is new, counts
     index.ts      what the rest of nimbus imports
+  knowledge/      what nimbus knows about a repository, as opposed to a change
+    schema.ts     the contract every writer of a claim is held to
+    claim.ts      one thing that is true, and how it is stored and read back
+    store.ts      the typed way in and out of the memory backend
+    index.ts      what the rest of nimbus imports
+  context-cli.ts  `nimbus context <verb>`
   memory/
     types.ts      backend-neutral MemoryStore contract
+    scope.ts      the three scopes, as ids the store filters on
     platform.ts   hosted Mem0 adapter
     oss.ts        self-hosted adapter (Qdrant)
     index.ts      factory, recall/capture helpers, null store

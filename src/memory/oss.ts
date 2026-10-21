@@ -138,7 +138,7 @@ export class OssMemoryStore implements MemoryStore {
     return this.guard(async () => {
       const memory = await this.client();
       const result = await memory.search(query, {
-        filters: scopeFilters(scope),
+        filters: scopeFilters(scope, scope.runId),
         ...(options.topK !== undefined && { topK: options.topK }),
         ...(options.threshold !== undefined && {
           threshold: options.threshold,
@@ -170,7 +170,7 @@ export class OssMemoryStore implements MemoryStore {
     return this.guard(async () => {
       const memory = await this.client();
       const result = await memory.getAll({
-        filters: scopeFilters(scope, options.runId),
+        filters: scopeFilters(scope, options.runId ?? scope.runId),
         ...(options.limit !== undefined && { topK: options.limit }),
       });
       return (result?.results ?? []).map(toRecord);
@@ -180,11 +180,16 @@ export class OssMemoryStore implements MemoryStore {
   async clear(scope: MemoryScope, options: { runId?: string } = {}): Promise<number> {
     return this.guard(async () => {
       const memory = await this.client();
-      const existing = await this.list(scope, options.runId ? { runId: options.runId } : {});
+      // The scope narrows the delete, exactly as it narrows a read. Dropping it
+      // here would turn "forget what you know about this repository" into
+      // "forget everything about this user", which is the one mistake in this
+      // file that cannot be undone.
+      const runId = options.runId ?? scope.runId;
+      const existing = await this.list(scope, runId ? { runId } : {});
       await memory.deleteAll({
         userId: scope.userId,
         agentId: scope.agentId,
-        ...(options.runId && { runId: options.runId }),
+        ...(runId && { runId }),
       });
       return existing.length;
     });

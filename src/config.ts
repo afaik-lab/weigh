@@ -216,7 +216,13 @@ const DEFAULTS: AgentConfig = {
     userId: '',
     agentId: 'nimbus',
     topK: 8,
-    autoCapture: true,
+    // Off. What this captured was an LLM's extraction of a whole conversation,
+    // stored untyped and unverifiable — nothing downstream can read it, and a
+    // review cannot check a claim with no evidence attached. Knowledge about a
+    // repository is written deliberately now, through `nimbus context`, which
+    // validates a shape and demands a citation. The setting stays for anyone
+    // who wants the prompt path to keep a loose memory of its own.
+    autoCapture: false,
     platform: { apiKey: '' },
     oss: {
       collectionName: 'nimbus',

@@ -70,7 +70,13 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
   const repoRoot = options?.repoRoot ?? process.cwd();
 
   const store = options?.memory ?? createMemoryStore(config.memory);
+  // Two scopes, because reading and writing want different ones. A memory is
+  // written under the run that produced it, so it can be traced back; it is
+  // recalled across every run, because that is the whole point of the long-term
+  // axis. One scope for both would narrow recall to the session that was still
+  // being typed.
   const scope = resolveScope(config, options?.runId);
+  const recallScope = resolveScope(config);
   const query_ = latestUserText(input);
   // A backend that failed on recall will fail identically on capture, so one
   // warning per run is enough — note the failure and skip the second attempt.
@@ -82,7 +88,7 @@ export async function runAgent(config: AgentConfig, input: string | ChatMessage[
 
   // Recall first — the memories become part of the instructions, so this has to
   // settle before the model call goes out.
-  const memories = await recall(store, query_, scope, {
+  const memories = await recall(store, query_, recallScope, {
     topK: config.memory.topK,
     ...(config.memory.threshold !== undefined && { threshold: config.memory.threshold }),
     onWarn,

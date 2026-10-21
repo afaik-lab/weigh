@@ -41,7 +41,7 @@ export class PlatformMemoryStore implements MemoryStore {
 
   async search(query: string, scope: MemoryScope, options: SearchOptions = {}): Promise<MemoryRecord[]> {
     const response = await this.client.search(query, {
-      filters: scopeFilters(scope),
+      filters: scopeFilters(scope, scope.runId),
       ...(options.topK !== undefined && { topK: options.topK }),
       ...(options.threshold !== undefined && { threshold: options.threshold }),
     });
@@ -62,19 +62,23 @@ export class PlatformMemoryStore implements MemoryStore {
 
   async list(scope: MemoryScope, options: ListOptions = {}): Promise<MemoryRecord[]> {
     const response = await this.client.getAll({
-      filters: scopeFilters(scope, options.runId),
+      filters: scopeFilters(scope, options.runId ?? scope.runId),
       ...(options.limit !== undefined && { pageSize: options.limit }),
     });
     return (response?.results ?? []).map(toRecord);
   }
 
   async clear(scope: MemoryScope, options: { runId?: string } = {}): Promise<number> {
-    // deleteAll refuses an unfiltered call, so the scope always goes with it.
-    const existing = await this.list(scope, { runId: options.runId });
+    // deleteAll refuses an unfiltered call, so the scope always goes with it —
+    // and the scope's own run id narrows it the same way it narrows a read.
+    // Without that, "forget what you know about this repository" deletes
+    // everything this agent knows about the user.
+    const runId = options.runId ?? scope.runId;
+    const existing = await this.list(scope, { runId });
     await this.client.deleteAll({
       userId: scope.userId,
       agentId: scope.agentId,
-      ...(options.runId && { runId: options.runId }),
+      ...(runId && { runId }),
     });
     return existing.length;
   }
