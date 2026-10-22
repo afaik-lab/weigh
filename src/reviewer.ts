@@ -21,6 +21,7 @@ import {
   type ContinuationOutput,
   type Reconciliation,
 } from './reconcile/index.js';
+import type { Recalled } from './knowledge/index.js';
 import type { RefutePass } from './refute.js';
 
 /**
@@ -288,6 +289,14 @@ export interface ReviewResult {
 export interface ReviewRunOptions {
   signal?: AbortSignal;
   /**
+   * What nimbus knows about this repository that bears on this change.
+   *
+   * Found by the caller, because retrieval is a read against a store and this
+   * class takes no I/O of its own beyond the model call. Absent is a review
+   * that was told nothing, which is what an unprimed repository gets.
+   */
+  knowledge?: Recalled;
+  /**
    * The review this one continues, when it continues one.
    *
    * Decided by the caller from the stored record, because it is a fact about
@@ -377,7 +386,7 @@ export class Reviewer {
    * how to review, the context says what is being reviewed. Both are prompt,
    * and this phase is where their wording actually decides quality.
    */
-  private _instructions(context: ReviewContext, continuation?: Continuation): string {
+  private _instructions(context: ReviewContext, options: ReviewRunOptions = {}): string {
     return [
       'You are reviewing a specific set of changes in a repository you have read-only access to.',
       '',
@@ -423,9 +432,26 @@ export class Reviewer {
       `Repository root: ${context.repo.root}`,
       'Paths you pass to tools are relative to that root.',
       // Appended rather than interleaved: the standing instructions are what a
-      // review is, and this is one more thing to do within it.
-      ...(continuation ? [continuation.instructions()] : []),
+      // review is, and these are each one more thing to do within it. What is
+      // remembered comes first because it changes how the whole change is
+      // read; continuing a review is a task on top of that.
+      ...(options.knowledge && !options.knowledge.isEmpty ? [options.knowledge.instructions()] : []),
+      ...(options.continuation ? [options.continuation.instructions()] : []),
     ].join('\n');
+  }
+
+  /**
+   * The message the review arrives in.
+   *
+   * What is remembered, then the change, then the findings being ruled on. All
+   * three are material to read rather than instructions about how to read it,
+   * which is why they are one message and not three — and the claims lead
+   * because a judgement is formed in the order it is given.
+   */
+  private _prompt(context: ReviewContext, options: ReviewRunOptions): string {
+    return [options.knowledge?.render(), renderContext(context), options.continuation?.render()]
+      .filter(Boolean)
+      .join('\n\n');
   }
 
   async review(context: ReviewContext, options: ReviewRunOptions = {}): Promise<ReviewResult> {
@@ -461,14 +487,11 @@ export class Reviewer {
 
     const continuation = options.continuation;
     const run = query({
-      // The findings it is ruling on go after the change, in the same message:
-      // they are material to read, like the diff, not instructions about how to
-      // read it.
-      prompt: continuation ? `${renderContext(context)}\n\n${continuation.render()}` : renderContext(context),
+      prompt: this._prompt(context, options),
       options: {
         ...harnessOptions({
           root: context.repo.root,
-          instructions: this._instructions(context, continuation),
+          instructions: this._instructions(context, options),
           model,
           effort: options.effort ?? this._config.effort,
           maxSteps: this._config.maxSteps,

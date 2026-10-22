@@ -33,6 +33,10 @@ export const claimInputSchema = z.object({
     .array(z.string().min(1))
     .min(1)
     .describe('Where it can be checked: `path`, or `path:12-40` for a range'),
+  applies: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('Globs this claim governs, or ["*"] for a rule that holds everywhere in the repository'),
   confidence: z.number().min(0).max(1).optional(),
   provenance: z
     .object({
@@ -43,11 +47,22 @@ export const claimInputSchema = z.object({
     .optional(),
 });
 
-/** What is stored beside the statement, and read back out of it. */
+/** What travels with a claim in the store, and is read back as the claim. */
 export const claimMetadataSchema = z.object({
   nimbus: z.literal('claim'),
   kind: z.enum(KINDS),
+  /**
+   * The sentence itself, kept here as well as in the memory text.
+   *
+   * The text is the embedding surface and carries the evidence paths with the
+   * statement, so it is no longer something a statement can be parsed back out
+   * of. Optional because records written before that change have none, and a
+   * claim that predates a field is not a claim to throw away.
+   */
+  statement: z.string().optional(),
   evidence: z.array(z.string()),
+  /** Globs this claim governs. `*` means everywhere — see `Claim.isHouseRule`. */
+  applies: z.array(z.string()).optional(),
   confidence: z.number().min(0).max(1),
   source: z.enum(SOURCES),
   commit: z.string().optional(),

@@ -100,7 +100,9 @@ function toRecord(memory: any): MemoryRecord {
     memory: memory.memory ?? memory.data?.memory ?? '',
     ...(memory.score !== undefined && { score: memory.score }),
     ...(memory.createdAt && { createdAt: new Date(memory.createdAt).toISOString() }),
-    ...(memory.runId && { runId: memory.runId }),
+    // Both spellings: the hosted client returns camelCase on some routes and
+    // the API's own snake_case on others.
+    ...((memory.runId ?? memory.run_id) && { runId: memory.runId ?? memory.run_id }),
     ...(memory.metadata && { metadata: memory.metadata }),
   };
 }

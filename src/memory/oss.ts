@@ -206,7 +206,12 @@ function scopeFilters(scope: MemoryScope, runId?: string): Record<string, string
 }
 
 function toRecord(item: any): MemoryRecord {
-  const runId = item.runId ?? item.metadata?.run_id ?? item.metadata?.runId;
+  // `run_id` is where it actually arrives: mem0's oss `getAll` lifts the
+  // identity keys out of the payload in snake case and excludes them from the
+  // metadata it hands back. Reading only `runId` meant every record came back
+  // without the scope it was stored under, which is the one field that says
+  // whether a claim belongs to a repository or holds everywhere.
+  const runId = item.run_id ?? item.runId ?? item.metadata?.run_id ?? item.metadata?.runId;
   return {
     id: item.id,
     memory: item.memory ?? '',

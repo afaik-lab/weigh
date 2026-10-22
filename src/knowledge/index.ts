@@ -9,9 +9,17 @@
  *
  * One class each: `Claim` is one thing that is true, `Knowledge` is the typed
  * way in and out of the store, and `schema.ts` is the contract every writer is
- * held to.
+ * held to. `Recall` is how claims find their way to a change — four mechanisms
+ * over three scopes — `KnowledgeBlock` is one labelled group of what it found,
+ * and `Recalled` is the whole of it, budgeted and rendered for the prompt.
  */
 export { KINDS, SOURCES, claimInputSchema, claimMetadataSchema } from './schema.js';
 export type { ClaimInput, ClaimMetadata, ClaimSource, Kind } from './schema.js';
 export { Claim } from './claim.js';
 export { Knowledge } from './store.js';
+export { KnowledgeBlock } from './block.js';
+export { RecalledClaim } from './recalled-claim.js';
+export type { Mechanism } from './recalled-claim.js';
+export { Recalled } from './recalled.js';
+export { Recall } from './recall.js';
+export type { ChangeUnderReview, RecallLimits } from './recall.js';

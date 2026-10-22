@@ -549,12 +549,13 @@ nimbus context clear --yes               # forget this repository, and only this
 ```
 
 One claim or an array of them, on stdin. Five kinds — `architecture`, `convention`,
-`invariant`, `hotspot`, `glossary` — and three fields that matter:
+`invariant`, `hotspot`, `glossary` — and four fields that matter:
 
 | Field | Rule |
 |---|---|
 | `statement` | one sentence, true of the repository rather than of a change |
 | `evidence` | **required.** Where it can be checked: `path`, or `path:12-40` |
+| `applies` | globs this claim governs, or `["*"]` for a rule of the house. Optional |
 | `confidence` | 0 to 1; `0.7` when a writer offers none |
 
 Evidence is required because context goes stale silently, and an agent confidently describing an
@@ -569,7 +570,55 @@ something a review can read or verify.
 
 This is also the seam the priming skill is written against — an agent that explores an
 unfamiliar repository and writes what it finds through this CLI. One writer, one schema, one
-place a malformed claim is refused. Nothing reaches a review yet; that is the next step.
+place a malformed claim is refused.
+
+### What reaches a review
+
+Claims go into the review context *before* the model forms a view of the change. That is the
+whole point: a convention the model is told about late produces a finding every run that a
+refute pass then has to kill, which costs a call, reads as noise and teaches nobody anything.
+
+Three scopes, three labelled blocks, never interleaved — what this repository is like, what has
+been said about this change, and how you review. The facts are different in kind, and a flat
+list invites a personal preference to be read as a repository invariant.
+
+Repository claims are found four ways:
+
+| Mechanism | What it is for |
+|---|---|
+| `applies: ["*"]` | the rules of the house. Always in, never searched |
+| `applies: ["src/record/**"]` | a guarantee: the glob names a changed file, so the claim is in |
+| similarity | queried from the **hunks**, one query per changed file, ranked and capped |
+| listed | the thread on this branch, in full, and user scope |
+
+Similarity is queried from the code rather than the path, which is the part worth knowing:
+"TypeScript files do not use semicolons" has almost nothing in common with the string
+`src/record/store.ts`, while a hunk that calls an auth service embeds next to a claim about
+that service whatever package it lives in. The thread on a change is listed rather than
+searched, because a correction that is the eleventh most relevant and therefore absent is the
+silent failure this whole loop exists to prevent.
+
+Only `NIMBUS_KNOWLEDGE_FILES` of the changed files are queried, and which ones is code before
+prose, biggest change first within each. Generated files and binaries are skipped outright, but
+size alone would still be the wrong order: a README rewritten in one sitting is four hundred
+lines that no claim is phrased in, and it would take the slot of the six-line change to the
+service the claims are actually about.
+
+See what a review will be told, without spending a model call:
+
+```bash
+nimbus context recall                    # against HEAD, as the review would
+nimbus context recall --uncommitted      # against the working tree
+```
+
+It prints each claim with the mechanism that found it and its score, then the block as the
+model will read it. Every number the retrieval is tuned by is a setting
+(`NIMBUS_KNOWLEDGE_*`), because they are numbers nobody can pick honestly from a design
+document — this command is how they get picked against real claims and a real change.
+
+Measured on a three-claim fixture: with the claims, `APPROVE · nothing to fix` in 21s and
+$0.10, the summary naming the conventions it judged against. With `NIMBUS_KNOWLEDGE=0`, the
+same change, the same model: a nit about a cast the glossary claim explains, 80s and $0.14.
 
 ## Configuration
 
@@ -604,6 +653,14 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | `NIMBUS_EFFORT` | `high` — `low`, `medium`, `high`, `xhigh`, `max` |
 | `NIMBUS_COVERAGE_FLOOR` | `0.6` — share of readable changed files a review must open; `0` disables |
 | `NIMBUS_CONFIDENCE_FLOOR` | `0` — confidence a finding needs to be reported; what falls below is shown as suppressed |
+| `NIMBUS_KNOWLEDGE` | `1` — set `0` to review without what is remembered about the repository |
+| `NIMBUS_KNOWLEDGE_THRESHOLD` | `0.45` — relevance a claim needs to be recalled by similarity |
+| `NIMBUS_KNOWLEDGE_PER_FILE` | `3` — claims pulled per changed file |
+| `NIMBUS_KNOWLEDGE_FILES` | `12` — changed files queried, code before prose, biggest change first |
+| `NIMBUS_KNOWLEDGE_REPO_CAP` | `10` — similarity hits kept for the repository |
+| `NIMBUS_KNOWLEDGE_USER_CAP` | `5` — claims listed from user scope |
+| `NIMBUS_KNOWLEDGE_SCAN` | `200` — repository claims read to find house rules and glob matches |
+| `NIMBUS_KNOWLEDGE_BUDGET` | `8000` — characters of claims to inline |
 | `NIMBUS_CONTINUATION` | `1` — set `0` to review every run fresh, carrying no findings from the last one |
 | `NIMBUS_SESSIONS` | `1` — set `0` to stop writing transcripts |
 | `NIMBUS_SESSION_DIR` | `~/.nimbus/sessions` |
@@ -671,8 +728,12 @@ src/
     index.ts      what the rest of nimbus imports
   knowledge/      what nimbus knows about a repository, as opposed to a change
     schema.ts     the contract every writer of a claim is held to
-    claim.ts      one thing that is true, and how it is stored and read back
+    claim.ts      one thing that is true, how it is stored, and what it governs
     store.ts      the typed way in and out of the memory backend
+    recall.ts     four mechanisms over three scopes, for one change
+    block.ts      one labelled group of what they found
+    recalled-claim.ts  one claim, and the mechanism that found it
+    recalled.ts   the whole of it: budgeted, rendered, explained
     index.ts      what the rest of nimbus imports
   context-cli.ts  `nimbus context <verb>`
   memory/

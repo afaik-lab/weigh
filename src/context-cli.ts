@@ -1,10 +1,11 @@
 import type { AgentConfig } from './config.js';
-import { Claim, Knowledge } from './knowledge/index.js';
+import { collectDiff } from './diff.js';
+import { Claim, Knowledge, Recall } from './knowledge/index.js';
 import { createMemoryStore } from './memory/index.js';
 import { Scope } from './memory/scope.js';
 import { resolveTarget } from './target.js';
 
-export const CONTEXT_VERBS = ['add', 'list', 'search', 'clear'] as const;
+export const CONTEXT_VERBS = ['add', 'list', 'search', 'recall', 'clear'] as const;
 export type ContextVerb = (typeof CONTEXT_VERBS)[number];
 
 export function isContextVerb(value: string | undefined): value is ContextVerb {
@@ -16,6 +17,10 @@ export interface ContextCommandOptions {
   /** Which repository the claims are about. Default: the working directory. */
   repo?: string;
   limit?: number;
+  /** For `recall`: the ref to compare against, as `nimbus review` takes it. */
+  base?: string;
+  /** For `recall`: recall against the working tree rather than against HEAD. */
+  uncommitted?: boolean;
   yes: boolean;
   /** JSON for `add`, read from stdin by the caller. */
   input?: string;
@@ -91,10 +96,46 @@ export async function runContextCommand(
     case 'search': {
       const query = args.join(' ').trim();
       if (!query) return fail('nimbus context search needs a query.');
-      const claims = await knowledge.search(query, scope, options.limit);
+      const claims = await knowledge.search(query, scope, {
+        ...(options.limit !== undefined && { topK: options.limit }),
+      });
       emit(
         { scope: scope.toString(), query, claims: claims.map((c) => c.toJSON()), count: claims.length },
         () => render(claims, scope.toString()),
+      );
+      return 0;
+    }
+
+    // The calibration view. Every number the retrieval is tuned by is a guess
+    // until it has been read against real claims and a real change, so this
+    // runs the retrieval a review would run and prints what each mechanism
+    // brought back, scores included, without spending a model call.
+    case 'recall': {
+      let files;
+      try {
+        files = collectDiff({
+          root: target.root,
+          ...(options.base && { base: options.base }),
+          includeUncommitted: Boolean(options.uncommitted),
+        }).files;
+      } catch (err: any) {
+        return fail(err?.message ?? String(err));
+      }
+
+      const recalled = await new Recall(knowledge, config.knowledge, (message) =>
+        process.stderr.write(`Warning: ${message}\n`),
+      ).for({ target: target.root, branch: target.branch, files });
+
+      emit({ scope: scope.toString(), files: files.length, ...recalled.toJSON() }, () =>
+        [
+          `${files.length} changed file(s) · ${recalled.describe()}`,
+          '',
+          recalled.explain(),
+          '',
+          '── as the review will read it ──',
+          '',
+          recalled.render() || '(nothing)',
+        ].join('\n'),
       );
       return 0;
     }

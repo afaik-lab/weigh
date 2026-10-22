@@ -129,7 +129,7 @@ if (values.help) {
        nimbus review [--base <ref>] [--head <ref>] [--uncommitted] [--refute] [--dry-run]
        nimbus memory <status|list|search|clear> [options]
        nimbus sessions <list|prune> [options]
-       nimbus context <add|list|search|clear> [options]
+       nimbus context <add|list|search|recall|clear> [options]
        nimbus config <list|get|set|path> [key] [value]
        nimbus models
        nimbus doctor
@@ -171,6 +171,8 @@ Memory options:
       --repo <path>         For nimbus context: which repository the claims are
                             about (default: the working directory)
       --limit <n>           Maximum items to list or search
+                            For nimbus context recall, --base and --uncommitted
+                            choose the change the claims are recalled against
   -y, --yes                 Confirm a destructive command
 
 Session options:
@@ -196,6 +198,9 @@ Examples:
   nimbus memory clear --session 2026-01-01T00-00-00-000Z --yes
   nimbus sessions list --limit 10
   nimbus sessions prune --keep 50 --yes
+  nimbus context list
+  echo '{"kind":"convention","statement":"...","evidence":["src/a.ts"]}' | nimbus context add
+  nimbus context recall --base main
 `);
   process.exit(0);
 }
@@ -256,6 +261,10 @@ if (isContextCommand) {
       json: Boolean(values.json),
       ...(values.repo && { repo: values.repo }),
       ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
+      // `recall` runs the retrieval a review would run, so it takes the same
+      // two flags that decide which change that is.
+      ...(values.base && { base: values.base }),
+      ...(values.uncommitted && { uncommitted: true }),
       yes: Boolean(values.yes),
       ...(input !== undefined && { input }),
     });

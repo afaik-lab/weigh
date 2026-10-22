@@ -56,6 +56,39 @@ export interface MemorySettings {
   };
 }
 
+/**
+ * What reaches a review out of what nimbus knows, and how it is found.
+ *
+ * Every number here is provisional and every one is a setting, because a
+ * retrieval design is only as good as its measurements: `nimbus context recall`
+ * prints exactly what these let through for the change in front of you, which
+ * is how they get picked against real claims rather than from a design.
+ */
+export interface KnowledgeSettings {
+  /**
+   * Put what is remembered about this repository into the review context.
+   *
+   * Separate from `memory.enabled`, which turns the store off entirely. This
+   * says whether a review is told what the repository is like — off, memory
+   * still works and `nimbus context` still reads and writes it.
+   */
+  enabled: boolean;
+  /** Relevance a proximity hit needs before it is worth the context it costs. */
+  threshold: number;
+  /** Claims pulled per changed-file query. */
+  perFile: number;
+  /** Changed files queried by proximity, code first. */
+  files: number;
+  /** Proximity hits kept across repository scope. The thread on a change has no cap. */
+  repoCap: number;
+  /** Claims listed from user scope. */
+  userCap: number;
+  /** Repository claims enumerated for the always-injected and glob mechanisms. */
+  scan: number;
+  /** Characters of claims to inline. What does not fit is named, not dropped. */
+  budget: number;
+}
+
 export interface AgentConfig {
   apiKey: string;
   model: string;
@@ -90,6 +123,7 @@ export interface AgentConfig {
   /** Keep only the newest N transcripts; 0 keeps every one. */
   sessionRetention: number;
   outputMode: 'text' | 'json' | 'quiet';
+  knowledge: KnowledgeSettings;
   memory: MemorySettings;
   github: { token: string };
   linear: { apiKey: string };
@@ -208,6 +242,24 @@ const DEFAULTS: AgentConfig = {
   // only local record of a run should be something you opt into.
   sessionRetention: 0,
   outputMode: 'text',
+  // Provisional, every one of them, and said out loud rather than presented as
+  // judgement: these are the numbers the 3.4 design refused to pick from a
+  // document. They are a starting point for `nimbus context recall` to be read
+  // against, not a calibration. What is known so far: an unrelated glossary
+  // claim came back at 0.406 against a hunk it had nothing to do with, which is
+  // the one measurement the threshold below rests on.
+  knowledge: {
+    enabled: true,
+    threshold: 0.45,
+    perFile: 3,
+    files: 12,
+    repoCap: 10,
+    userCap: 5,
+    scan: 200,
+    // ~2k tokens. The diff's budget is a hundred times this, and rightly: the
+    // change is what is being reviewed, and these are the notes in the margin.
+    budget: 8_000,
+  },
   memory: {
     enabled: true,
     // Auto-detected below: the hosted platform when a Mem0 key is present,

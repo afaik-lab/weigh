@@ -74,6 +74,24 @@ export const SETTINGS: readonly Setting[] = [
   { key: 'sessionRetention', env: 'NIMBUS_SESSION_RETENTION', type: 'number',
     describe: 'Keep only the newest N transcripts. 0 keeps every one.' },
 
+  // ── What nimbus knows about a repository ──────────────────────────
+  { key: 'knowledge.enabled', env: 'NIMBUS_KNOWLEDGE', type: 'boolean',
+    describe: 'Put what is remembered about this repository into the review context.' },
+  { key: 'knowledge.threshold', env: 'NIMBUS_KNOWLEDGE_THRESHOLD', type: 'number',
+    describe: 'Relevance a claim needs to be recalled by similarity. 0 takes every hit.' },
+  { key: 'knowledge.perFile', env: 'NIMBUS_KNOWLEDGE_PER_FILE', type: 'number', positive: true,
+    describe: 'Claims pulled per changed file.' },
+  { key: 'knowledge.files', env: 'NIMBUS_KNOWLEDGE_FILES', type: 'number', positive: true,
+    describe: 'Changed files queried by similarity, code before prose.' },
+  { key: 'knowledge.repoCap', env: 'NIMBUS_KNOWLEDGE_REPO_CAP', type: 'number',
+    describe: 'Similarity hits kept for the repository. The thread on a change has no cap.' },
+  { key: 'knowledge.userCap', env: 'NIMBUS_KNOWLEDGE_USER_CAP', type: 'number',
+    describe: 'Claims listed from user scope.' },
+  { key: 'knowledge.scan', env: 'NIMBUS_KNOWLEDGE_SCAN', type: 'number', positive: true,
+    describe: 'Repository claims read to find the house rules and the glob matches.' },
+  { key: 'knowledge.budget', env: 'NIMBUS_KNOWLEDGE_BUDGET', type: 'number', positive: true,
+    describe: 'Characters of claims to inline. What does not fit is named in the prompt.' },
+
   // ── Memory ────────────────────────────────────────────────────────
   { key: 'memory.enabled', env: 'NIMBUS_MEMORY', type: 'boolean',
     describe: 'Recall and capture long-term memory.' },

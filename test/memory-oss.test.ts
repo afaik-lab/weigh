@@ -123,6 +123,24 @@ describe('oss adapter round-trip (requires Qdrant)', () => {
     expect((await store.list(first, { runId: 'run-1' })).map((m) => m.memory)).toEqual(['from the first session']);
   });
 
+  ifQdrant('a record says which scope it was stored under', async () => {
+    // The field that tells a claim about one repository apart from one that
+    // holds everywhere. It arrives as `run_id`, snake-cased and lifted out of
+    // the payload, so for a while every record came back claiming no scope at
+    // all — and a read at user scope, which filters on nothing narrower, could
+    // not tell the two apart.
+    const store = storeFor('scope-echo');
+    const everyone: MemoryScope = { userId: 'ada', agentId: 'nimbus' };
+    const scoped: MemoryScope = { ...everyone, runId: 'repo:app-1234' };
+
+    await store.add([{ role: 'assistant', content: 'one class per file' }], scoped, { infer: false });
+    await store.add([{ role: 'assistant', content: 'nits are not worth a comment' }], everyone, { infer: false });
+
+    const everything = await store.list(everyone);
+    expect(everything.find((m) => m.memory === 'one class per file')!.runId).toBe('repo:app-1234');
+    expect(everything.find((m) => m.memory === 'nits are not worth a comment')!.runId).toBeUndefined();
+  });
+
   ifQdrant('one agent cannot see another agent memories', async () => {
     const store = storeFor('agents');
     await store.add([{ role: 'assistant', content: 'written by nimbus' }], ada, { infer: false });

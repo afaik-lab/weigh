@@ -4,20 +4,37 @@ import { claimInputSchema, claimMetadataSchema, type ClaimMetadata, type ClaimSo
 /** The confidence a claim gets when its writer offers none. */
 const ASSUMED = 0.7;
 
+/** `applies` marker for a claim that holds everywhere in the repository. */
+const EVERYWHERE = '*';
+
 /**
  * One thing that is true of a repository.
  *
- * Stored as a memory whose text is the statement — that is what a search has to
- * match against — with everything that makes it checkable in the metadata
- * beside it. The kind is prefixed onto the text as well, because recall is
- * semantic: "convention" in the sentence is what makes a question about house
- * style find house conventions.
+ * Stored as a memory whose text is what a search has to match against, with
+ * everything that makes it checkable in the metadata beside it. The text is
+ * therefore built for retrieval rather than for reading: the statement, the
+ * kind, and the paths the claim cites, because a change's meaning lives in its
+ * code and its files rather than in prose about them. The statement is read
+ * back out of the metadata, which leaves the text free to be tuned.
  */
 export class Claim {
+  /** Compiled `applies` globs, built once per claim and only if asked for. */
+  private _globs: RegExp[] | undefined;
+
   private constructor(
     readonly kind: Kind,
     readonly statement: string,
     readonly evidence: readonly string[],
+    /**
+     * Globs this claim governs, or `['*']` for a rule of the house.
+     *
+     * Empty is the common case and means "found by similarity alone". The
+     * marker is deliberate rather than a default because unglobbed-means-always
+     * does not survive a store with a few hundred claims in it — while a writer
+     * who forgets the marker still gets found by proximity, which is a claim
+     * arriving late rather than a claim going missing.
+     */
+    readonly applies: readonly string[],
     readonly confidence: number,
     readonly source: ClaimSource,
     readonly at: string,
@@ -26,6 +43,15 @@ export class Claim {
     readonly id: string | undefined = undefined,
     /** Relevance, on a claim that came back from a search. */
     readonly score: number | undefined = undefined,
+    /**
+     * The scope it was stored under, on a claim that was read back.
+     *
+     * Absent means it was written with no scope at all — what holds wherever
+     * this reviewer is working. Kept because a read at user scope filters on
+     * the user and nothing narrower, so it answers with every repository's
+     * claims too, and only the record itself says which it is.
+     */
+    readonly scope: string | undefined = undefined,
   ) {}
 
   /**
@@ -42,11 +68,12 @@ export class Claim {
       const where = issue?.path.length ? ` at ${issue.path.join('.')}` : '';
       throw new Error(`not a context claim — ${issue?.message ?? 'unrecognised shape'}${where}`);
     }
-    const { kind, statement, evidence, confidence, provenance } = parsed.data;
+    const { kind, statement, evidence, applies, confidence, provenance } = parsed.data;
     return new Claim(
       kind,
       statement.trim(),
       evidence,
+      applies ?? [],
       confidence ?? ASSUMED,
       provenance?.source ?? 'priming',
       provenance?.at ?? now.toISOString(),
@@ -68,33 +95,111 @@ export class Claim {
     const meta = parsed.data;
     return new Claim(
       meta.kind,
-      Claim.statementOf(record.memory, meta.kind),
+      meta.statement ?? Claim.statementOf(record.memory, meta.kind),
       meta.evidence,
+      meta.applies ?? [],
       meta.confidence,
       meta.source,
       meta.at,
       meta.commit,
       record.id,
       record.score,
+      record.runId,
     );
   }
 
-  /** The stored text, with the kind prefix taken back off. */
+  /**
+   * The statement recovered from the stored text, for a record written before
+   * the statement was kept in the metadata. Takes the first line and strips the
+   * kind prefix; the evidence paths below it are not part of the sentence.
+   */
   private static statementOf(text: string, kind: Kind): string {
+    const first = text.split('\n')[0] ?? text;
     const prefix = `${kind}: `;
-    return text.startsWith(prefix) ? text.slice(prefix.length) : text;
+    return first.startsWith(prefix) ? first.slice(prefix.length) : first;
   }
 
-  /** What the store holds as the memory itself, and searches against. */
+  /** A rule of the house: in every review of this repository, unsearched. */
+  get isHouseRule(): boolean {
+    return this.applies.includes(EVERYWHERE);
+  }
+
+  /**
+   * Whether this claim governs a path.
+   *
+   * A guarantee rather than a ranking: a claim whose glob names the file under
+   * review reaches the review whatever a similarity score would have said
+   * about it. A double star crosses directories, a single one and `?` do not,
+   * and `{a,b}` is expanded — enough to write a glob over nested TypeScript
+   * sources and no more.
+   */
+  appliesTo(path: string): boolean {
+    if (this.isHouseRule) return true;
+    this._globs ??= this.applies.flatMap((glob) => Claim._expand(glob)).map((glob) => Claim._pattern(glob));
+    return this._globs.some((rx) => rx.test(path));
+  }
+
+  /** `a/{b,c}.ts` as the two globs it stands for. */
+  private static _expand(glob: string): string[] {
+    const open = glob.indexOf('{');
+    const close = open === -1 ? -1 : glob.indexOf('}', open);
+    if (open === -1 || close === -1) return [glob];
+    const head = glob.slice(0, open);
+    const tail = glob.slice(close + 1);
+    return glob
+      .slice(open + 1, close)
+      .split(',')
+      .flatMap((one) => Claim._expand(`${head}${one.trim()}${tail}`));
+  }
+
+  private static _pattern(glob: string): RegExp {
+    let out = '';
+    for (let i = 0; i < glob.length; i++) {
+      const char = glob[i]!;
+      if (char === '*') {
+        if (glob[i + 1] === '*') {
+          // A double star followed by a slash matches no directories as well
+          // as many, so a glob over src covers a file directly in src — which
+          // is what anyone writing it meant.
+          if (glob[i + 2] === '/') {
+            out += '(?:.*/)?';
+            i += 2;
+          } else {
+            out += '.*';
+            i += 1;
+          }
+        } else {
+          out += '[^/]*';
+        }
+      } else if (char === '?') {
+        out += '[^/]';
+      } else {
+        out += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      }
+    }
+    return new RegExp(`^${out}$`);
+  }
+
+  /**
+   * What the store holds as the memory itself, and embeds.
+   *
+   * The paths are here because this string is the only part of a claim a
+   * vector search can see. A claim about an auth service embeds closer to a
+   * hunk that touches auth files when the file names travel with the sentence,
+   * and nothing is lost by it: the statement is read back from the metadata.
+   */
   text(): string {
-    return `${this.kind}: ${this.statement}`;
+    const where = [...new Set(this.evidence.map((one) => one.split(':')[0]).filter(Boolean))];
+    return [`${this.kind}: ${this.statement}`, where.join(' ')].filter(Boolean).join('\n');
   }
 
   metadata(): ClaimMetadata {
     return {
       nimbus: 'claim',
       kind: this.kind,
+      statement: this.statement,
       evidence: [...this.evidence],
+      ...(this.applies.length && { applies: [...this.applies] }),
       confidence: this.confidence,
       source: this.source,
       ...(this.commit && { commit: this.commit }),
@@ -108,6 +213,7 @@ export class Claim {
       kind: this.kind,
       statement: this.statement,
       evidence: [...this.evidence],
+      ...(this.applies.length && { applies: [...this.applies] }),
       confidence: this.confidence,
       provenance: { source: this.source, ...(this.commit && { commit: this.commit }), at: this.at },
       ...(this.score !== undefined && { score: this.score }),
@@ -119,6 +225,7 @@ export class Claim {
     const meta = [
       `confidence ${this.confidence.toFixed(2)}`,
       this.score !== undefined ? `score ${this.score.toFixed(3)}` : null,
+      this.applies.length ? `applies ${this.applies.join(' ')}` : null,
       this.source,
       this.at.slice(0, 10),
     ]

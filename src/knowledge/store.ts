@@ -60,11 +60,19 @@ export class Knowledge {
     return Knowledge._claims(records);
   }
 
-  /** The claims in one scope that bear on a question. */
-  async search(query: string, scope: Scope, topK?: number): Promise<Claim[]> {
+  /**
+   * The claims in one scope that bear on a question.
+   *
+   * The caller supplies the cap and the floor rather than inheriting the
+   * prompt path's, because recall into a review is tuned against claims and
+   * hunks while `memory.topK` is tuned against a conversation.
+   */
+  async search(query: string, scope: Scope, options: { topK?: number; threshold?: number } = {}): Promise<Claim[]> {
     const records = await this._store.search(query, scope.for(this._config), {
-      topK: topK ?? this._config.memory.topK,
-      ...(this._config.memory.threshold !== undefined && { threshold: this._config.memory.threshold }),
+      topK: options.topK ?? this._config.memory.topK,
+      ...(options.threshold !== undefined
+        ? { threshold: options.threshold }
+        : this._config.memory.threshold !== undefined && { threshold: this._config.memory.threshold }),
     });
     return Knowledge._claims(records);
   }

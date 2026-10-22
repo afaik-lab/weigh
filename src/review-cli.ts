@@ -2,8 +2,10 @@ import { loadConfig, type AgentConfig, type Effort } from './config.js';
 import { ProgressReporter } from './progress.js';
 import { ReviewRenderer, type RunFooter } from './render.js';
 import { buildContext, renderContext, type ReviewContext } from './context.js';
-import { collectDiff, resolveCommit, workingState } from './diff.js';
+import { collectDiff, resolveCommit, workingState, type Diff } from './diff.js';
 import type { Severity } from './findings.js';
+import { Knowledge, Recall, type Recalled } from './knowledge/index.js';
+import { createMemoryStore } from './memory/index.js';
 import { readProfile } from './profile.js';
 import { ReviewRecord, ReviewStore, type StoredReview } from './record/index.js';
 import { Continuation } from './reconcile/index.js';
@@ -68,17 +70,23 @@ export class ReviewCommand {
   constructor(private readonly _options: ReviewOptions) {}
 
   async run(): Promise<number> {
-    const { context, workspace } = this._prepare();
+    const { context, diff, workspace } = this._prepare();
     try {
-      if (this._options.dryRun) return await this._showContext(context);
-      return await this._review(context);
+      if (this._options.dryRun) return await this._showContext(context, diff);
+      return await this._review(context, diff);
     } finally {
       workspace.cleanup();
     }
   }
 
-  /** Everything up to the model call. Throws with a usable message, never a stack. */
-  private _prepare(): { context: ReviewContext; workspace: Workspace } {
+  /**
+   * Everything up to the model call. Throws with a usable message, never a stack.
+   *
+   * The diff comes back beside the context because recall queries the hunks
+   * themselves, file by file, and the context carries them only as one joined
+   * string sized to a prompt budget.
+   */
+  private _prepare(): { context: ReviewContext; diff: Diff; workspace: Workspace } {
     const target = resolveTarget({ ...(this._options.repo && { repo: this._options.repo }) });
     const uncommitted = this._options.uncommitted ?? false;
     const state = workingState(target.root);
@@ -125,7 +133,7 @@ export class ReviewCommand {
         context.workspace.reason += `; working tree has uncommitted changes (${paths} path(s)) — pass --uncommitted to review them`;
       }
 
-      return { context, workspace };
+      return { context, diff, workspace };
     } catch (err) {
       workspace.cleanup();
       throw err;
@@ -145,17 +153,38 @@ export class ReviewCommand {
 
   // ── Dry run ───────────────────────────────────────────────────────
 
-  private async _showContext(context: ReviewContext): Promise<number> {
+  private async _showContext(context: ReviewContext, diff: Diff): Promise<number> {
     if (this._options.quiet) return 0;
+    // Recalled here too, and at the cost of the same reads a review would
+    // make. A dry run is what anyone inspects before spending money on a
+    // call, and one that showed the diff while leaving out what nimbus is
+    // about to say about the repository would be a preview of something else.
+    const recalled = await this._recall(context, diff, this._config());
+    const knowledge = recalled && !recalled.isEmpty ? recalled : undefined;
+
     if (this._options.json) {
-      await writeOut(JSON.stringify({ ...context, rendered: renderContext(context) }) + '\n');
+      await writeOut(
+        JSON.stringify({
+          ...context,
+          ...(knowledge && { recalled: knowledge.toJSON() }),
+          rendered: renderContext(context),
+        }) + '\n',
+      );
       return 0;
     }
-    await writeOut(`${this._contextSummary(context)}\n\n${renderContext(context)}\n`);
+    await writeOut(
+      [
+        this._contextSummary(context, knowledge),
+        '',
+        ...(knowledge ? [knowledge.render(), ''] : []),
+        renderContext(context),
+        '',
+      ].join('\n'),
+    );
     return 0;
   }
 
-  private _contextSummary(context: ReviewContext): string {
+  private _contextSummary(context: ReviewContext, recalled?: Recalled): string {
     const { repo, totals, estimate } = context;
     const inlined = context.files.filter((f) => f.inlined).length;
     return [
@@ -167,13 +196,18 @@ export class ReviewCommand {
       `diff        ${inlined} of ${totals.files} inlined${
         estimate.filesOmitted ? `, ${estimate.filesOmitted} left for the tools` : ''
       }`,
+      // The chars are said here because the estimate below is the context's
+      // own and does not know about this block.
+      ...(recalled
+        ? [`recalled    ${recalled.describe()} (${recalled.render().length.toLocaleString()} chars)`]
+        : []),
       `context     ~${estimate.approxTokens.toLocaleString()} tokens (${estimate.chars.toLocaleString()} chars, estimated)`,
     ].join('\n');
   }
 
   // ── Review ────────────────────────────────────────────────────────
 
-  private async _review(context: ReviewContext): Promise<number> {
+  private async _review(context: ReviewContext, diff: Diff): Promise<number> {
     const config = this._config();
     // Minted before the call, so a run that stops early is still a run with a
     // name — and so the id never depends on what the model did.
@@ -181,6 +215,10 @@ export class ReviewCommand {
     // Read before the review runs, and necessarily before this one is saved:
     // `latest` would otherwise hand back the record we are about to write.
     const continuation = this._continuation(context, config);
+    // Before the progress line, because what the review was told is part of
+    // what it is about to do — and before the call, because the whole point of
+    // a recalled convention is a finding that is never born.
+    const recalled = await this._recall(context, diff, config);
     const progress = ProgressReporter.for({
       ...(this._options.quiet !== undefined && { quiet: this._options.quiet }),
       ...(this._options.noProgress !== undefined && { noProgress: this._options.noProgress }),
@@ -195,6 +233,7 @@ export class ReviewCommand {
         ...(continuation
           ? [`continuing ${continuation.prior.id} · ${continuation.findings.length} finding(s) to rule on`]
           : []),
+        ...(recalled && !recalled.isEmpty ? [recalled.describe()] : []),
       ].join(' · '),
     );
 
@@ -210,6 +249,7 @@ export class ReviewCommand {
     const reviewed = await new Reviewer(config).review(context, {
       ...(progress && { onEvent: relay }),
       ...(continuation && { continuation }),
+      ...(recalled && !recalled.isEmpty && { knowledge: recalled }),
     });
     const result = refuting ? await this._refute(context, config, reviewed, progress) : reviewed;
     if (refuting) progress?.handle({ type: 'done', findings: result.findings.size });
@@ -233,8 +273,43 @@ export class ReviewCommand {
       await writeOut(JSON.stringify(record.toJSON()) + '\n');
       return code;
     }
-    await writeOut(this._render(context, result, saved));
+    await writeOut(this._render(context, result, recalled, saved));
     return code;
+  }
+
+  /**
+   * What nimbus knows about this repository that bears on this change.
+   *
+   * Nothing here may cost the run its review. A store that is down, a claim
+   * that cannot be read, a query that fails — each of those costs this review
+   * its context, which is a worse review and not a failed one, and the reason
+   * goes to stderr where a reader can see why the report reads as though
+   * nothing was remembered.
+   */
+  private async _recall(
+    context: ReviewContext,
+    diff: Diff,
+    config: AgentConfig,
+  ): Promise<Recalled | undefined> {
+    if (!config.knowledge.enabled) return undefined;
+    const knowledge = new Knowledge(createMemoryStore(config.memory), config);
+    // Not the same no as the one above. That one is a choice — review this
+    // change without being told anything — and this one is an absence, which
+    // `nimbus doctor` already reports. Both stop here rather than carrying on
+    // to an empty block: the caller cannot tell the difference, since it drops
+    // an empty recall anyway, but a disabled store would be read fifteen times
+    // to be told nothing.
+    if (!knowledge.enabled) return undefined;
+    try {
+      return await new Recall(knowledge, config.knowledge, (message) => this._warn(message)).for({
+        target: context.repo.target,
+        branch: context.repo.branch,
+        files: diff.files,
+      });
+    } catch (err: any) {
+      this._warn(`nothing recalled about this repository — ${err?.message ?? err}`);
+      return undefined;
+    }
   }
 
   /**
@@ -380,7 +455,12 @@ export class ReviewCommand {
   }
 
   /** Layout lives in ReviewRenderer; this only supplies the facts. */
-  private _render(context: ReviewContext, result: ReviewResult, saved?: string): string {
+  private _render(
+    context: ReviewContext,
+    result: ReviewResult,
+    recalled: Recalled | undefined,
+    saved?: string,
+  ): string {
     const config = this._config();
     const withheld = result.findings.suppressed.filter((s) => s.ground === 'confidence').length;
     const footer: RunFooter = {
@@ -408,6 +488,7 @@ export class ReviewCommand {
       base: context.repo.base,
       baseSha: context.repo.baseSha,
       head: context.repo.uncommitted ? 'working tree' : (context.repo.headSha?.slice(0, 8) ?? '—'),
+      ...(recalled && !recalled.isEmpty && { recalled: recalled.describe() }),
       ...(result.reconciled && { continued: result.reconciled.against }),
       ...(saved && { saved }),
     };

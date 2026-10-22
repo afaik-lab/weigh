@@ -179,6 +179,15 @@ export interface RunFooter {
   baseSha: string;
   head: string;
   /**
+   * What the review was told about this repository before it started.
+   *
+   * On the page because it changes how the findings should be read: a review
+   * that knew the house conventions and still reported one is saying something
+   * different from a review that was never told. Absent when nothing was
+   * recalled, which is the state of an unprimed repository.
+   */
+  recalled?: string;
+  /**
    * The review this one continued, when it continued one.
    *
    * On the page because a continuation's findings are not all its own: some
@@ -585,6 +594,9 @@ export class ReviewRenderer {
     const cost = f.cost !== undefined ? `$${f.cost.toFixed(4)}` : 'cost unreported';
     const rows: Array<[string, string]> = [
       ['coverage', f.coverage],
+      // Beside coverage, because the pair is what the review had in front of
+      // it: the code it opened, and what it already knew.
+      ['recalled', f.recalled ?? ''],
       [
         'run',
         [
