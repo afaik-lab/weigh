@@ -21,6 +21,9 @@ import type { ChatMessage } from './agent.js';
 import { isMemoryVerb, runMemoryCommand } from './memory-cli.js';
 import { isSessionVerb, runSessionCommand } from './session-cli.js';
 import { isContextVerb, runContextCommand } from './context-cli.js';
+import { isCorrectionVerb, runCorrectionsCommand } from './corrections-cli.js';
+import { FollowUp } from './corrections/index.js';
+import { runFollowUpCommand } from './follow-up-cli.js';
 import { isConfigVerb, runConfigCommand } from './config-cli.js';
 import { runDoctor } from './doctor.js';
 import { resolveTarget, type Target } from './target.js';
@@ -109,6 +112,8 @@ try {
       'coverage-floor': { type: 'string' },
       'confidence-floor': { type: 'string' },
       refute: { type: 'boolean', default: false },
+      review: { type: 'string' },
+      all: { type: 'boolean', default: false },
       fresh: { type: 'boolean', default: false },
       effort: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
@@ -127,6 +132,8 @@ try {
 if (values.help) {
   console.log(`Usage: nimbus [options] [prompt]
        nimbus review [--base <ref>] [--head <ref>] [--uncommitted] [--refute] [--dry-run]
+       nimbus answer "#3 is intentional, <why>" [--review <id>]
+       nimbus corrections list [--all]
        nimbus memory <status|list|search|clear> [options]
        nimbus sessions <list|prune> [options]
        nimbus context <add|list|search|recall|clear> [options]
@@ -162,6 +169,21 @@ Options:
                             no findings carried, no outcomes (config: continuation)
       --effort <level>      Reasoning depth: low | medium | high | xhigh | max
   -h, --help                Show this help message
+
+Corrections:
+  nimbus answer rules on findings a review printed, against their fingerprints.
+  Nothing is re-reviewed and no model is called. Quote the message: a shell reads
+  an unquoted #3 as the start of a comment.
+      --review <id>         The review the numbers belong to (default: the last
+                            review of this branch)
+      --all                 For nimbus corrections list: every ruling ever made,
+                            not only the ones in force on this branch
+
+  incorrect      the review misread the code        (needs a reason and a citation)
+  intentional    deliberate; how the repo does it   (needs a reason)
+  wont-fix       a real defect, deprioritised
+  out-of-scope   real, but not this change
+  confirmed      the finding is right
 
 Memory options:
   -u, --user <id>           Identity memories are stored under (default: $USER)
@@ -201,6 +223,9 @@ Examples:
   nimbus context list
   echo '{"kind":"convention","statement":"...","evidence":["src/a.ts"]}' | nimbus context add
   nimbus context recall --base main
+  nimbus answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
+  nimbus answer "#1 is incorrect, the guard is at src/cart.ts:40"
+  nimbus corrections list
 `);
   process.exit(0);
 }
@@ -274,7 +299,47 @@ if (isContextCommand) {
   }
 }
 
+// `nimbus answer "#3 is intentional"` — a ruling on the last review, not a new
+// one. Its own verb, and not a message after `review`, because which command
+// runs must not depend on what the message says. Two ways that went wrong: the
+// shell reads an unquoted `#3` as the start of a comment, so
+// `nimbus answer #3 is intentional` becomes `nimbus answer` and refuses for
+// free, where `nimbus review #3 is intentional` became a bare `nimbus review`
+// and spent minutes and dollars re-reviewing the branch; and `nimbus review
+// main`, which people type, was answered with a complaint about findings.
+if (positionals[0] === 'answer') {
+  try {
+    await exitAfterFlush(
+      await runFollowUpCommand({
+        // Joined rather than demanded as one argument, because an unquoted
+        // message arrives in pieces and the grammar reads the whole sentence
+        // anyway. Empty, unreadable, or naming no finding is refused by
+        // FollowUp.parse: the dispatch does not keep a second, weaker copy of
+        // the grammar to decide whether this is a ruling at all.
+        message: positionals.slice(1).join(' '),
+        ...(values.repo && { repo: values.repo }),
+        ...(values.review && { review: values.review }),
+        json: Boolean(values.json),
+        quiet: Boolean(values.quiet),
+      }),
+    );
+  } catch (err) {
+    reportError(err);
+  }
+}
+
 if (positionals[0] === 'review') {
+  // A message here used to be how you ruled on findings. It read well and
+  // dispatched badly, and this is where both of the things people type land:
+  // a ruling, and a ref that belongs to --base.
+  if (positionals.length > 1) {
+    reportError(
+      new Error(
+        `nimbus review takes no message. To rule on a finding: nimbus answer "${FollowUp.example()}".\n` +
+          'To review against another ref, pass it as --base.',
+      ),
+    );
+  }
   try {
     await exitAfterFlush(
       await runReviewCommand({
@@ -303,6 +368,21 @@ if (positionals[0] === 'review') {
         quiet: Boolean(values.quiet),
         noProgress: Boolean(values['no-progress']),
         noSession: Boolean(values['no-session']),
+      }),
+    );
+  } catch (err) {
+    reportError(err);
+  }
+}
+
+if (positionals[0] === 'corrections' && isCorrectionVerb(positionals[1])) {
+  try {
+    await exitAfterFlush(
+      await runCorrectionsCommand(positionals[1] as any, positionals.slice(2), {
+        json: Boolean(values.json),
+        ...(values.repo && { repo: values.repo }),
+        ...(values.all && { all: true }),
+        ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
       }),
     );
   } catch (err) {

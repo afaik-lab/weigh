@@ -1,0 +1,185 @@
+import { existsSync } from 'fs';
+import { resolve, sep } from 'path';
+import { loadConfig } from './config.js';
+import { Correction, Corrections, FollowUp, LABEL_RULES, type Attribution } from './corrections/index.js';
+import type { Finding } from './findings.js';
+import { ReviewStore, type StoredReview } from './record/index.js';
+import { writeOut } from './stdout.js';
+import { resolveTarget } from './target.js';
+
+export interface FollowUpOptions {
+  /** The message. `"#3 is intentional, we validate at the edge"`. */
+  message: string;
+  repo?: string;
+  /** The review the numbers belong to. Default: the last one of this branch. */
+  review?: string;
+  json: boolean;
+  quiet?: boolean;
+}
+
+/** A reference, and what it resolved to. */
+interface Resolved {
+  attribution: Attribution;
+  finding: Finding;
+}
+
+/**
+ * `nimbus answer "#3 is intentional"` — a human ruling, recorded.
+ *
+ * No re-review, and no model call. The message is about findings a review
+ * already printed, so the work is resolving `#3` to the finding that was
+ * numbered 3 and writing down what was said about it. Running a review to
+ * accept an answer about the last one would cost minutes and dollars to learn
+ * nothing new, and would renumber the findings underneath the person typing.
+ *
+ * Everything is validated before anything is written. A message ruling on three
+ * findings where one label is misspelled records none of them: a half-recorded
+ * answer is one the person has to read the ledger to understand.
+ */
+export class FollowUpCommand {
+  constructor(private readonly _options: FollowUpOptions) {}
+
+  async run(): Promise<number> {
+    const target = resolveTarget({ ...(this._options.repo && { repo: this._options.repo }) });
+    const review = this._review(target.root, target.branch);
+    const resolved = FollowUp.parse(this._options.message).attributions.map((attribution) =>
+      this._resolve(attribution, review),
+    );
+
+    const by = loadConfig().memory.userId;
+    const corrections = resolved.map(({ attribution, finding }) => {
+      this._check(attribution, finding, target.root);
+      return Correction.of({
+        label: attribution.label,
+        finding,
+        ...(attribution.reason && { reason: attribution.reason }),
+        citations: attribution.citations,
+        review: review.id,
+        target: target.root,
+        branch: target.branch,
+        by,
+      });
+    });
+
+    const ledger = new Corrections();
+    // Written after the last one has been checked, so a refusal leaves the
+    // ledger exactly as it was.
+    for (const correction of corrections) ledger.record(correction);
+    const path = ledger.fileFor(target.root);
+
+    if (this._options.quiet) return 0;
+    if (this._options.json) {
+      await writeOut(
+        JSON.stringify({
+          type: 'corrections',
+          review: review.id,
+          path,
+          recorded: corrections.map((one) => one.toJSON()),
+        }) + '\n',
+      );
+      return 0;
+    }
+
+    const count = `${corrections.length} correction${corrections.length === 1 ? '' : 's'}`;
+    await writeOut(
+      [
+        `Recorded ${count} against review ${review.id}.`,
+        '',
+        ...corrections.flatMap((one) => [one.describe(), '']),
+        path,
+        '',
+      ].join('\n'),
+    );
+    return 0;
+  }
+
+  /**
+   * The review the numbers in the message belong to.
+   *
+   * The last review of this branch, because that is the one whose output is on
+   * the screen. A detached HEAD has no branch to narrow by and the most recent
+   * review of *some* branch would renumber the message silently, so it is
+   * refused and `--review` is the way through.
+   */
+  private _review(root: string, branch: string | null): StoredReview {
+    const store = new ReviewStore();
+    if (this._options.review) return store.load(this._options.review, root);
+
+    if (!branch) {
+      throw new Error(
+        'HEAD is detached, so there is no branch whose last review this is about. Name it: --review <id>.',
+      );
+    }
+    const latest = store.latest(root, branch);
+    if (!latest) {
+      throw new Error(`No stored review of ${branch} to correct. Run a review first, or name one: --review <id>.`);
+    }
+    return latest;
+  }
+
+  /** `#3`, or a fingerprint, as a finding of that review. */
+  private _resolve(attribution: Attribution, review: StoredReview): Resolved {
+    const ref = attribution.ref;
+    if ('number' in ref) {
+      const finding = review.numbered(ref.number);
+      if (!finding) {
+        const total = review.findings().length;
+        throw new Error(
+          `Review ${review.id} printed ${total} finding${total === 1 ? '' : 's'}, so there is no #${ref.number}.`,
+        );
+      }
+      return { attribution, finding };
+    }
+
+    const finding = review.findings().find((one) => one.id === ref.fingerprint);
+    if (!finding) throw new Error(`Review ${review.id} has no finding ${ref.fingerprint}.`);
+    return { attribution, finding };
+  }
+
+  /**
+   * Cite or die.
+   *
+   * A correction is the one input that can silence a real finding, so the two
+   * labels that can do it carry what the finding carried. `incorrect` says the
+   * review misread the code, which is answerable only by pointing at what the
+   * code says; `intentional` is a claim about the repository, so it needs the
+   * claim in words — its evidence is the code the person is calling deliberate,
+   * which the finding already names. The three that concede the finding is real
+   * justify nothing, because they take nothing away from a later review.
+   */
+  private _check(attribution: Attribution, finding: Finding, root: string): void {
+    const rule = LABEL_RULES[attribution.label];
+    const about = `${finding.path}:${finding.line}`;
+
+    if (rule.needs !== 'nothing' && !attribution.reason) {
+      throw new Error(
+        `"${attribution.label}" needs ${rule.needs} — it is a ruling a refute pass may kill a finding on.\n` +
+          `  nimbus answer "#1 is ${attribution.label}, <why>"`,
+      );
+    }
+    if (rule.needs === 'a reason and a citation' && attribution.citations.length === 0) {
+      throw new Error(
+        `"${attribution.label}" says the review misread ${about}, so it needs the code that says otherwise.\n` +
+          `  nimbus answer "#1 is incorrect, the guard is at ${finding.path}:${finding.line}"`,
+      );
+    }
+
+    for (const citation of attribution.citations) {
+      // The line part comes off: a citation points at a file, and refusing a
+      // ruling because its line number is a few lines out would be pedantry
+      // about the part that is allowed to move.
+      const path = citation.replace(/:\d+(?:-\d+)?$/, '');
+      const full = resolve(root, path);
+      if (!full.startsWith(root + sep)) {
+        throw new Error(`${citation} is outside the repository. Cite a path inside it.`);
+      }
+      if (!existsSync(full)) {
+        throw new Error(`${citation} is not in this repository, so it cannot be what the code says.`);
+      }
+    }
+  }
+}
+
+export async function runFollowUpCommand(options: FollowUpOptions): Promise<number> {
+  return new FollowUpCommand(options).run();
+}

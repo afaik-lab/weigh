@@ -66,6 +66,7 @@ nimbus review --base main --confidence-floor 0.5   # withhold what the model is 
 nimbus review --base main --json | jq .findings
 nimbus review --base main --dry-run           # what a review would be handed, no model call
 nimbus review --base main --dry-run --json | jq .estimate
+nimbus answer "#3 is intentional, we validate at the edge"    # rule on the last review
 ```
 
 `nimbus review` assembles the context a review runs on — repository profile, the full list
@@ -435,6 +436,74 @@ NIMBUS_CONTINUATION=0 nimbus review    # judge every branch on its own, always
 Worth having while the prompt is being tuned, where two runs of the same branch have to be
 comparable, and anywhere a review is meant to stand on nothing but the change in front of it.
 
+## Answering a review
+
+A review that is read and forgotten is a linter with opinions. The cycle this is for: nimbus
+reports, you answer — by fixing it, or by saying why you will not — and your answer changes the
+next review. `nimbus answer` is that answer:
+
+```bash
+nimbus answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
+nimbus answer "#1 is incorrect, the guard is at src/cart.ts:40"
+nimbus answer "#2 is out of scope. #4 wont fix"
+nimbus answer "#1 is confirmed" --review 2026-10-20T11-01-55-419Z-b315
+nimbus corrections list [--all]
+```
+
+Quote the message. A shell reads an unquoted `#3` as the start of a comment, so
+`nimbus answer #3 is intentional` arrives as a bare `nimbus answer` — which refuses, costing
+nothing, because the verb carries the intent and the text only carries the ruling.
+
+Nothing is re-reviewed and no model is called. `#3` means the finding the last review of this
+branch printed third, read back out of `~/.nimbus/reviews`, and the ruling is recorded against
+that finding's fingerprint — the content anchor, so it still means the same finding after the
+code around it moves. What it hit is echoed back, because a number is only as good as the finding
+it lands on.
+
+### Not every "no" means the same thing
+
+| Label | Means | What it does |
+|---|---|---|
+| `incorrect` | the review misread the code | a refute pass may kill the finding on it · every branch |
+| `intentional` | deliberate; how this repo does it | the same, and it is the one that can become a convention the reviewer is told up front |
+| `wont-fix` | a real defect, deprioritised | not reported again on this branch · still believed |
+| `out-of-scope` | real, but not this change | the same, on this branch |
+| `confirmed` | the finding is right | nothing to a later review — it is a labelled example |
+
+Two things read these: a refute pass that may stand on a ruling, and promotion, which turns an
+`intentional` into a convention claim. Both are still being built — until they land, a recorded
+ruling shows up in `nimbus corrections list` and nowhere else.
+
+The split is the point. Feeding corrections into refutation is the most direct way to teach a
+reviewer to suppress real bugs, so the two labels that concede the defect is real can never
+become grounds for killing a finding: a `wont-fix` accepted as a refutation ground would teach
+nimbus to stop mentioning known defects, which is the one failure here nobody ever finds out
+about. And only `intentional` reaches the review context, because "that is how we do it here" is
+a convention and a convention belongs in front of the model before it forms a view, while a
+misreading of one line generalises to nothing.
+
+**Cite or die.** A correction is the one input that can silence a real finding, so the two that
+can do it carry what the finding carried. `incorrect` needs a reason *and* a path — "you misread
+this" is answerable only by pointing at what the code says, and a cited path that is not in the
+repository is refused. `intentional` needs the convention in words. The three that concede the
+finding is real need neither, because they take nothing away from a later review.
+
+Rulings are kept in `~/.nimbus/corrections/<repo>.jsonl`, one line each, appended. Not in the
+memory store: a correction has to be recordable on a machine with no backend configured, and a
+refuter asking "did a human rule on this" needs a definite no rather than the silence of a store
+that is down. The general truth goes to the store instead — promotion writes an `intentional` out
+as a convention claim, where recall by meaning is the whole point.
+
+They do not cross machines yet. The file is keyed to the absolute path of your checkout, so a CI
+runner is a different repository and its home directory is deleted with the container. The shape
+is settled — with a memory backend enabled a ruling goes to the store too, since that is the half
+that crosses machines, and a store that cannot be read counts as unknown rather than as no — but
+it waits on an identity that is neither a path nor a person: the remote's `owner/repo`, and a user
+that is a team. That arrives with the GitHub work.
+
+Ruling again on a finding is how you change your mind: both lines stay, the later one is in
+force, and `--all` shows everything ever said.
+
 ## Memory
 
 A prompt run remembers across sessions. Before it, the most relevant memories for the current
@@ -736,6 +805,14 @@ src/
     recalled.ts   the whole of it: budgeted, rendered, explained
     index.ts      what the rest of nimbus imports
   context-cli.ts  `nimbus context <verb>`
+  corrections/    what a human said about a finding
+    schema.ts     the five labels, and what each one is allowed to do
+    correction.ts one ruling: what it rests on, where it holds, what it will do
+    follow-up.ts  the grammar — "#3 is intentional" in a terminal or a comment
+    ledger.ts     where rulings live, and which are in force
+    index.ts      what the rest of nimbus imports
+  follow-up-cli.ts  `nimbus answer "#3 is intentional"`
+  corrections-cli.ts  `nimbus corrections list`
   memory/
     types.ts      backend-neutral MemoryStore contract
     scope.ts      the three scopes, as ids the store filters on

@@ -45,6 +45,15 @@ export const paths = {
    * and corrections are keyed to the findings in it.
    */
   reviews: () => join(nimbusHome(), 'reviews'),
+  /**
+   * Human rulings on findings, one JSON-lines file per repository.
+   *
+   * Beside the reviews they are keyed to, and for the same reason: this is the
+   * only record that a person said a finding was wrong, deliberate or not
+   * worth fixing, and nothing can rebuild it. It is also the one input that
+   * works with no memory backend configured.
+   */
+  corrections: () => join(nimbusHome(), 'corrections'),
   /** Disposable checkouts of the code under review. */
   workspaces: () => join(nimbusCache(), 'workspaces'),
   /** Clones of repositories we have no local copy of. */

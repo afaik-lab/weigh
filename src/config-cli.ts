@@ -37,6 +37,7 @@ export async function runConfigCommand(
       credentials: paths.envFile(),
       sessions: paths.sessions(),
       reviews: paths.reviews(),
+      corrections: paths.corrections(),
       cache: paths.cache(),
       workspaces: paths.workspaces(),
     };

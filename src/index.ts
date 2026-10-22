@@ -109,6 +109,22 @@ export { KINDS, SOURCES, Claim, Knowledge, claimInputSchema, claimMetadataSchema
 export type { ClaimInput, ClaimMetadata, ClaimSource, Kind } from './knowledge/index.js';
 export { isContextVerb, runContextCommand, CONTEXT_VERBS } from './context-cli.js';
 export type { ContextCommandOptions, ContextVerb } from './context-cli.js';
+
+// What a human said about a finding
+export {
+  CORRECTION_LABELS,
+  CORRECTION_VERSION,
+  LABEL_RULES,
+  Correction,
+  Corrections,
+  FollowUp,
+  correctionSchema,
+} from './corrections/index.js';
+export type { Attribution, CorrectionInput, CorrectionJson, CorrectionLabel, FindingRef, LabelRule } from './corrections/index.js';
+export { FollowUpCommand, runFollowUpCommand } from './follow-up-cli.js';
+export type { FollowUpOptions } from './follow-up-cli.js';
+export { isCorrectionVerb, runCorrectionsCommand, CORRECTION_VERBS } from './corrections-cli.js';
+export type { CorrectionCommandOptions, CorrectionVerb } from './corrections-cli.js';
 export { repoSlug } from './target.js';
 export { Scope } from './memory/scope.js';
 
