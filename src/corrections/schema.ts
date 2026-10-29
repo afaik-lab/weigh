@@ -51,11 +51,20 @@ export interface LabelRule {
   /**
    * May it become a claim the reviewer is told up front?
    *
-   * `intentional` alone. A convention belongs in the context before the model
-   * forms a view, so the finding is never born; a misreading of one line
-   * generalises to nothing and would only be noise in every later prompt.
-   * Read by promotion, which is a later slice — recorded here because this is
-   * where the taxonomy lives.
+   * The two that dispute the finding, because what is promoted is the reason
+   * rather than the ruling. Both labels were made to supply one: an
+   * `intentional` states how the repository does things, and an `incorrect`
+   * had to point at the code that shows the misreading. "You misread line 8"
+   * generalises to nothing — but the sentence the person wrote under it is a
+   * fact about the code, and that is what `Promotion` writes.
+   *
+   * The three that concede the finding is real teach nothing, and that is not
+   * an omission. The defect is there; the review should go on finding it, and
+   * only the report stays quiet.
+   *
+   * Whether, not what. The claim's kind and how far it is globbed are the
+   * promoter's business — a convention is a rule of the house, a corrected
+   * misreading is a fact about particular files.
    */
   teaches: boolean;
   /**
@@ -76,7 +85,7 @@ export const LABEL_RULES: Record<CorrectionLabel, LabelRule> = {
     grounds: true,
     silences: false,
     reach: 'repo',
-    teaches: false,
+    teaches: true,
     needs: 'a reason and a citation',
   },
   intentional: {

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { RefuteBrief, RefuteOutcome, Refuter, RulingSet } from '../src/refute.js';
 import { Ceilings } from '../src/ceilings.js';
 import { FindingSet, StaticFiles, type RefuteOutput, type ReportedFinding, type Ruling } from '../src/findings.js';
+import { Correction, CorrectionSet, type CorrectionLabel } from '../src/corrections/index.js';
 import type { ReviewContext } from '../src/context.js';
 import type { RepoProfile } from '../src/profile.js';
 
@@ -177,6 +178,57 @@ describe('what the refuter is handed', () => {
   test('one finding is not "1 findings"', () => {
     expect(brief([reported()]).render()).toContain('1 finding, most serious first');
   });
+
+  test("a human's ruling is printed under the finding it is about, in their words", () => {
+    // The `corrected` ground is only ever as good as this block: the pass is
+    // told the ground applies where a ruling is printed and nowhere else.
+    const set = FindingSet.from([reported()], files);
+    const [only] = [...set];
+    const corrections = CorrectionSet.of([
+      Correction.of({
+        label: 'intentional',
+        finding: only!,
+        reason: 'qty is validated at the edge',
+        citations: ['src/dto.ts:12'],
+        review: '2026-10-22T09-00-00-000Z-aaaa',
+        target: '/repo',
+        branch: 'feat/total',
+        by: 'tester',
+        // Pinned: the printed line carries the date, and `at` defaults to now.
+        at: '2026-10-22T09:05:00.000Z',
+      }),
+    ]);
+    const rendered = new RefuteBrief(set, context(), corrections).render();
+    expect(rendered).toContain('A human has already ruled on this finding:');
+    expect(rendered).toContain('tester ruled it intentional on 2026-10-22');
+    expect(rendered).toContain('qty is validated at the edge');
+    expect(rendered).toContain('they pointed at: src/dto.ts:12');
+  });
+
+  test('a ruling that is not a ground is not shown to it at all', () => {
+    const set = FindingSet.from([reported()], files);
+    const [only] = [...set];
+    const corrections = CorrectionSet.of([
+      Correction.of({
+        label: 'wont-fix',
+        finding: only!,
+        reason: 'next sprint',
+        citations: [],
+        review: '2026-10-22T09-00-00-000Z-aaaa',
+        target: '/repo',
+        branch: 'feat/total',
+        by: 'tester',
+      }),
+    ]);
+    // It never reaches a brief in practice — a silenced finding is out of the
+    // review before the pass is briefed — and if it did, printing it would
+    // hand the pass the one argument the taxonomy refuses it.
+    expect(new RefuteBrief(set, context(), corrections).render()).not.toContain('already ruled');
+  });
+
+  test('a review nobody has answered says nothing about rulings', () => {
+    expect(brief([reported()]).render()).not.toContain('already ruled');
+  });
 });
 
 describe('joining rulings to the findings they are about', () => {
@@ -289,6 +341,21 @@ describe('carrying what was killed', () => {
     ...over,
   });
   const apply = (...rulings: Ruling[]) => RulingSet.match({ rulings }, set).applyTo(set);
+  const ruled = (label: CorrectionLabel, fingerprint: string) =>
+    CorrectionSet.of([
+      Correction.of({
+        label,
+        finding: [...set].find((f) => f.id === fingerprint)!,
+        reason: 'price arrives as a numeric string and Number() is the house conversion',
+        citations: ['src/total.ts:4'],
+        review: '2026-10-22T09-00-00-000Z-aaaa',
+        target: '/repo',
+        branch: 'feat/total',
+        by: 'tester',
+      }),
+    ]);
+  const applyRuled = (corrections: CorrectionSet, ...rulings: Ruling[]) =>
+    RulingSet.match({ rulings }, set).applyTo(set, corrections);
 
   test('a killed finding leaves the survivors and is kept beside them', () => {
     const after = apply(kill(first!.id));
@@ -333,6 +400,29 @@ describe('carrying what was killed', () => {
     const after = apply(kill(first!.id, { ground: 'corrected' }));
     expect(after.size).toBe(2);
     expect(after.suppressed).toHaveLength(0);
+  });
+
+  test('a kill on corrected holds when a human did rule on that finding', () => {
+    // The whole point of the fingerprint: the ruling was made against a finding
+    // from an earlier review, and this is how the pass knows it is the same one.
+    const after = applyRuled(ruled('intentional', first!.id), kill(first!.id, { ground: 'corrected' }));
+    expect(after.size).toBe(1);
+    expect(after.suppressed[0]!.ground).toBe('corrected');
+  });
+
+  test('a ruling about another finding does not carry', () => {
+    const after = applyRuled(ruled('intentional', second!.id), kill(first!.id, { ground: 'corrected' }));
+    expect(after.size).toBe(2);
+  });
+
+  test('a wont-fix is not a ground, however the pass phrases it', () => {
+    // The expensive mistake this design exists to refuse: a real defect
+    // someone deprioritised, read back as a reason to stop reporting it.
+    for (const label of ['wont-fix', 'out-of-scope', 'confirmed'] as CorrectionLabel[]) {
+      const after = applyRuled(ruled(label, first!.id), kill(first!.id, { ground: 'corrected' }));
+      expect(after.size).toBe(2);
+      expect(after.suppressed).toHaveLength(0);
+    }
   });
 
   test('the grounds that can be checked still kill', () => {

@@ -11,6 +11,7 @@ import {
   type Ground,
   type Ruling,
 } from './findings.js';
+import { CorrectionSet } from './corrections/index.js';
 import { harnessOptions } from './harness.js';
 import { Ceilings, type StoppedReason } from './ceilings.js';
 import { Spend, type MessageSpend, type ReviewUsage } from './usage.js';
@@ -34,6 +35,15 @@ export class RefuteBrief {
   constructor(
     private readonly _findings: FindingSet,
     private readonly _context: ReviewContext,
+    /**
+     * The human rulings in force, printed under the findings they are about.
+     *
+     * Only what `grounds` returns is shown. The brief tells the pass that
+     * `corrected` applies where a ruling is printed and nowhere else. Printing
+     * a `wont-fix` here would hand it the one argument the taxonomy exists to
+     * refuse it.
+     */
+    private readonly _corrections: CorrectionSet = CorrectionSet.empty(),
   ) {}
 
   /**
@@ -157,6 +167,15 @@ export class RefuteBrief {
       out.push('', 'Evidence the reviewer cited:');
       for (const cited of finding.evidence) out.push(`  ${cited.path}:${cited.line}  ${cited.snippet}`);
     }
+
+    // Quoted, not summarised. This is the one part of the brief a person
+    // wrote, and the only thing a `corrected` kill may rest on. A paraphrase
+    // would have the pass arguing with a sentence nobody said.
+    const ruled = this._corrections.grounds(finding.id);
+    if (ruled) {
+      out.push('', 'A human has already ruled on this finding:', `  ${ruled.oneLine()}`);
+      if (ruled.citations.length) out.push(`  they pointed at: ${ruled.citations.join(' ')}`);
+    }
     return out;
   }
 }
@@ -178,6 +197,14 @@ export interface RefuteRunOptions {
    * for.
    */
   maxCost?: number;
+  /**
+   * The human rulings in force on this branch.
+   *
+   * Read by the caller, like everything else this class is handed. It makes
+   * one model call and does no I/O of its own. Absent means a branch nobody
+   * has answered, and then no kill on the `corrected` ground can hold.
+   */
+  corrections?: CorrectionSet;
   onEvent?: (event: ReviewEvent) => void;
 }
 
@@ -312,14 +339,19 @@ export class RulingSet implements Iterable<Ruling> {
    * Suppressions already on the set are carried forward rather than replaced.
    * Nothing applies two passes today; a method that quietly discarded the
    * first one's account if anything ever did is not worth the line it saves.
+   *
+   * The rulings are passed in because one of the three grounds is a claim
+   * about them. Passing none is the honest default, not a convenience for
+   * callers: a pass whose grounds cannot be checked keeps every finding it
+   * tried to kill on one.
    */
-  applyTo(findings: FindingSet): FindingSet {
+  applyTo(findings: FindingSet, corrections: CorrectionSet = CorrectionSet.empty()): FindingSet {
     const kept: Finding[] = [];
     const suppressed: Suppression[] = [];
 
     for (const finding of findings) {
       const ruling = this.for(finding);
-      if (ruling?.decision !== 'drop' || !ruling.ground || !RulingSet._holds(ruling.ground)) {
+      if (ruling?.decision !== 'drop' || !ruling.ground || !RulingSet._holds(ruling.ground, finding, corrections)) {
         kept.push(finding);
         continue;
       }
@@ -332,23 +364,27 @@ export class RulingSet implements Iterable<Ruling> {
   /**
    * Whether a ground is one this pass can actually be standing on.
    *
-   * `corrected` asserts that a human already ruled on this fingerprint. No
-   * such ruling is recorded anywhere yet, and `RefuteBrief` prints none under
-   * the finding — so a refuter answering `corrected` today is citing a thing
-   * that does not exist, and the prompt saying "where there is none, this
-   * ground does not apply" is a rule nothing enforces.
+   * Two of the three are claims about the code. A kill on `code` or
+   * `convention` stands or falls on evidence anybody can go and read, so the
+   * pass may assert it. `corrected` is a claim about a human: that someone
+   * already ruled on this exact finding. The model cannot be the only witness
+   * to that, so it is looked up here.
    *
-   * That matters more than an unusable enum value. The design rests on a kill
-   * pointing at something outside the finding that contradicts it, and a
-   * ground nobody can check is a kill that points at nothing. Leaving it to
-   * the model's good behaviour is leaving the one rule that makes this pass
-   * safe to the party the pass exists to check.
+   * The lookup is deliberately narrow. It goes by fingerprint, not by file or
+   * wording, so the finding ruled on last month is the finding in front of the
+   * pass now. And it goes through `grounds`, so only the two labels the
+   * taxonomy licenses can answer. A `wont-fix` sitting in the ledger, printed
+   * nowhere in the brief, cannot become a reason to drop the defect it
+   * concedes.
    *
-   * When corrections land this becomes a lookup for the finding's id rather
-   * than a constant.
+   * A missing ruling leaves the finding standing. A kill has to point at
+   * something outside the finding that contradicts it, and a ground nobody can
+   * check points at nothing. Leaving that to the model's good behaviour would
+   * leave the one rule that makes this pass safe to the party it checks.
    */
-  private static _holds(ground: Ground): boolean {
-    return ground !== 'corrected';
+  private static _holds(ground: Ground, finding: Finding, corrections: CorrectionSet): boolean {
+    if (ground !== 'corrected') return true;
+    return corrections.grounds(finding.id) !== undefined;
   }
 }
 
@@ -532,7 +568,7 @@ export class Refuter {
     model: string,
     spent: Map<string, MessageSpend>,
   ): Promise<Extract<SDKMessage, { type: 'result' }> | undefined> {
-    const brief = new RefuteBrief(findings, context);
+    const brief = new RefuteBrief(findings, context, options.corrections);
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     options.signal?.addEventListener('abort', onAbort);

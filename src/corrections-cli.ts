@@ -1,7 +1,10 @@
-import { Corrections, FollowUp, type Correction } from './corrections/index.js';
+import type { AgentConfig } from './config.js';
+import { Corrections, FollowUp, Promotion, type Correction } from './corrections/index.js';
+import { Knowledge } from './knowledge/index.js';
+import { createMemoryStore } from './memory/index.js';
 import { resolveTarget } from './target.js';
 
-export const CORRECTION_VERBS = ['list'] as const;
+export const CORRECTION_VERBS = ['list', 'promote'] as const;
 export type CorrectionVerb = (typeof CORRECTION_VERBS)[number];
 
 export function isCorrectionVerb(value: string | undefined): value is CorrectionVerb {
@@ -15,6 +18,8 @@ export interface CorrectionCommandOptions {
   /** Every ruling ever made, not only the ones in force on this branch. */
   all?: boolean;
   limit?: number;
+  /** `promote`: show what would be written and write nothing. */
+  dryRun?: boolean;
 }
 
 /**
@@ -30,12 +35,15 @@ export interface CorrectionCommandOptions {
  * answer "what is in effect" with "what has ever been said".
  */
 export async function runCorrectionsCommand(
-  _verb: CorrectionVerb,
+  verb: CorrectionVerb,
   _args: string[],
+  config: AgentConfig,
   options: CorrectionCommandOptions,
 ): Promise<number> {
   const target = resolveTarget({ ...(options.repo && { repo: options.repo }) });
   const ledger = new Corrections();
+
+  if (verb === 'promote') return promote(target.root, target.branch, ledger, config, options);
 
   const everything = ledger.all(target.root);
   const inForce = ledger.inForce(target.root, target.branch);
@@ -88,4 +96,107 @@ function render(
         ]
       : [];
   return [head, '', ...lines, ...tail].join('\n');
+}
+
+/**
+ * `nimbus corrections promote` — teach what the ledger already knows.
+ *
+ * `nimbus answer` promotes as it records, so this is the repair path, and it
+ * exists because the common case is a machine with no backend configured: every
+ * ruling made before one appears teaches nothing, and the ledger is the only
+ * record that they were ever meant to. Run once after configuring a store and
+ * the repository knows what it was told months ago.
+ *
+ * Idempotent, so running it twice is not a way to write a claim twice. With
+ * `--dry-run` it needs no backend at all and prints what each ruling would
+ * teach, which is the only way to read the shaping without a store.
+ */
+async function promote(
+  root: string,
+  branch: string | null,
+  ledger: Corrections,
+  config: AgentConfig,
+  options: CorrectionCommandOptions,
+): Promise<number> {
+  const knowledge = new Knowledge(createMemoryStore(config.memory), config);
+  const promotion = new Promotion(knowledge, (message) => process.stderr.write(`Warning: ${message}\n`));
+  const inForce = ledger.inForce(root, branch);
+
+  if (options.dryRun) {
+    const would = inForce.flatMap((one) => {
+      const claim = Promotion.claimFor(one);
+      return claim ? [{ correction: one, claim }] : [];
+    });
+    if (options.json) {
+      process.stdout.write(
+        JSON.stringify({
+          repo: root,
+          dryRun: true,
+          would: would.map(({ correction, claim }) => ({
+            fingerprint: correction.fingerprint,
+            label: correction.label,
+            kind: claim.kind,
+            statement: claim.statement,
+            evidence: claim.evidence,
+            applies: claim.applies,
+          })),
+        }) + '\n',
+      );
+      return 0;
+    }
+    if (would.length === 0) {
+      process.stdout.write(`None of the ${inForce.length} ruling(s) in force teach anything.\n`);
+      return 0;
+    }
+    process.stdout.write(
+      [
+        `${would.length} of ${inForce.length} ruling(s) in force would be written as claims:`,
+        '',
+        ...would.flatMap(({ correction, claim }) => [
+          `  ${claim.kind}: ${claim.statement}`,
+          `    from ${correction.label} on ${correction.fingerprint} · cites ${claim.evidence.join(' ')}`,
+          `    applies to ${claim.applies.length ? claim.applies.join(' ') : 'wherever it is found by meaning'}`,
+          '',
+        ]),
+      ].join('\n'),
+    );
+    return 0;
+  }
+
+  // Said rather than warned, and a failure rather than an empty answer: this
+  // command is about the store, so "nothing to promote" and "nothing could be
+  // written" must not print the same thing.
+  if (!promotion.enabled) {
+    process.stderr.write(
+      `Cannot promote — memory is off: ${promotion.reason ?? 'no backend'}.\n` +
+        'The rulings are safe in the ledger. See what they would teach: nimbus corrections promote --dry-run\n',
+    );
+    return 1;
+  }
+
+  const pending = await promotion.pending(inForce, root, config.knowledge.scan);
+  if (pending.length === 0) {
+    process.stdout.write(`Nothing to promote — ${inForce.length} ruling(s) in force, all of them already taught.\n`);
+    return 0;
+  }
+
+  const written = await promotion.of(pending, root);
+  if (options.json) {
+    process.stdout.write(
+      JSON.stringify({
+        repo: root,
+        promoted: written.map((claim) => ({ kind: claim.kind, statement: claim.statement, evidence: claim.evidence })),
+      }) + '\n',
+    );
+    return 0;
+  }
+  process.stdout.write(
+    [
+      `Promoted ${written.length} of ${pending.length} ruling(s) into what this repository is like:`,
+      '',
+      ...written.map((claim) => `  ${claim.kind}: ${claim.statement}`),
+      '',
+    ].join('\n'),
+  );
+  return written.length === pending.length ? 0 : 1;
 }

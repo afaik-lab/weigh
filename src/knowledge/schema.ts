@@ -14,8 +14,17 @@ import { z } from 'zod';
 export const KINDS = ['architecture', 'convention', 'invariant', 'hotspot', 'glossary'] as const;
 export type Kind = (typeof KINDS)[number];
 
-/** Who produced a claim. */
-export const SOURCES = ['priming', 'review'] as const;
+/**
+ * Who produced a claim.
+ *
+ * `correction` is a human ruling that taught something — the only source whose
+ * sentence a person wrote themselves. Added to the values this field may hold
+ * rather than over a version, because the metadata has no version and a claim
+ * written before a value existed still parses. It is worth telling apart from
+ * the other two: a claim nimbus inferred can be re-derived, and one a human
+ * typed cannot.
+ */
+export const SOURCES = ['priming', 'review', 'correction'] as const;
 export type ClaimSource = (typeof SOURCES)[number];
 
 /**

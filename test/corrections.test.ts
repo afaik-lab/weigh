@@ -3,9 +3,11 @@ import { spawnSync } from 'child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { loadConfig } from '../src/config.js';
 import type { ReviewContext } from '../src/context.js';
 import {
   Correction,
+  CorrectionSet,
   Corrections,
   FollowUp,
   LABEL_RULES,
@@ -137,12 +139,19 @@ async function followUp(message: string, root: string, home: string, over: { rev
     return true;
   };
   try {
-    const code = await new FollowUpCommand({
-      message,
-      repo: root,
-      json: false,
-      ...(over.review && { review: over.review }),
-    }).run();
+    // Memory off: these tests are about the ledger, and a promotion would
+    // write a claim into whatever store this machine has configured.
+    const config = loadConfig();
+    config.memory.enabled = false;
+    const code = await new FollowUpCommand(
+      {
+        message,
+        repo: root,
+        json: false,
+        ...(over.review && { review: over.review }),
+      },
+      config,
+    ).run();
     return { code, out: written.join('') };
   } finally {
     (process.stdout as any).write = original;
@@ -265,8 +274,14 @@ describe('what each answer is allowed to do', () => {
     expect(rule('out-of-scope').reach).toBe('branch');
   });
 
-  test('only a convention becomes something the reviewer is told up front', () => {
-    expect(CORRECTION_LABELS.filter((label) => rule(label).teaches)).toEqual(['intentional']);
+  test('the two that dispute the finding teach; the three that concede it do not', () => {
+    // What is promoted is the reason, not the ruling, and both of these were
+    // made to supply one. A label that agrees the defect is real teaches
+    // nothing: the review should go on finding it.
+    expect(CORRECTION_LABELS.filter((label) => rule(label).teaches)).toEqual(['incorrect', 'intentional']);
+    expect(CORRECTION_LABELS.filter((label) => rule(label).teaches)).toEqual(
+      CORRECTION_LABELS.filter((label) => rule(label).grounds),
+    );
   });
 
   test('agreement is a label, and it changes no later review', () => {
@@ -396,6 +411,116 @@ describe('the ledger', () => {
     );
     appendFileSync(ledger.fileFor('/code/app'), '{"version":1,"label":"nope"}\n');
     expect(() => ledger.all('/code/app')).toThrow(/:2/);
+  });
+});
+
+describe('what a ruling does to the next review', () => {
+  const ruling = (over: Partial<Parameters<typeof Correction.of>[0]> = {}) =>
+    Correction.of({
+      label: 'wont-fix',
+      finding: finding(),
+      reason: 'next sprint, it is behind a flag',
+      review: 'review-1',
+      target: '/code/app',
+      branch: 'feat/total',
+      by: 'ada',
+      at: '2026-10-22T09:00:00.000Z',
+      ...over,
+    });
+
+  const set = () => new FindingSet([finding(), finding({ category: 'performance' })]);
+  const apply = (...corrections: Correction[]) => CorrectionSet.of(corrections).applyTo(set());
+
+  test('a finding someone deprioritised is not reported again, and is still accounted for', () => {
+    const after = apply(ruling());
+    expect(after.size).toBe(1);
+    expect([...after][0]!.category).toBe('performance');
+    expect(after.suppressed).toHaveLength(1);
+    expect(after.suppressed[0]!.ground).toBe('answered');
+  });
+
+  test('the suppressed line says whose answer it was, and what they said', () => {
+    // A finding that vanishes between the review and the report cannot be told
+    // from one that was never written — least of all by the person who asked
+    // for it to stop being raised.
+    expect(apply(ruling()).suppressed[0]!.reason).toBe(
+      'ada ruled it wont-fix on 2026-10-22: "next sprint, it is behind a flag"',
+    );
+  });
+
+  test('out-of-scope silences the same way', () => {
+    expect(apply(ruling({ label: 'out-of-scope' })).size).toBe(1);
+  });
+
+  test('the two grounds leave the finding in the review', () => {
+    // Not timidity: the ruling says a claim about the code was wrong, and the
+    // code may since have made it true. The pass that can check that is the
+    // refuter, which is what these two labels feed.
+    expect(apply(ruling({ label: 'incorrect' })).size).toBe(2);
+    expect(apply(ruling({ label: 'intentional' })).size).toBe(2);
+    expect(apply(ruling({ label: 'incorrect' })).suppressed).toHaveLength(0);
+  });
+
+  test('agreement takes nothing out', () => {
+    expect(apply(ruling({ label: 'confirmed' })).size).toBe(2);
+  });
+
+  test('only the two grounds answer a refute pass', () => {
+    const grounds = (label: CorrectionLabel) =>
+      CorrectionSet.of([ruling({ label })]).grounds(finding().id) !== undefined;
+    expect(grounds('incorrect')).toBe(true);
+    expect(grounds('intentional')).toBe(true);
+    expect(grounds('wont-fix')).toBe(false);
+    expect(grounds('out-of-scope')).toBe(false);
+    expect(grounds('confirmed')).toBe(false);
+  });
+
+  test('a ruling about another finding leaves this one alone', () => {
+    expect(apply(ruling({ finding: finding({ category: 'performance' }) })).size).toBe(1);
+    expect(apply(ruling({ finding: finding({ path: 'src/other.ts' }) })).size).toBe(2);
+  });
+
+  test('the later of two rulings on one finding is the one that counts', () => {
+    const after = apply(
+      ruling({ label: 'wont-fix', at: '2026-10-22T09:00:00.000Z' }),
+      ruling({ label: 'confirmed', at: '2026-10-23T09:00:00.000Z' }),
+    );
+    expect(after.size).toBe(2);
+  });
+
+  test('nobody having ruled, and nobody being able to be asked, both report everything', () => {
+    // The direction matters. A ledger that cannot be read leaves the set
+    // empty, and an empty set silences nothing — so the review comes out
+    // noisier than it should be, never quieter.
+    expect(CorrectionSet.empty().applyTo(set()).size).toBe(2);
+    expect(CorrectionSet.empty().grounds(finding().id)).toBeUndefined();
+  });
+
+  test('the same defect in other words is the same finding, and the ruling still holds', () => {
+    // The test this has been waiting for since the refute stage was built.
+    // Anything can filter an exact duplicate; the fingerprint is the anchor
+    // and the category, so a reworded finding about the same code — moved down
+    // the file, re-rated, re-titled — is the finding that was already answered.
+    // Shifted by a line added above the function, not inside it: the anchor
+    // widens upward when its own line says too little, so `return sum;` still
+    // carries `let sum = 0;` with it and reads the same in both files.
+    const shifted = ['// a new header comment', ...FILE.split('\n')].join('\n');
+    const reworded = Finding.from(
+      reported({
+        title: 'price can be undefined before the multiplication',
+        body: 'Entirely different words for the same defect.',
+        severity: 'medium',
+        confidence: 0.4,
+        line: 4,
+        evidence: [{ path: PATH, line: 4, snippet: '  return sum;' }],
+      }),
+      new StaticFiles({ [PATH]: shifted }),
+    );
+    expect(reworded.id).toBe(finding().id);
+
+    const after = CorrectionSet.of([ruling()]).applyTo(new FindingSet([reworded]));
+    expect(after.size).toBe(0);
+    expect(after.suppressed[0]!.finding.title).toBe('price can be undefined before the multiplication');
   });
 });
 

@@ -92,6 +92,7 @@ try {
       json: { type: 'boolean', short: 'j', default: false },
       quiet: { type: 'boolean', short: 'q', default: false },
       'no-session': { type: 'boolean', default: false },
+      'no-promote': { type: 'boolean', default: false },
       resume: { type: 'string' },
       'no-memory': { type: 'boolean', default: false },
       user: { type: 'string', short: 'u' },
@@ -132,8 +133,9 @@ try {
 if (values.help) {
   console.log(`Usage: nimbus [options] [prompt]
        nimbus review [--base <ref>] [--head <ref>] [--uncommitted] [--refute] [--dry-run]
-       nimbus answer "#3 is intentional, <why>" [--review <id>]
+       nimbus answer "#3 is intentional, <why>" [--review <id>] [--no-promote]
        nimbus corrections list [--all]
+       nimbus corrections promote [--dry-run]
        nimbus memory <status|list|search|clear> [options]
        nimbus sessions <list|prune> [options]
        nimbus context <add|list|search|recall|clear> [options]
@@ -165,19 +167,29 @@ Options:
                             below is shown as suppressed, not dropped (0 disables)
       --refute              Put the findings to a second call that tries to kill them.
                             Fewer false positives, roughly twice the calls
-      --fresh               Review as though this branch had never been reviewed:
-                            no findings carried, no outcomes (config: continuation)
+      --fresh               Review as though this branch had never been reviewed: no
+                            findings carried, no outcomes, no rulings applied
+                            (config: continuation)
       --effort <level>      Reasoning depth: low | medium | high | xhigh | max
   -h, --help                Show this help message
 
 Corrections:
   nimbus answer rules on findings a review printed, against their fingerprints.
   Nothing is re-reviewed and no model is called. Quote the message: a shell reads
-  an unquoted #3 as the start of a comment.
+  an unquoted #3 as the start of a comment. A later review of the same code reads
+  the ruling back: the two that concede the defect stop it being reported here,
+  and the two that dispute it are what a --refute pass may stand on. The two that
+  dispute it also teach: the reason you give is written into what this repository
+  is like, so the next review is told it before it forms a view.
       --review <id>         The review the numbers belong to (default: the last
                             review of this branch)
+      --no-promote          Record the ruling and teach nothing from it — for a
+                            reason true of this branch only
       --all                 For nimbus corrections list: every ruling ever made,
                             not only the ones in force on this branch
+      --dry-run             For nimbus corrections promote: print what each
+                            ruling would teach and write nothing (needs no
+                            backend)
 
   incorrect      the review misread the code        (needs a reason and a citation)
   intentional    deliberate; how the repo does it   (needs a reason)
@@ -226,6 +238,7 @@ Examples:
   nimbus answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
   nimbus answer "#1 is incorrect, the guard is at src/cart.ts:40"
   nimbus corrections list
+  nimbus corrections promote --dry-run
 `);
   process.exit(0);
 }
@@ -310,18 +323,22 @@ if (isContextCommand) {
 if (positionals[0] === 'answer') {
   try {
     await exitAfterFlush(
-      await runFollowUpCommand({
-        // Joined rather than demanded as one argument, because an unquoted
-        // message arrives in pieces and the grammar reads the whole sentence
-        // anyway. Empty, unreadable, or naming no finding is refused by
-        // FollowUp.parse: the dispatch does not keep a second, weaker copy of
-        // the grammar to decide whether this is a ruling at all.
-        message: positionals.slice(1).join(' '),
-        ...(values.repo && { repo: values.repo }),
-        ...(values.review && { review: values.review }),
-        json: Boolean(values.json),
-        quiet: Boolean(values.quiet),
-      }),
+      await runFollowUpCommand(
+        {
+          // Joined rather than demanded as one argument, because an unquoted
+          // message arrives in pieces and the grammar reads the whole sentence
+          // anyway. Empty, unreadable, or naming no finding is refused by
+          // FollowUp.parse: the dispatch does not keep a second, weaker copy of
+          // the grammar to decide whether this is a ruling at all.
+          message: positionals.slice(1).join(' '),
+          ...(values.repo && { repo: values.repo }),
+          ...(values.review && { review: values.review }),
+          json: Boolean(values.json),
+          quiet: Boolean(values.quiet),
+          noPromote: Boolean(values['no-promote']),
+        },
+        applyOverrides(loadConfig()),
+      ),
     );
   } catch (err) {
     reportError(err);
@@ -378,10 +395,11 @@ if (positionals[0] === 'review') {
 if (positionals[0] === 'corrections' && isCorrectionVerb(positionals[1])) {
   try {
     await exitAfterFlush(
-      await runCorrectionsCommand(positionals[1] as any, positionals.slice(2), {
+      await runCorrectionsCommand(positionals[1] as any, positionals.slice(2), applyOverrides(loadConfig()), {
         json: Boolean(values.json),
         ...(values.repo && { repo: values.repo }),
         ...(values.all && { all: true }),
+        ...(values['dry-run'] && { dryRun: true }),
         ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
       }),
     );

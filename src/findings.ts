@@ -560,12 +560,19 @@ export class Finding {
 /**
  * What took a finding out of a review.
  *
- * The three refute grounds, plus the one thing that removes a finding without
- * arguing with it: the reviewer's own confidence, measured against a floor the
- * user set. Kept in one type because the accounting is the same either way —
- * a finding is gone, and the report has to say by whose hand.
+ * The three refute grounds, plus two things that remove a finding without
+ * arguing with it. `confidence` is the reviewer's own confidence, measured
+ * against a floor the user set. `answered` is a human having ruled that this
+ * finding is not to be reported here. They share one type because the
+ * accounting is the same whoever did it: a finding is gone, and the report has
+ * to say by whose hand.
+ *
+ * `answered` and `corrected` both come from a human ruling, but they are not
+ * the same event. `corrected` is a refute pass killing a finding and citing a
+ * ruling as what it stands on. `answered` is the ruling taking the finding out
+ * by itself, with no pass involved and nothing to check.
  */
-export type SuppressionGround = Ground | 'confidence';
+export type SuppressionGround = Ground | 'confidence' | 'answered';
 
 export interface SuppressionJson {
   finding: ReturnType<Finding['toJSON']>;

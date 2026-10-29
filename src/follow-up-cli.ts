@@ -1,8 +1,10 @@
 import { existsSync } from 'fs';
 import { resolve, sep } from 'path';
-import { loadConfig } from './config.js';
-import { Correction, Corrections, FollowUp, LABEL_RULES, type Attribution } from './corrections/index.js';
+import type { AgentConfig } from './config.js';
+import { Correction, Corrections, FollowUp, LABEL_RULES, Promotion, type Attribution } from './corrections/index.js';
 import type { Finding } from './findings.js';
+import { Knowledge, type Claim } from './knowledge/index.js';
+import { createMemoryStore } from './memory/index.js';
 import { ReviewStore, type StoredReview } from './record/index.js';
 import { writeOut } from './stdout.js';
 import { resolveTarget } from './target.js';
@@ -15,6 +17,8 @@ export interface FollowUpOptions {
   review?: string;
   json: boolean;
   quiet?: boolean;
+  /** Record the ruling without teaching anything from it. */
+  noPromote?: boolean;
 }
 
 /** A reference, and what it resolved to. */
@@ -37,7 +41,18 @@ interface Resolved {
  * answer is one the person has to read the ledger to understand.
  */
 export class FollowUpCommand {
-  constructor(private readonly _options: FollowUpOptions) {}
+  constructor(
+    private readonly _options: FollowUpOptions,
+    /**
+     * The configuration the flags were already applied to.
+     *
+     * Passed in rather than loaded here, as the memory and context commands
+     * take theirs. Loading a second copy ignored every flag that belongs to
+     * the store — `--no-memory`, `--memory-backend`, and `-u`, which decides
+     * whose name goes on the ruling.
+     */
+    private readonly _config: AgentConfig,
+  ) {}
 
   async run(): Promise<number> {
     const target = resolveTarget({ ...(this._options.repo && { repo: this._options.repo }) });
@@ -46,7 +61,7 @@ export class FollowUpCommand {
       this._resolve(attribution, review),
     );
 
-    const by = loadConfig().memory.userId;
+    const by = this._config.memory.userId;
     const corrections = resolved.map(({ attribution, finding }) => {
       this._check(attribution, finding, target.root);
       return Correction.of({
@@ -67,6 +82,11 @@ export class FollowUpCommand {
     for (const correction of corrections) ledger.record(correction);
     const path = ledger.fileFor(target.root);
 
+    // After the ledger, and unable to affect it. The file is the record; a
+    // claim is what the next review is told, and a store that is down must not
+    // cost someone the ruling they just typed.
+    const promoted = await this._promote(corrections, target.root, review);
+
     if (this._options.quiet) return 0;
     if (this._options.json) {
       await writeOut(
@@ -75,6 +95,7 @@ export class FollowUpCommand {
           review: review.id,
           path,
           recorded: corrections.map((one) => one.toJSON()),
+          promoted: promoted.map((claim) => ({ kind: claim.kind, statement: claim.statement, evidence: claim.evidence })),
         }) + '\n',
       );
       return 0;
@@ -87,10 +108,42 @@ export class FollowUpCommand {
         '',
         ...corrections.flatMap((one) => [one.describe(), '']),
         path,
-        '',
+        ...(promoted.length
+          ? ['', `Promoted to what this repository is like — ${promoted.length} claim(s):`, '', ...promoted.map((claim) => `  ${claim.kind}: ${claim.statement}`), '']
+          : ['']),
       ].join('\n'),
     );
     return 0;
+  }
+
+  /**
+   * What these rulings teach, written where the next review will read it.
+   *
+   * The ruling already works without this: the ledger is read on every review,
+   * which stops the finding being reported. What a claim adds is that the
+   * finding stops being produced — and the two are not the same, because a
+   * filter runs forever while a promotion compounds.
+   *
+   * The review's own head commit travels with the claim, so a later reader can
+   * tell how old the code behind the sentence is. `--no-promote` records the
+   * ruling and teaches nothing, for a reason that is true of this one branch
+   * and that nobody should be told about in every later review.
+   */
+  private async _promote(
+    corrections: readonly Correction[],
+    target: string,
+    review: StoredReview,
+  ): Promise<Claim[]> {
+    if (this._options.noPromote) return [];
+    const knowledge = new Knowledge(createMemoryStore(this._config.memory), this._config);
+    const promotion = new Promotion(knowledge, (message) => this._warn(message));
+    return promotion.of(corrections, target, {
+      ...(review.repo.headSha && { commit: review.repo.headSha }),
+    });
+  }
+
+  private _warn(message: string): void {
+    if (!this._options.quiet) process.stderr.write(`Warning: ${message}\n`);
   }
 
   /**
@@ -180,6 +233,6 @@ export class FollowUpCommand {
   }
 }
 
-export async function runFollowUpCommand(options: FollowUpOptions): Promise<number> {
-  return new FollowUpCommand(options).run();
+export async function runFollowUpCommand(options: FollowUpOptions, config: AgentConfig): Promise<number> {
+  return new FollowUpCommand(options, config).run();
 }

@@ -297,9 +297,11 @@ export class ReviewRenderer {
   private _suppressed(suppressed: readonly Suppression[]): string[] {
     const indent = '  ';
     const body = this._width - indent.length;
-    // "not reported" rather than "dropped": these arrive from two places now,
-    // a refute pass that argued one away and a confidence floor that withheld
-    // one without arguing at all. The ground on each line says which.
+    // "not reported" rather than "dropped". These now arrive from three
+    // places: a refute pass that argued one away, a confidence floor that
+    // withheld one without arguing at all, and a human who answered this
+    // finding and said not to raise it again. The ground on each line says
+    // which one, and the reason beside it says in whose words.
     const lines = [this._heading('suppressed', `${suppressed.length} not reported`), ''];
 
     suppressed.forEach((suppression, i) => {

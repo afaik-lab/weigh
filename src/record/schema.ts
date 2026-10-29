@@ -27,7 +27,12 @@ const storedFindingSchema = reportedFindingSchema.extend({
 
 const storedSuppressionSchema = z.object({
   finding: storedFindingSchema,
-  ground: z.enum([...GROUNDS, 'confidence']),
+  // `answered` was added inside version 1 rather than over a bump. Widening
+  // the values a field may hold keeps every record already on disk readable.
+  // A bump would orphan all of them, so every branch would lose the baseline
+  // its next review stands on — to guard a build that no longer exists. The
+  // version is owed when a record gains or loses a field, not a value.
+  ground: z.enum([...GROUNDS, 'confidence', 'answered']),
   reason: z.string().nullable(),
 });
 

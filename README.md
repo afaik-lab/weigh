@@ -240,7 +240,7 @@ merely doubts will drop real findings, and silently. Anything it kills is shown 
 ground and its reason:
 
 ```
-── suppressed ───────────────────────────────────────────────── 1 dropped ──
+── suppressed ───────────────────────────────────────────── 1 not reported ──
 
   src/reviewer.ts:57
   Division by zero in CoverageLedger.ratio
@@ -435,6 +435,9 @@ NIMBUS_CONTINUATION=0 nimbus review    # judge every branch on its own, always
 
 Worth having while the prompt is being tuned, where two runs of the same branch have to be
 comparable, and anywhere a review is meant to stand on nothing but the change in front of it.
+`--fresh` skips the rulings below for the same reason: a suppression is exactly the kind of thing
+that makes two runs differ for a reason that has nothing to do with what is being tuned. The
+config switch is narrower — it only stops the prior review being read.
 
 ## Answering a review
 
@@ -448,6 +451,7 @@ nimbus answer "#1 is incorrect, the guard is at src/cart.ts:40"
 nimbus answer "#2 is out of scope. #4 wont fix"
 nimbus answer "#1 is confirmed" --review 2026-10-20T11-01-55-419Z-b315
 nimbus corrections list [--all]
+nimbus corrections promote [--dry-run]
 ```
 
 Quote the message. A shell reads an unquoted `#3` as the start of a comment, so
@@ -464,23 +468,86 @@ it lands on.
 
 | Label | Means | What it does |
 |---|---|---|
-| `incorrect` | the review misread the code | a refute pass may kill the finding on it · every branch |
-| `intentional` | deliberate; how this repo does it | the same, and it is the one that can become a convention the reviewer is told up front |
+| `incorrect` | the review misread the code | a refute pass may kill the finding on it · every branch · teaches |
+| `intentional` | deliberate; how this repo does it | the same, and it is a rule of the house once promoted |
 | `wont-fix` | a real defect, deprioritised | not reported again on this branch · still believed |
 | `out-of-scope` | real, but not this change | the same, on this branch |
 | `confirmed` | the finding is right | nothing to a later review — it is a labelled example |
 
-Two things read these: a refute pass that may stand on a ruling, and promotion, which turns an
-`intentional` into a convention claim. Both are still being built — until they land, a recorded
-ruling shows up in `nimbus corrections list` and nowhere else.
+A later review reads them back. The two that concede the defect is real take the finding out of
+the report without a model call — it is not an argument, it is a decision about what to raise —
+and they are listed as suppressed, in the words of whoever ruled:
+
+```
+── suppressed ──────────────────────────────────────────────── 1 not reported ──
+
+  total.js:8
+  average() assumes items has .length while total() only requires it be iterable
+  answered · 67b13a107f05e66c
+  ricardolopes ruled it wont-fix on 2026-10-22: "baskets are always arrays here
+  and the cost of changing average() is not worth it this sprint"
+```
+
+That happens last, after what the previous review carried is back in the set, so a ruling catches
+the carried copy of a finding as well as a fresh report of it — and before the recommendation is
+formed, because blocking a change over a defect somebody deliberately deprioritised would be the
+loudest possible way of reporting a finding the report itself may not mention. The reconciliation
+still says `still open`: the defect is there, it is believed, and nobody fixed it.
+
+The two that dispute the finding leave it in the report, and are what a `--refute` pass may stand
+on. Its `corrected` ground means "a human already ruled on this exact finding", and that is the
+one ground it cannot be the only witness to: the ruling is looked up by fingerprint and printed
+under the finding in the brief, so a kill on it points at something a reader can go and check.
+A `wont-fix` is never printed there and can never ground a kill, however the pass phrases one —
+that is the whole reason the five labels are a table rather than a list.
+
+### What a ruling teaches
+
+The two that dispute the finding are also the two that teach, and what is promoted is **the
+reason, not the ruling**. Both labels were made to supply one, which is what makes this possible:
+"you misread line 8" generalises to nothing, while the sentence written under it — "baskets are
+validated as arrays at `src/dto.ts:12`" — is a fact about the code that holds next week too.
+It goes in verbatim. A model asked to phrase it better is a model paraphrasing an invariant, and
+a claim in your own words is one you recognise when a later review quotes it back.
+
+```
+$ nimbus answer "#1 is intentional, new formatting helpers here are named in snake_case"
+Recorded 1 correction against review 2026-10-28T09-14-02-311Z-7c41.
+…
+Promoted to what this repository is like — 1 claim(s):
+
+  convention: new formatting helpers here are named in snake_case
+```
+
+An `intentional` becomes a `convention` that applies everywhere, because a convention the
+reviewer only hears about when it touches one file is one it will break in the next. An
+`incorrect` becomes an `invariant` globbed to the file it was about and the file it cited — the
+fact is durable while the misreading was local. Both carry the code as evidence — the finding's
+own line, and anything you cited beside it — and both are written with `source: correction`, the
+one source that marks a sentence nobody inferred.
+
+This is the difference between a filter and a loop. A ledger lookup runs forever: the finding is
+produced on every review and taken out again afterwards. A promoted claim reaches the reviewer
+before it forms a view, so the finding is never produced. One rule keeps that safe — what is
+written is a positive claim about the code, never an instruction about reviewing. "qty is
+validated at dto.ts:12" is falsifiable, and deleting the validation brings the finding back;
+"stop reporting overflow in total.js" would teach the reviewer towards silence, which is the
+failure nobody ever finds out about.
+
+Promotion happens as the ruling is recorded, and it cannot cost you the ruling: the ledger is
+written first, and anything the store refuses becomes a warning on stderr. With no backend
+configured that warning names `nimbus corrections promote`, which is the repair path for every
+ruling made before a backend existed — it reads the ledger, skips what the store has already
+learned, and is safe to run twice. `nimbus corrections promote --dry-run` needs no backend at all
+and prints what each ruling would teach. `--no-promote` records a ruling and teaches nothing
+from it, for a reason that is true of this branch only.
 
 The split is the point. Feeding corrections into refutation is the most direct way to teach a
 reviewer to suppress real bugs, so the two labels that concede the defect is real can never
-become grounds for killing a finding: a `wont-fix` accepted as a refutation ground would teach
-nimbus to stop mentioning known defects, which is the one failure here nobody ever finds out
-about. And only `intentional` reaches the review context, because "that is how we do it here" is
-a convention and a convention belongs in front of the model before it forms a view, while a
-misreading of one line generalises to nothing.
+become grounds for killing a finding, and they teach nothing either: a `wont-fix` accepted as a
+refutation ground would teach nimbus to stop mentioning known defects, which is the one failure
+here nobody ever finds out about. The defect is real, the review should go on finding it, and
+only the report stays quiet.
 
 **Cite or die.** A correction is the one input that can silence a real finding, so the two that
 can do it carry what the finding carried. `incorrect` needs a reason *and* a path — "you misread
@@ -491,15 +558,15 @@ finding is real need neither, because they take nothing away from a later review
 Rulings are kept in `~/.nimbus/corrections/<repo>.jsonl`, one line each, appended. Not in the
 memory store: a correction has to be recordable on a machine with no backend configured, and a
 refuter asking "did a human rule on this" needs a definite no rather than the silence of a store
-that is down. The general truth goes to the store instead — promotion writes an `intentional` out
-as a convention claim, where recall by meaning is the whole point.
+that is down. The general truth goes to the store instead — promotion writes the reason out as a
+convention or an invariant claim, where recall by meaning is the whole point.
 
 They do not cross machines yet. The file is keyed to the absolute path of your checkout, so a CI
-runner is a different repository and its home directory is deleted with the container. The shape
-is settled — with a memory backend enabled a ruling goes to the store too, since that is the half
-that crosses machines, and a store that cannot be read counts as unknown rather than as no — but
-it waits on an identity that is neither a path nor a person: the remote's `owner/repo`, and a user
-that is a team. That arrives with the GitHub work.
+runner is a different repository and its home directory is deleted with the container. What a
+ruling teaches is in the store, which is the half that could travel — but its scope is
+`repo:<repo>` keyed the same way, so today it does not. Both halves wait on an identity that is
+neither a path nor a person: the remote's `owner/repo`, and a user that is a team. That arrives
+with the GitHub work.
 
 Ruling again on a finding is how you change your mind: both lines stay, the later one is in
 force, and `--all` shows everything ever said.
@@ -511,10 +578,11 @@ user are searched and injected into the system prompt; after it, the exchange is
 [Mem0](https://mem0.ai), which extracts whatever durable facts it contains. Both happen around
 the run; the model is not given tools to search or write memory itself.
 
-**`nimbus review` does not use memory.** `reviewer.ts` does not import it, and the memory scope
-carries user, agent and run with no repository or branch axis — so there is nowhere yet to record
-that a finding was already answered on this target. Connecting the two is the next phase of work,
-and it is where a review stops repeating itself.
+**`nimbus review` reads the store and writes nothing to it.** Neither half above happens around
+a review: there is no exchange to extract durable facts from, because a review is not a
+conversation. What it reads is the typed half — the claims under
+[repository context](#repository-context), through this same backend and these same scopes. What
+a review learns is written by `nimbus answer`, from what you rule.
 
 Memories are keyed on three axes:
 
@@ -810,9 +878,11 @@ src/
     correction.ts one ruling: what it rests on, where it holds, what it will do
     follow-up.ts  the grammar — "#3 is intentional" in a terminal or a comment
     ledger.ts     where rulings live, and which are in force
+    correction-set.ts  the rulings in force over one review, and what they do to it
+    promotion.ts  what a ruling teaches, as a claim the next review is told
     index.ts      what the rest of nimbus imports
   follow-up-cli.ts  `nimbus answer "#3 is intentional"`
-  corrections-cli.ts  `nimbus corrections list`
+  corrections-cli.ts  `nimbus corrections list`, `nimbus corrections promote`
   memory/
     types.ts      backend-neutral MemoryStore contract
     scope.ts      the three scopes, as ids the store filters on
@@ -837,6 +907,13 @@ test/
   usage.test.ts       what one call spent, and what two of them spent together
   render.test.ts      layout, wrapping, the verdict banner, the suppressed list
   progress.test.ts    one line per call, retries counted, the run's last word
+  record.test.ts      the shape on disk, and one read back by the numbers it printed
+  continuation.test.ts  what makes a run a continuation, and what it is handed
+  reconcile.test.ts   what became of one finding, and the comparison as a whole
+  knowledge.test.ts   the scopes, a claim, what it governs, the typed way in and out
+  recall.test.ts      the four mechanisms, the budget, and what the model is told
+  corrections.test.ts the grammar, the taxonomy, the ledger, what it does to a review
+  promotion.test.ts   what each label teaches, and writing it where recall finds it
   memory.test.ts      adapters, wire format, tools, CLI
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
 ```

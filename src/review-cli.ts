@@ -4,6 +4,7 @@ import { ReviewRenderer, type RunFooter } from './render.js';
 import { buildContext, renderContext, type ReviewContext } from './context.js';
 import { collectDiff, resolveCommit, workingState, type Diff } from './diff.js';
 import type { Severity } from './findings.js';
+import { CorrectionSet, Corrections } from './corrections/index.js';
 import { Knowledge, Recall, type Recalled } from './knowledge/index.js';
 import { createMemoryStore } from './memory/index.js';
 import { readProfile } from './profile.js';
@@ -219,6 +220,11 @@ export class ReviewCommand {
     // what it is about to do — and before the call, because the whole point of
     // a recalled convention is a finding that is never born.
     const recalled = await this._recall(context, diff, config);
+    // Before the call, for the same reason the recall is. What a human already
+    // said about a finding decides whether this run reports it at all, and the
+    // two labels a refute pass may stand on must be in hand before that pass
+    // is briefed.
+    const answered = this._corrections(context);
     const progress = ProgressReporter.for({
       ...(this._options.quiet !== undefined && { quiet: this._options.quiet }),
       ...(this._options.noProgress !== undefined && { noProgress: this._options.noProgress }),
@@ -234,6 +240,7 @@ export class ReviewCommand {
           ? [`continuing ${continuation.prior.id} · ${continuation.findings.length} finding(s) to rule on`]
           : []),
         ...(recalled && !recalled.isEmpty ? [recalled.describe()] : []),
+        ...(answered.isEmpty ? [] : [answered.describe()]),
       ].join(' · '),
     );
 
@@ -250,8 +257,9 @@ export class ReviewCommand {
       ...(progress && { onEvent: relay }),
       ...(continuation && { continuation }),
       ...(recalled && !recalled.isEmpty && { knowledge: recalled }),
+      ...(answered.isEmpty ? {} : { corrections: answered }),
     });
-    const result = refuting ? await this._refute(context, config, reviewed, progress) : reviewed;
+    const result = refuting ? await this._refute(context, config, reviewed, progress, answered) : reviewed;
     if (refuting) progress?.handle({ type: 'done', findings: result.findings.size });
 
     // Written before anything is printed, and in every output mode. The record
@@ -348,6 +356,31 @@ export class ReviewCommand {
     }
   }
 
+  /**
+   * What a human has already ruled about findings in this repository.
+   *
+   * A failed read costs the run its rulings, never its review. The set comes
+   * back empty, so nothing is silenced and nothing is grounded, and the review
+   * says too much rather than too little. The reason goes to stderr. In the
+   * direction that drops a finding, "could not check" must never come out as
+   * "nobody ruled".
+   *
+   * `--fresh` skips it. That flag asks for a review standing on nothing but
+   * the change in front of it, which is what makes two runs of a branch
+   * comparable. A suppression would make them differ for a reason that has
+   * nothing to do with the prompt.
+   */
+  private _corrections(context: ReviewContext): CorrectionSet {
+    if (this._options.fresh) return CorrectionSet.empty();
+    const { target, branch } = context.repo;
+    try {
+      return CorrectionSet.of(new Corrections().inForce(target, branch));
+    } catch (err: any) {
+      this._warn(`rulings not applied — ${err?.message ?? err}`);
+      return CorrectionSet.empty();
+    }
+  }
+
   /** Stderr, where it is visible without being part of the report. */
   private _warn(message: string): void {
     if (!this._options.quiet) process.stderr.write(`Warning: ${message}\n`);
@@ -386,6 +419,7 @@ export class ReviewCommand {
     config: AgentConfig,
     result: ReviewResult,
     progress: Progress | undefined,
+    answered: CorrectionSet,
   ): Promise<ReviewResult> {
     if (result.stopped) {
       return this._notRefuted(result, 'error', 'it was not run — the review itself did not finish.');
@@ -410,9 +444,13 @@ export class ReviewCommand {
       ...(progress && { onEvent: (event) => progress.handle(event) }),
       // What is left of the ceiling, not a second helping of it.
       maxCost: budget,
+      ...(answered.isEmpty ? {} : { corrections: answered }),
     });
 
-    const findings = pass.rulings.applyTo(before);
+    // The same set the brief was built from. A pass briefed with a ruling and
+    // then judged against a different ledger could be told that its own ground
+    // does not exist.
+    const findings = pass.rulings.applyTo(before, answered);
     // What this pass took, not what the set carries: the confidence floor has
     // already put its own withheld findings in there, and counting those as
     // refute kills would credit the second call with work it never did.

@@ -76,12 +76,18 @@ export class Recalled {
    * The part of the reviewer's instructions that only applies when something
    * was recalled.
    *
-   * Three sentences do the work. The first is why the claims are there at all:
+   * Four sentences do the work. The first is why the claims are there at all:
    * a change that follows a convention this repository holds is not a finding.
-   * The second is the escape hatch, because knowledge goes stale silently and a
-   * reviewer that trusts a stale claim over the code in front of it produces
-   * the most confusing kind of false positive. The third keeps the citation
-   * rule intact: a claim is context, never the evidence a finding rests on.
+   * The second is the one promotion rests on, and it was added after watching a
+   * review read a promoted claim and report the finding anyway, in a weaker
+   * form — it had been told that the precondition holds elsewhere, and reported
+   * the code for not checking it again. A claim that answers a finding has to
+   * answer the class of it, or promotion buys a reworded finding rather than no
+   * finding. The third is the escape hatch, because knowledge goes stale
+   * silently and a reviewer that trusts a stale claim over the code in front of
+   * it produces the most confusing kind of false positive. The fourth keeps the
+   * citation rule intact: a claim is context, never the evidence a finding rests
+   * on.
    */
   instructions(): string {
     return [
@@ -91,6 +97,9 @@ export class Recalled {
       '',
       '- Judge the change against them. Code that follows a convention recorded there is not a',
       '  finding, and reporting it as one is the failure these blocks exist to prevent.',
+      '- A claim that records a guarantee is an answer about that guarantee. Code which relies on',
+      '  one is not a finding for relying on it, and neither is code that does not check it again.',
+      '  If you think the guarantee is thinner than the claim says, say that in your summary.',
       '- They are dated, and they can be wrong. If the code says otherwise, the code is right:',
       '  note in your summary that the claim looks out of date, and do not report the change as',
       '  a defect for disagreeing with it.',

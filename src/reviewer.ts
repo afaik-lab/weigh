@@ -21,6 +21,7 @@ import {
   type ContinuationOutput,
   type Reconciliation,
 } from './reconcile/index.js';
+import { CorrectionSet } from './corrections/index.js';
 import type { Recalled } from './knowledge/index.js';
 import type { RefutePass } from './refute.js';
 
@@ -303,6 +304,13 @@ export interface ReviewRunOptions {
    * which reviews exist rather than anything the loop can see.
    */
   continuation?: Continuation;
+  /**
+   * What humans have already ruled about findings in this repository.
+   *
+   * Read by the caller, as `knowledge` is. Absent means a repository nobody
+   * has answered yet, which is every repository until someone does.
+   */
+  corrections?: CorrectionSet;
   /** Overrides the configured model for this run. */
   model?: string;
   /** Overrides the configured effort for this run. */
@@ -579,7 +587,19 @@ export class Reviewer {
     const outcomes = continuation
       ? OutcomeSet.match(this._rulings(output), continuation, reported)
       : undefined;
-    const findings = outcomes ? outcomes.applyTo(reported) : reported;
+    const reconciled = outcomes ? outcomes.applyTo(reported) : reported;
+
+    // Applied last, and before the verdict.
+    //
+    // Last, because the set of findings is not settled until what the
+    // continuation carried is back in it. A `wont-fix` has to catch the
+    // carried copy as well as a fresh report of the same thing.
+    //
+    // Before the verdict, because a defect someone deliberately deprioritised
+    // must not be the reason this change is blocked. Blocking on it would be
+    // the loudest possible way of reporting a finding the report itself is not
+    // allowed to mention.
+    const findings = (options.corrections ?? CorrectionSet.empty()).applyTo(reconciled);
 
     options.onEvent?.({ type: 'done', findings: findings.size });
 

@@ -105,8 +105,27 @@ export {
 } from './session.js';
 export type { SessionSummary } from './session.js';
 
-export { KINDS, SOURCES, Claim, Knowledge, claimInputSchema, claimMetadataSchema } from './knowledge/index.js';
-export type { ClaimInput, ClaimMetadata, ClaimSource, Kind } from './knowledge/index.js';
+export {
+  KINDS,
+  SOURCES,
+  Claim,
+  Knowledge,
+  KnowledgeBlock,
+  Recall,
+  Recalled,
+  RecalledClaim,
+  claimInputSchema,
+  claimMetadataSchema,
+} from './knowledge/index.js';
+export type {
+  ChangeUnderReview,
+  ClaimInput,
+  ClaimMetadata,
+  ClaimSource,
+  Kind,
+  Mechanism,
+  RecallLimits,
+} from './knowledge/index.js';
 export { isContextVerb, runContextCommand, CONTEXT_VERBS } from './context-cli.js';
 export type { ContextCommandOptions, ContextVerb } from './context-cli.js';
 
@@ -116,8 +135,10 @@ export {
   CORRECTION_VERSION,
   LABEL_RULES,
   Correction,
+  CorrectionSet,
   Corrections,
   FollowUp,
+  Promotion,
   correctionSchema,
 } from './corrections/index.js';
 export type { Attribution, CorrectionInput, CorrectionJson, CorrectionLabel, FindingRef, LabelRule } from './corrections/index.js';

@@ -155,6 +155,16 @@ export class Correction {
     ].join('\n');
   }
 
+  /**
+   * The ruling as one line: whose answer it is, and what they said.
+   *
+   * The finding is left out. Both callers are already printing it: the
+   * suppressed block in a report, and the brief a refute pass is given.
+   */
+  oneLine(): string {
+    return `${this.by} ruled it ${this.label} on ${this.at.slice(0, 10)}${this.reason ? `: "${this.reason}"` : ''}`;
+  }
+
   toJSON(): CorrectionJson {
     return {
       version: CORRECTION_VERSION,
