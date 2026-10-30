@@ -245,6 +245,25 @@ describe('joining the rulings back to the findings', () => {
     expect(reconciliation.fresh).toEqual([]);
   });
 
+  test('one replacement answers one superseded ruling, not two', () => {
+    // Two prior findings in one file and category, one new finding there. The
+    // second ruling has nothing left to point at, so it stays in the report.
+    const other = finding({ line: 2, title: 'sum starts as an integer' });
+    const prior = Continuation.from(stored([finding(), other]), context())!;
+    const restated = movedFinding({ line: 3, title: 'parseInt() still truncates' });
+    const set = OutcomeSet.match(
+      [
+        ruling({ status: 'superseded', reason: 'the line moved' }),
+        ruling({ fingerprint: other.id, status: 'superseded', reason: 'reworked' }),
+      ],
+      prior,
+      new FindingSet([restated]),
+    );
+    const statuses = set.reconciliation().outcomes.map((o) => o.status);
+    expect(statuses).toEqual(['superseded', 'open']);
+    expect(set.applyTo(new FindingSet([restated])).size).toBe(2);
+  });
+
   test('superseded by nothing is simply still open', () => {
     const set = match([ruling({ status: 'superseded', reason: 'the line moved' })]);
     const [outcome] = set.reconciliation().outcomes;

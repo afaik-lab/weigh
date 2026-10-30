@@ -63,12 +63,12 @@ export class FollowUpCommand {
 
     const by = this._config.memory.userId;
     const corrections = resolved.map(({ attribution, finding }) => {
-      this._check(attribution, finding, target.root);
+      const citations = this._check(attribution, finding, target.root);
       return Correction.of({
         label: attribution.label,
         finding,
         ...(attribution.reason && { reason: attribution.reason }),
-        citations: attribution.citations,
+        citations,
         review: review.id,
         target: target.root,
         branch: target.branch,
@@ -199,8 +199,15 @@ export class FollowUpCommand {
    * claim in words — its evidence is the code the person is calling deliberate,
    * which the finding already names. The three that concede the finding is real
    * justify nothing, because they take nothing away from a later review.
+   *
+   * Returns the citations that name a file in the tree. The parser catches any
+   * word with a slash in it, so "client/server" arrives here too: under
+   * `incorrect` a missing file is refused, because the citation is the
+   * evidence; under any other label it is dropped as prose that looked like a
+   * path, so it neither refuses the ruling nor becomes a glob a promoted claim
+   * applies to.
    */
-  private _check(attribution: Attribution, finding: Finding, root: string): void {
+  private _check(attribution: Attribution, finding: Finding, root: string): string[] {
     const rule = LABEL_RULES[attribution.label];
     const about = `${finding.path}:${finding.line}`;
 
@@ -217,19 +224,27 @@ export class FollowUpCommand {
       );
     }
 
+    const cited: string[] = [];
     for (const citation of attribution.citations) {
       // The line part comes off: a citation points at a file, and refusing a
       // ruling because its line number is a few lines out would be pedantry
       // about the part that is allowed to move.
       const path = citation.replace(/:\d+(?:-\d+)?$/, '');
       const full = resolve(root, path);
+      // Strict for every token, whatever the label: nothing recorded may point
+      // outside the repository.
       if (!full.startsWith(root + sep)) {
         throw new Error(`${citation} is outside the repository. Cite a path inside it.`);
       }
       if (!existsSync(full)) {
-        throw new Error(`${citation} is not in this repository, so it cannot be what the code says.`);
+        if (rule.needs === 'a reason and a citation') {
+          throw new Error(`${citation} is not in this repository, so it cannot be what the code says.`);
+        }
+        continue;
       }
+      cited.push(citation);
     }
+    return cited;
   }
 }
 

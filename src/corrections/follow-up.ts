@@ -213,7 +213,8 @@ export class FollowUp {
    *
    * A token counts when it looks like a path — it has a directory separator,
    * or a `:line` after it. Loose on purpose: the caller checks every one
-   * against the tree, so a false catch here dies there, while a strict pattern
+   * against the tree and drops a word that only looked like a path (or refuses
+   * it, where the label needs a citation), while a strict pattern
    * would quietly drop the citation a `incorrect` ruling needs to be recorded
    * at all.
    */

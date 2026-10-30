@@ -3,6 +3,9 @@ import type { Knowledge } from '../knowledge/store.js';
 import { Scope } from '../memory/scope.js';
 import type { Correction } from './correction.js';
 
+/** How many neighbours to look through for a claim's exact sentence. */
+const TAUGHT_PROBE = 10;
+
 /**
  * The confidence a promoted claim is written at.
  *
@@ -156,14 +159,28 @@ export class Promotion {
    * That is the harmless direction — the claim is there either way — and the
    * exact join waits for a reason to need it, which is a slice that has to
    * retract a promoted claim when its ruling is overruled.
+   *
+   * One search per claim, by its own words, rather than one capped listing of
+   * the repository: past the cap a claim already written would fall out of
+   * the sample and be written again, so "already taught" would depend on a
+   * limit that exists for prompt size. The exact sentence is its own nearest
+   * neighbour, so a handful of results is enough to find it.
    */
-  async pending(corrections: readonly Correction[], target: string, limit: number): Promise<Correction[]> {
-    const known = await this._knowledge.list(Scope.repo(target), limit);
-    const learned = new Set(known.filter((claim) => claim.source === 'correction').map((claim) => claim.statement));
-    return corrections.filter((correction) => {
+  async pending(corrections: readonly Correction[], target: string): Promise<Correction[]> {
+    const scope = Scope.repo(target);
+    const pending: Correction[] = [];
+    for (const correction of corrections) {
       const claim = Promotion.claimFor(correction);
-      return claim !== undefined && !learned.has(claim.statement);
-    });
+      if (claim && !(await this._taught(claim, scope))) pending.push(correction);
+    }
+    return pending;
+  }
+
+  private async _taught(claim: Claim, scope: Scope): Promise<boolean> {
+    // No floor: the configured threshold is tuned for recall into a prompt,
+    // and an exact match must not be dropped by it.
+    const near = await this._knowledge.search(claim.text(), scope, { topK: TAUGHT_PROBE, threshold: 0 });
+    return near.some((one) => one.source === 'correction' && one.statement === claim.statement);
   }
 
   /** The file paths in a list of evidence, each without its line part. */

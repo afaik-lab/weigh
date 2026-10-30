@@ -1,4 +1,4 @@
-import { loadConfig, type AgentConfig, type Effort } from './config.js';
+import { loadConfig, type AgentConfig, type Effort, type MemoryBackendName } from './config.js';
 import { ProgressReporter } from './progress.js';
 import { ReviewRenderer, type RunFooter } from './render.js';
 import { buildContext, renderContext, type ReviewContext } from './context.js';
@@ -58,6 +58,15 @@ export interface ReviewOptions {
    * written, so the file stays the record and never becomes the identity.
    */
   noSession?: boolean;
+  /**
+   * Whose claims, in which store. A review reads memory, so `-u`,
+   * `--memory-backend` and `--no-memory` mean here what they mean on every
+   * other command: every read is filtered on the user, and recalling under the
+   * wrong one looks exactly like an unprimed repository.
+   */
+  user?: string;
+  memoryBackend?: MemoryBackendName;
+  noMemory?: boolean;
 }
 
 /**
@@ -142,7 +151,7 @@ export class ReviewCommand {
   }
 
   private _config(): AgentConfig {
-    return loadConfig({
+    const config = loadConfig({
       ...(this._options.model && { model: this._options.model }),
       ...(this._options.maxSteps !== undefined && { maxSteps: this._options.maxSteps }),
       ...(this._options.maxCost !== undefined && { maxCost: this._options.maxCost }),
@@ -150,6 +159,12 @@ export class ReviewCommand {
       ...(this._options.confidenceFloor !== undefined && { confidenceFloor: this._options.confidenceFloor }),
       ...(this._options.effort !== undefined && { effort: this._options.effort }),
     });
+    // After loadConfig, as applyOverrides does for every other command, so a
+    // flag means the same thing whichever command it is passed to.
+    if (this._options.user) config.memory.userId = this._options.user;
+    if (this._options.memoryBackend) config.memory.backend = this._options.memoryBackend;
+    if (this._options.noMemory) config.memory.enabled = false;
+    return config;
   }
 
   // ── Dry run ───────────────────────────────────────────────────────

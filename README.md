@@ -48,8 +48,9 @@ nimbus runs against *other* people's repositories, so it never reads a `.env` fr
 directory it is pointed at — including this one. Exporting the variables yourself works
 too, and is what CI does.
 
-For long-term memory, pick a backend — see [Memory](#memory). It applies to the prompt path;
-`nimbus review` does not use memory yet. The fastest path:
+For long-term memory, pick a backend — see [Memory](#memory). The prompt path remembers its
+conversations in it, and a review reads what it holds about the repository — see
+[repository context](#repository-context). The fastest path:
 
 ```bash
 echo 'MEM0_API_KEY=m0-...' >> ~/.nimbus/.env   # hosted Mem0, nothing else to run
@@ -91,7 +92,8 @@ nimbus --repo ~/code/other-project "What changed on this branch?"
 It reads, searches and answers. It cannot change a file, run a command or fetch a URL, so
 *"fix the lint errors"* gets you a patch to apply yourself — the tools to apply it do not
 exist in the request. This path is the one that carries transcripts and memory; a review keeps
-a [stored review](#stored-reviews) instead, and no memory yet.
+a [stored review](#stored-reviews) instead, and reads memory without writing to it — what a
+review is told is under [repository context](#repository-context).
 
 What it is doing goes to stderr while it does it, and stops when the answer starts:
 

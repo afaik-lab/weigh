@@ -12,7 +12,7 @@
 import './quiet.js';
 import { parseArgs } from 'util';
 
-import { loadConfig } from './config.js';
+import { loadConfig, type MemoryBackendName } from './config.js';
 import { describeModels, resolveModel } from './models.js';
 import { runModelsCommand } from './models-cli.js';
 import { runAgentWithRetry, type AgentEvent } from './agent.js';
@@ -58,6 +58,14 @@ function parseEffort(raw: string): (typeof EFFORTS)[number] {
     throw new Error(`--effort must be one of ${EFFORTS.join(' | ')}, got: ${raw}`);
   }
   return level as (typeof EFFORTS)[number];
+}
+
+function parseMemoryBackend(raw: string): MemoryBackendName {
+  const backend = raw.toLowerCase();
+  if (backend !== 'platform' && backend !== 'oss') {
+    throw new Error(`--memory-backend must be "platform" or "oss", got: ${raw}`);
+  }
+  return backend;
 }
 
 /** A share of something: zero is meaningful, so this is not parsePositive. */
@@ -254,13 +262,7 @@ function applyOverrides(config: ReturnType<typeof loadConfig>) {
   if (values['max-cost']) config.maxCost = parsePositive('--max-cost', values['max-cost']);
   if (values.user) config.memory.userId = values.user;
   if (values['no-memory']) config.memory.enabled = false;
-  if (values['memory-backend']) {
-    const backend = String(values['memory-backend']).toLowerCase();
-    if (backend !== 'platform' && backend !== 'oss') {
-      throw new Error(`--memory-backend must be "platform" or "oss", got: ${values['memory-backend']}`);
-    }
-    config.memory.backend = backend;
-  }
+  if (values['memory-backend']) config.memory.backend = parseMemoryBackend(String(values['memory-backend']));
   return config;
 }
 
@@ -377,6 +379,13 @@ if (positionals[0] === 'review') {
         ...(values['confidence-floor'] !== undefined && {
           confidenceFloor: parseShare('--confidence-floor', values['confidence-floor']),
         }),
+        // A review reads the memory store, so the flags that point it at a
+        // store reach it too — the same three applyOverrides applies elsewhere.
+        ...(values.user && { user: values.user }),
+        ...(values['memory-backend'] && {
+          memoryBackend: parseMemoryBackend(String(values['memory-backend'])),
+        }),
+        noMemory: Boolean(values['no-memory']),
         refute: Boolean(values.refute),
         fresh: Boolean(values.fresh),
         uncommitted: Boolean(values.uncommitted),

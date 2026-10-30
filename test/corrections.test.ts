@@ -586,6 +586,18 @@ describe('answering a review', () => {
     await expect(followUp('#1 is incorrect, see src/nowhere.ts:3', root, home)).rejects.toThrow(/not in this repository/);
   });
 
+  test('a word with a slash in it is prose, not a citation, where none is needed', async () => {
+    // "client/server" looks like a path to the parser. Under a label that
+    // needs no citation it is dropped, rather than refusing the whole ruling.
+    const root = repo();
+    const home = tempDir();
+    storedReview(root, 'feat/total', home);
+    const { code } = await followUp('#1 wont fix, blocked on the client/server split', root, home);
+    expect(code).toBe(0);
+    const recorded = new Corrections(join(home, 'corrections')).all(root);
+    expect(recorded[0]!.citations).toEqual([]);
+  });
+
   test('a citation outside the repository is refused', async () => {
     const root = repo();
     const home = tempDir();

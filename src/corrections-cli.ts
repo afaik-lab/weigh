@@ -174,8 +174,12 @@ async function promote(
     return 1;
   }
 
-  const pending = await promotion.pending(inForce, root, config.knowledge.scan);
+  const pending = await promotion.pending(inForce, root);
   if (pending.length === 0) {
+    if (options.json) {
+      process.stdout.write(JSON.stringify({ repo: root, promoted: [], inForce: inForce.length }) + '\n');
+      return 0;
+    }
     process.stdout.write(`Nothing to promote — ${inForce.length} ruling(s) in force, all of them already taught.\n`);
     return 0;
   }

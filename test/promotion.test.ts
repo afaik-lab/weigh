@@ -46,7 +46,7 @@ function ruling(
 
 /** A store that records what it was asked to write. */
 function fake(
-  options: { enabled?: boolean; reason?: string; failOn?: string; lists?: MemoryRecord[] } = {},
+  options: { enabled?: boolean; reason?: string; failOn?: string; lists?: MemoryRecord[]; finds?: MemoryRecord[] } = {},
   onWarn?: (message: string) => void,
 ) {
   const writes: { text: string; scope: MemoryScope; options: AddOptions | undefined }[] = [];
@@ -55,7 +55,7 @@ function fake(
     enabled: options.enabled ?? true,
     ...(options.reason !== undefined && { reason: options.reason }),
     async search() {
-      return [];
+      return options.finds ?? [];
     },
     async add(messages: MemoryMessage[], scope: MemoryScope, addOptions?: AddOptions) {
       const text = messages.map((one) => one.content).join('\n');
@@ -219,13 +219,13 @@ describe('promoting a ledger that was never taught', () => {
     }) as unknown as MemoryRecord;
 
   test('a ruling the store has already learned is not written twice', async () => {
-    const { promotion } = fake({ lists: [taught('prices are validated at the edge')] });
-    expect(await promotion.pending([ruling('intentional')], REPO, 200)).toEqual([]);
+    const { promotion } = fake({ finds: [taught('prices are validated at the edge')] });
+    expect(await promotion.pending([ruling('intentional')], REPO)).toEqual([]);
   });
 
   test('a ruling nothing has learned is pending', async () => {
-    const { promotion } = fake({ lists: [taught('something else entirely')] });
-    const pending = await promotion.pending([ruling('intentional'), ruling('wont-fix')], REPO, 200);
+    const { promotion } = fake({ finds: [taught('something else entirely')] });
+    const pending = await promotion.pending([ruling('intentional'), ruling('wont-fix')], REPO);
     expect(pending.length).toBe(1);
     expect(pending[0]!.label).toBe('intentional');
   });
@@ -233,7 +233,14 @@ describe('promoting a ledger that was never taught', () => {
   test('a claim with the same words from another source does not count as taught', async () => {
     // A priming agent writing the same sentence is not the human's ruling, and
     // a claim nobody signed is not a record that the ruling was acted on.
-    const { promotion } = fake({ lists: [taught('prices are validated at the edge', 'priming')] });
-    expect((await promotion.pending([ruling('intentional')], REPO, 200)).length).toBe(1);
+    const { promotion } = fake({ finds: [taught('prices are validated at the edge', 'priming')] });
+    expect((await promotion.pending([ruling('intentional')], REPO)).length).toBe(1);
+  });
+
+  test('a claim past any listing cap still counts as taught', async () => {
+    // The listing shows nothing (as it would past `knowledge.scan`), but the
+    // claim is in the store and a search by its words finds it.
+    const { promotion } = fake({ lists: [], finds: [taught('prices are validated at the edge')] });
+    expect(await promotion.pending([ruling('intentional')], REPO)).toEqual([]);
   });
 });

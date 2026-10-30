@@ -67,11 +67,20 @@ export class ReviewStore {
    * A branch narrows it, because reconciling one branch's findings against
    * another's would report fixes that are only a different change. Narrowed, it
    * reads records newest-first until one matches rather than loading them all.
+   *
+   * A record this build cannot read — truncated, hand-edited, a later version —
+   * is skipped rather than ending the scan. It costs the scan one candidate;
+   * throwing would hide a usable record one slot older behind it.
    */
   latest(target: string, branch?: string): StoredReview | undefined {
     const dir = this.dirFor(target);
     for (const id of this.ids(target).reverse()) {
-      const review = StoredReview.read(join(dir, `${id}.json`));
+      let review: StoredReview;
+      try {
+        review = StoredReview.read(join(dir, `${id}.json`));
+      } catch {
+        continue;
+      }
       if (branch === undefined || review.repo.branch === branch) return review;
     }
     return undefined;

@@ -250,6 +250,13 @@ describe('the store', () => {
     expect(store.latest('/code/app')!.id).toBe('2026-10-19T12-00-00-000Z');
   });
 
+  test('a record the store cannot read is skipped, not the end of the search', () => {
+    const store = new ReviewStore(tempDir());
+    store.save(record({}, '2026-10-18T09-00-00-000Z'));
+    writeFileSync(join(store.dirFor('/code/app'), '2026-10-19T12-00-00-000Z.json'), '{"truncat');
+    expect(store.latest('/code/app')!.id).toBe('2026-10-18T09-00-00-000Z');
+  });
+
   test('a repository with no reviews has none, rather than failing', () => {
     const store = new ReviewStore(tempDir());
     expect(store.ids('/code/app')).toEqual([]);

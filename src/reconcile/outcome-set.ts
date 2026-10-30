@@ -73,9 +73,15 @@ export class OutcomeSet {
       if (ruling.status === 'superseded') {
         // Superseded by what? The model was told to report the restatement as a
         // finding; where it did not, the claim is simply still open, and
-        // carrying it is the only way the reader sees it at all.
+        // carrying it is the only way the reader sees it at all. A replacement
+        // restates one finding: once claimed, a second ruling cannot point at
+        // it too, or that second finding would leave with nothing restating it.
         const replacement = current.find(
-          (f) => f.path === finding.path && f.category === finding.category && f.id !== finding.id,
+          (f) =>
+            f.path === finding.path &&
+            f.category === finding.category &&
+            f.id !== finding.id &&
+            !restated.has(f.id),
         );
         if (replacement) {
           restated.add(replacement.id);
