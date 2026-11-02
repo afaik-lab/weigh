@@ -62,17 +62,26 @@ export class Continuation {
   /**
    * The part of the reviewer's instructions that only applies when continuing.
    *
-   * Appended to the standing instructions rather than replacing them: this
-   * review does everything the fresh one does, and then one thing more. Two
+   * Appended to the standing instructions rather than replacing them. Two
    * sets of instructions that were "mostly the same" would drift in prose the
    * way two implementations drift in code, and these are the most heavily tuned
    * words in the project.
+   *
+   * Shown only what changed since the last review, it is asked for less than
+   * the standing instructions describe: what became of the old findings, and
+   * regressions. Asked to review as usual, a continuation re-reviewed the
+   * branch through the narrow diff, and each run reported a fresh crop of
+   * findings in code the last review had already read — which is noise about
+   * the branch, not news about the fixes. Shown the whole branch, as it is when
+   * the last reviewed commit is gone, it cannot tell new code from old, so it
+   * reviews as usual.
    */
   instructions(context: ReviewContext): string {
     const narrowed = Boolean(context.since);
     return [
       '',
       'This branch has been reviewed before.',
+      ...(narrowed ? this._narrowJob() : []),
       '',
       'The findings from that review are listed after the change, each under its fingerprint. They',
       'are already known. Do not report them again as findings — rule on them instead, one entry',
@@ -96,8 +105,51 @@ export class Continuation {
       'every fingerprint: one you leave out is treated as unverified, which is safe and less useful',
       'than the answer you could have given.',
       '',
-      'Review the rest of the change exactly as you would otherwise, and report anything new.',
+      ...(narrowed
+        ? this._regressionsOnly()
+        : ['Review the rest of the change exactly as you would otherwise, and report anything new.']),
     ].join('\n');
+  }
+
+  /**
+   * What this review is for, said before anything it is asked to do.
+   *
+   * First because it overrides the standing instructions above it, which
+   * describe a review that looks for every defect a colleague would catch.
+   */
+  private _narrowJob(): string[] {
+    return [
+      '',
+      'This review has a narrower job than the one described above. It is not a second look at the',
+      'branch: the rest of it was reviewed last time, and what that review found is listed below.',
+      'Your job is to rule on those findings, and to catch regressions — defects that the changes',
+      'since the last review introduced.',
+    ];
+  }
+
+  /**
+   * The bar a new finding has to clear.
+   *
+   * A regression is tied to a changed line, because that is the one thing
+   * that tells it apart from a first-review finding arriving late. A broken
+   * caller still qualifies: the line it now breaks on is the one it cites.
+   */
+  private _regressionsOnly(): string[] {
+    return [
+      'Report a new finding only when it is a regression:',
+      '- It must be caused by a line these changes added or altered, and cite that line as',
+      '  evidence. Code elsewhere that these changes now break counts, citing the change.',
+      '- Do not report problems in code these changes did not touch, even ones you notice while',
+      '  checking a ruling. The last review read that code, and a new finding there is not news',
+      '  about these changes.',
+      '- Restating a superseded finding is not a new finding, and is not held to this.',
+      '',
+      'An empty list of new findings is the expected outcome when the fixes are sound. Do not',
+      'look for something to report.',
+      '',
+      'The summary and the recommendation are still about the branch as a whole: weigh the',
+      'findings you leave open alongside anything new.',
+    ];
   }
 
   /**

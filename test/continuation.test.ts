@@ -264,6 +264,31 @@ describe('telling the review which findings the change reached', () => {
   });
 });
 
+describe('what a continuation may report as new', () => {
+  test('shown only the changes since, it is asked for regressions and nothing else', () => {
+    const scoped = continuing().instructions(narrowed([{ path: PATH }]));
+    expect(scoped).toContain('It is not a second look at the');
+    expect(scoped).toContain('Report a new finding only when it is a regression');
+    expect(scoped).toContain('cite that line as');
+    expect(scoped).toContain('Do not report problems in code these changes did not touch');
+    expect(scoped).toContain('An empty list of new findings is the expected outcome');
+    // The line that turned every continuation into a full review.
+    expect(scoped).not.toContain('Review the rest of the change exactly as you would otherwise');
+  });
+
+  test('the job is named before the rulings, so it overrides what came above', () => {
+    const scoped = continuing().instructions(narrowed([{ path: PATH }]));
+    expect(scoped.indexOf('narrower job')).toBeLessThan(scoped.indexOf('Rule by reading the code'));
+  });
+
+  test('shown the whole branch, it cannot tell new code from old, so it reviews as usual', () => {
+    const full = continuing().instructions(context());
+    expect(full).toContain('Review the rest of the change exactly as you would otherwise');
+    expect(full).not.toContain('regression');
+    expect(full).not.toContain('narrower job');
+  });
+});
+
 describe('joining the rulings back to the findings', () => {
   const ruling = (over: Partial<ReportedOutcome> = {}): ReportedOutcome => ({
     fingerprint: finding().id,
