@@ -6,10 +6,15 @@ import type { StoredReview } from '../record/index.js';
  * This review, continuing the last one.
  *
  * A second review of a branch is not a fresh review and should not be run as
- * one. It sees the same full diff — coverage is not inherited, and a defect in
- * a file nobody touched this time is still a defect — but it is also handed the
- * findings the last review left standing, told to rule on them rather than
- * restate them, and held to a schema with a place for both.
+ * one. It is shown what changed since the last review rather than the whole
+ * branch, handed the findings that review left standing, told to rule on them
+ * rather than restate them, and held to a schema with a place for both.
+ *
+ * Every finding is handed over, including those in files nothing has touched
+ * since. A fix can land somewhere other than the line a finding named — a
+ * caller that now validates its input — and only the model reading the change
+ * can see that. What it is told is which findings the change could plausibly
+ * have reached, so the rest cost it a ruling and not a re-read.
  *
  * Whether a run is a continuation is a fact about the stored record, decided
  * before the call. Nothing about it is inferred from what comes back.
@@ -63,7 +68,8 @@ export class Continuation {
    * way two implementations drift in code, and these are the most heavily tuned
    * words in the project.
    */
-  instructions(): string {
+  instructions(context: ReviewContext): string {
+    const narrowed = Boolean(context.since);
     return [
       '',
       'This branch has been reviewed before.',
@@ -78,8 +84,12 @@ export class Continuation {
       '  description no longer locates it. Rule it superseded *and* report it as a new finding.',
       '- fixed: this change removed it. Cite the lines that did. A fix you cannot point at is a',
       '  finding you deleted, and it will be read as unverified instead.',
-      '- unverified: you could not tell. Say why. This is the honest answer when nothing in the',
-      '  change touches the code the finding was about and you have no way to check it.',
+      ...(narrowed
+        ? ['- unverified: you could not tell. Say why.', ...this._scopeNote()]
+        : [
+            '- unverified: you could not tell. Say why. This is the honest answer when nothing in the',
+            '  change touches the code the finding was about and you have no way to check it.',
+          ]),
       '',
       'A finding you leave open is still shown to the reader and still counts towards the',
       'recommendation, so there is no need to restate it and no risk in leaving it standing. Rule on',
@@ -99,17 +109,62 @@ export class Continuation {
    * persuasive — while this review is deciding whether the change answered it,
    * and the fix that was proposed is part of what the change may have done.
    */
-  render(): string {
+  render(context: ReviewContext): string {
+    const changed = context.since ? this._changed(context) : undefined;
     const out = [
       '# Findings from the last review',
       '',
       `Reported on ${this.prior.at} against the same base. ${this._findings.length} finding${
         this._findings.length === 1 ? '' : 's'
       }, most serious first.`,
-      'Rule on each one in `outcomes`, keyed by the fingerprint above it.',
     ];
-    for (const finding of this._findings) out.push('', ...this._describe(finding));
+    if (changed) {
+      const touched = this._findings.filter((f) => this._touches(f, changed)).length;
+      out.push(`${touched} of them ${touched === 1 ? 'is' : 'are'} in files the changes since then touched.`);
+    }
+    out.push('Rule on each one in `outcomes`, keyed by the fingerprint above it.');
+    for (const finding of this._findings) out.push('', ...this._describe(finding, changed));
     return out.join('\n');
+  }
+
+  /**
+   * How to rule on a finding the change did not reach.
+   *
+   * Said once here and marked on each finding below, rather than left for the
+   * model to work out from the file list. Unmarked, it either re-reads every
+   * untouched file to confirm nothing moved — the cost this mode exists to cut
+   * — or calls them unverified, which tells the reader nothing they did not
+   * already know.
+   */
+  private _scopeNote(): string[] {
+    return [
+      '',
+      'Each finding is marked as touched by the changes since the last review, or not. A finding',
+      'nothing has touched is still there unless something in these changes fixed it from',
+      'elsewhere — a caller that now checks its input, a guard added upstream. Rule it open, or',
+      'fixed if you can cite the change that did it. You may open any file to check; you do not',
+      'need to re-read an untouched file only to keep its finding open.',
+    ];
+  }
+
+  /**
+   * Every path the changes reached, under the name it had before them too.
+   *
+   * The findings were anchored at the last review's head, so a file renamed
+   * since is known to them by its old name.
+   */
+  private _changed(context: ReviewContext): Set<string> {
+    const paths = new Set<string>();
+    for (const file of context.files) {
+      paths.add(file.path);
+      if (file.previousPath) paths.add(file.previousPath);
+    }
+    return paths;
+  }
+
+  /** Whether the change reached the file a finding names, or any file it cites. */
+  private _touches(finding: Finding, changed: ReadonlySet<string>): boolean {
+    return changed.has(finding.path) || finding.evidence.some((cited) => changed.has(cited.path));
   }
 
   /**
@@ -119,11 +174,14 @@ export class Continuation {
    * reproduce character for character. Buried in a sentence it gets
    * paraphrased, and a ruling nobody can match to a finding does nothing.
    */
-  private _describe(finding: Finding): string[] {
+  private _describe(finding: Finding, changed?: ReadonlySet<string>): string[] {
     const out = [
       `## ${finding.id}`,
       `${finding.severity} · ${finding.category} · confidence ${finding.confidence.toFixed(2)}`,
       `${finding.path}:${finding.line}`,
+      ...(changed
+        ? [this._touches(finding, changed) ? 'Touched by these changes.' : 'Not touched since the last review.']
+        : []),
       '',
       finding.title,
       finding.body,

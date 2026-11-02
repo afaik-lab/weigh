@@ -444,7 +444,7 @@ export class Reviewer {
       // remembered comes first because it changes how the whole change is
       // read; continuing a review is a task on top of that.
       ...(options.knowledge && !options.knowledge.isEmpty ? [options.knowledge.instructions()] : []),
-      ...(options.continuation ? [options.continuation.instructions()] : []),
+      ...(options.continuation ? [options.continuation.instructions(context)] : []),
     ].join('\n');
   }
 
@@ -457,7 +457,7 @@ export class Reviewer {
    * because a judgement is formed in the order it is given.
    */
   private _prompt(context: ReviewContext, options: ReviewRunOptions): string {
-    return [options.knowledge?.render(), renderContext(context), options.continuation?.render()]
+    return [options.knowledge?.render(), renderContext(context), options.continuation?.render(context)]
       .filter(Boolean)
       .join('\n\n');
   }

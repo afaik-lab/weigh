@@ -155,7 +155,7 @@ describe('what makes a review a continuation', () => {
 
 describe('what the review is handed', () => {
   test('each finding under the fingerprint it has to copy back', () => {
-    const brief = continuing().render();
+    const brief = continuing().render(context());
     expect(brief).toContain(`## ${finding().id}`);
     expect(brief).toContain(`${PATH}:3`);
     expect(brief).toContain('high · correctness · confidence 0.90');
@@ -165,15 +165,102 @@ describe('what the review is handed', () => {
   test('including the fix it proposed, unlike the refute brief', () => {
     // Different question: a refuter is deciding whether to believe the claim,
     // this review is deciding whether the change answered it.
-    expect(continuing().render()).toContain('Fix it proposed: Use Number(i.price)');
+    expect(continuing().render(context())).toContain('Fix it proposed: Use Number(i.price)');
   });
 
   test('the instructions name every ruling it may give', () => {
-    const instructions = continuing().instructions();
+    const instructions = continuing().instructions(context());
     for (const status of ['open', 'superseded', 'fixed', 'unverified', 'outcomes']) {
       expect(instructions).toContain(status);
     }
     expect(instructions).toContain('Do not report them again as findings');
+  });
+});
+
+/** A context holding only what changed since the last review, over these files. */
+function narrowed(files: Array<{ path: string; previousPath?: string }>): ReviewContext {
+  return {
+    ...context(),
+    since: { review: 'run-1', sha: '1234567890abcdef' },
+    files: files.map((f) => ({
+      path: f.path,
+      previousPath: f.previousPath ?? null,
+      status: f.previousPath ? 'renamed' : 'modified',
+      additions: 1,
+      deletions: 1,
+      binary: false,
+      inlined: true,
+    })),
+  };
+}
+
+/** A finding in a file of its own, citing evidence wherever it is told to. */
+const OTHER = 'other.js';
+const OTHER_FILE = 'export const rate = parseFloat(input);\n';
+const elsewhere = (evidencePath = OTHER) =>
+  Finding.from(
+    reported({
+      path: OTHER,
+      line: 1,
+      title: 'parseFloat accepts trailing garbage',
+      evidence: [
+        evidencePath === OTHER
+          ? { path: OTHER, line: 1, snippet: 'export const rate = parseFloat(input);' }
+          : { path: evidencePath, line: 3, snippet: '  for (const i of items) sum += parseInt(i.price) * i.qty;' },
+      ],
+    }),
+    new StaticFiles({ [PATH]: FILE, [OTHER]: OTHER_FILE }),
+  );
+
+/** The block of the brief under one fingerprint. */
+function section(brief: string, id: string): string {
+  const start = brief.indexOf(`## ${id}`);
+  const next = brief.indexOf('\n## ', start + 1);
+  return brief.slice(start, next === -1 ? undefined : next);
+}
+
+describe('telling the review which findings the change reached', () => {
+  const both = () => Continuation.from(stored([finding(), elsewhere()]), context())!;
+
+  test('each finding is marked touched or not, and the count is given once', () => {
+    const brief = both().render(narrowed([{ path: PATH }]));
+    expect(section(brief, finding().id)).toContain('Touched by these changes.');
+    expect(section(brief, elsewhere().id)).toContain('Not touched since the last review.');
+    expect(brief).toContain('1 of them is in files the changes since then touched.');
+  });
+
+  test('a finding is touched when a file it cites changed, not only the file it names', () => {
+    // The defect is reported in one file and rests on code in another; a
+    // change to the second can fix it.
+    const cites = elsewhere(PATH);
+    const brief = Continuation.from(stored([cites]), context())!.render(narrowed([{ path: PATH }]));
+    expect(section(brief, cites.id)).toContain('Touched by these changes.');
+  });
+
+  test('a file renamed since is still recognised by the name the finding knows', () => {
+    const brief = continuing().render(narrowed([{ path: 'lib/total.js', previousPath: PATH }]));
+    expect(section(brief, finding().id)).toContain('Touched by these changes.');
+  });
+
+  test('a review shown the whole branch marks nothing', () => {
+    // The fallback when the last reviewed commit is gone: every file is in the
+    // diff, so "touched" would say nothing.
+    const brief = both().render(context());
+    expect(brief).not.toContain('Touched by these changes.');
+    expect(brief).not.toContain('Not touched since the last review.');
+    expect(brief).not.toContain('in files the changes since then touched');
+  });
+
+  test('the instructions say how to rule on what the change did not reach', () => {
+    const scoped = continuing().instructions(narrowed([{ path: PATH }]));
+    expect(scoped).toContain('A finding');
+    expect(scoped).toContain('nothing has touched is still there unless something in these changes fixed it');
+    // Untouched means open, so it is no longer the case unverified was for.
+    expect(scoped).not.toContain('nothing in the');
+
+    const full = continuing().instructions(context());
+    expect(full).toContain('change touches the code the finding was about');
+    expect(full).not.toContain('Each finding is marked');
   });
 });
 
