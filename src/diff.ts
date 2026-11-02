@@ -46,6 +46,14 @@ export interface Diff {
   mergeBase: string;
   /** True when the working tree, not a commit, is being reviewed. */
   uncommitted: boolean;
+  /**
+   * The commit the files were diffed from, when it is not the merge base.
+   *
+   * Set on a continuation, where only what changed since the last review is
+   * shown. `mergeBase` still names where the branch left the base, because
+   * that is what decides whether two reviews are of the same change.
+   */
+  since?: string;
   files: ChangedFile[];
 }
 
@@ -228,6 +236,13 @@ export interface DiffRequest {
   includeUncommitted?: boolean;
   /** Lines of context per hunk. */
   context?: number;
+  /**
+   * Diff from this commit instead of the merge base.
+   *
+   * A tree-to-tree comparison, so it does not need to be an ancestor of the
+   * head: an amended or force-pushed branch still shows what differs.
+   */
+  since?: string;
 }
 
 /**
@@ -253,13 +268,18 @@ export function collectDiff(req: DiffRequest): Diff {
   }
   const mergeBase = merged.out.trim();
 
+  const since = req.since ? resolveCommit(root, req.since, 'The last reviewed commit') : undefined;
+
   const context = ['-U' + String(req.context ?? 3)];
   // Against the merge base in both modes. With a commit head that is the
   // three-dot comparison; with the working tree it is the same question asked
   // of uncommitted work, and `git diff <commit>` compares the tree to it.
-  const raw = req.includeUncommitted
-    ? git(root, ['diff', ...SAFE_DIFF, ...context, mergeBase])
-    : git(root, ['diff', ...SAFE_DIFF, ...context, '--merge-base', baseSha, headSha]);
+  // With `since`, the same two modes, from that commit instead.
+  const raw = since
+    ? git(root, ['diff', ...SAFE_DIFF, ...context, since, ...(req.includeUncommitted ? [] : [headSha])])
+    : req.includeUncommitted
+      ? git(root, ['diff', ...SAFE_DIFF, ...context, mergeBase])
+      : git(root, ['diff', ...SAFE_DIFF, ...context, '--merge-base', baseSha, headSha]);
 
   if (!raw.ok) throw new Error(`Could not read the diff: ${raw.err || 'git failed'}`);
 
@@ -279,6 +299,7 @@ export function collectDiff(req: DiffRequest): Diff {
     headSha: req.includeUncommitted ? null : headSha,
     mergeBase,
     uncommitted: Boolean(req.includeUncommitted),
+    ...(since && { since }),
     files,
   };
 }

@@ -17,7 +17,7 @@ import type { StoppedReason } from './ceilings.js';
 import type { ReviewEvent } from './events.js';
 import type { ProgressReporter as Progress } from './progress.js';
 import { writeOut } from './stdout.js';
-import { resolveTarget } from './target.js';
+import { resolveTarget, type Target } from './target.js';
 import { createWorkspace, type Workspace } from './workspace.js';
 
 export interface ReviewOptions {
@@ -69,6 +69,14 @@ export interface ReviewOptions {
   noMemory?: boolean;
 }
 
+/** What `_prepare` assembles: the full change, and what it was read from. */
+interface Prepared {
+  context: ReviewContext;
+  diff: Diff;
+  workspace: Workspace;
+  target: Target;
+}
+
 /**
  * `nimbus review` — assemble the context, then either show it or act on it.
  *
@@ -80,12 +88,18 @@ export class ReviewCommand {
   constructor(private readonly _options: ReviewOptions) {}
 
   async run(): Promise<number> {
-    const { context, diff, workspace } = this._prepare();
+    const prepared = this._prepare();
     try {
-      if (this._options.dryRun) return await this._showContext(context, diff);
-      return await this._review(context, diff);
+      const config = this._config();
+      // Decided before anything is shown or sent, because it decides what is:
+      // a continuation is handed only what changed since the review it
+      // continues, and a dry run has to preview that same narrower bundle.
+      const continuation = this._continuation(prepared.context, config);
+      const { context, diff } = continuation ? this._sinceLast(prepared, continuation) : prepared;
+      if (this._options.dryRun) return await this._showContext(context, diff, config);
+      return await this._review(context, diff, config, continuation);
     } finally {
-      workspace.cleanup();
+      prepared.workspace.cleanup();
     }
   }
 
@@ -96,7 +110,7 @@ export class ReviewCommand {
    * themselves, file by file, and the context carries them only as one joined
    * string sized to a prompt budget.
    */
-  private _prepare(): { context: ReviewContext; diff: Diff; workspace: Workspace } {
+  private _prepare(): Prepared {
     const target = resolveTarget({ ...(this._options.repo && { repo: this._options.repo }) });
     const uncommitted = this._options.uncommitted ?? false;
     const state = workingState(target.root);
@@ -143,10 +157,55 @@ export class ReviewCommand {
         context.workspace.reason += `; working tree has uncommitted changes (${paths} path(s)) — pass --uncommitted to review them`;
       }
 
-      return { context, diff, workspace };
+      return { context, diff, workspace, target };
     } catch (err) {
       workspace.cleanup();
       throw err;
+    }
+  }
+
+  /**
+   * The change narrowed to what moved since the review being continued.
+   *
+   * A continuation is there to confirm fixes and catch regressions, so it is
+   * shown the commits that came after the last review and nothing else — the
+   * rest of the branch was reviewed then, and showing it again is what made a
+   * second run cost as much as the first and report a fresh crop of findings.
+   *
+   * The same workspace, profile and base: only the starting commit changes,
+   * so `repo` is identical to the full context's and the record still keys
+   * the next run to this branch.
+   *
+   * A last-reviewed commit this checkout no longer has — collected after a
+   * force-push, say — leaves nothing to diff from. The full change is the
+   * answer then, which is what a continuation was shown before this existed.
+   */
+  private _sinceLast(prepared: Prepared, continuation: Continuation): { context: ReviewContext; diff: Diff } {
+    const sha = continuation.prior.repo.headSha;
+    if (!sha) return prepared;
+    const full = prepared.diff;
+    try {
+      const diff = collectDiff({
+        root: prepared.workspace.root,
+        base: full.base,
+        ...(full.headSha && { head: full.headSha }),
+        includeUncommitted: full.uncommitted,
+        since: sha,
+      });
+      const since = { review: continuation.prior.id, sha: diff.since ?? sha };
+      const context = buildContext({
+        target: prepared.target,
+        workspace: prepared.workspace,
+        diff,
+        profile: prepared.context.profile,
+        since,
+      });
+      // Carries the note `_prepare` added about uncommitted work.
+      context.workspace = prepared.context.workspace;
+      return { context, diff };
+    } catch (err: any) {
+      this._warn(`reviewing the whole branch again — ${err?.message ?? err}`);
+      return prepared;
     }
   }
 
@@ -169,13 +228,13 @@ export class ReviewCommand {
 
   // ── Dry run ───────────────────────────────────────────────────────
 
-  private async _showContext(context: ReviewContext, diff: Diff): Promise<number> {
+  private async _showContext(context: ReviewContext, diff: Diff, config: AgentConfig): Promise<number> {
     if (this._options.quiet) return 0;
     // Recalled here too, and at the cost of the same reads a review would
     // make. A dry run is what anyone inspects before spending money on a
     // call, and one that showed the diff while leaving out what nimbus is
     // about to say about the repository would be a preview of something else.
-    const recalled = await this._recall(context, diff, this._config());
+    const recalled = await this._recall(context, diff, config);
     const knowledge = recalled && !recalled.isEmpty ? recalled : undefined;
 
     if (this._options.json) {
@@ -208,6 +267,7 @@ export class ReviewCommand {
       `base        ${repo.base} ${repo.baseSha.slice(0, 8)}`,
       `head        ${repo.uncommitted ? 'working tree' : (repo.headSha?.slice(0, 8) ?? '—')}`,
       `merge base  ${repo.mergeBase.slice(0, 8)}`,
+      ...(context.since ? [`since       ${context.since.sha.slice(0, 8)} (review ${context.since.review})`] : []),
       `changes     ${totals.files} file(s), +${totals.additions} −${totals.deletions}`,
       `diff        ${inlined} of ${totals.files} inlined${
         estimate.filesOmitted ? `, ${estimate.filesOmitted} left for the tools` : ''
@@ -223,14 +283,15 @@ export class ReviewCommand {
 
   // ── Review ────────────────────────────────────────────────────────
 
-  private async _review(context: ReviewContext, diff: Diff): Promise<number> {
-    const config = this._config();
+  private async _review(
+    context: ReviewContext,
+    diff: Diff,
+    config: AgentConfig,
+    continuation: Continuation | undefined,
+  ): Promise<number> {
     // Minted before the call, so a run that stops early is still a run with a
     // name — and so the id never depends on what the model did.
     const runId = ReviewRecord.newId();
-    // Read before the review runs, and necessarily before this one is saved:
-    // `latest` would otherwise hand back the record we are about to write.
-    const continuation = this._continuation(context, config);
     // Before the progress line, because what the review was told is part of
     // what it is about to do — and before the call, because the whole point of
     // a recalled convention is a finding that is never born.
@@ -246,7 +307,9 @@ export class ReviewCommand {
     });
     progress?.start(
       [
-        `${context.totals.files} file(s) against ${context.repo.base}`,
+        context.since
+          ? `${context.totals.files} file(s) since ${context.since.sha.slice(0, 8)}`
+          : `${context.totals.files} file(s) against ${context.repo.base}`,
         `${config.model} · ${config.effort} effort`,
         // Worth saying before the run rather than after: it changes what the
         // model is asked for, and a reader watching a review of a branch they
@@ -343,6 +406,8 @@ export class ReviewCommand {
    * would only produce a warning nobody asked for.
    */
   private _continuation(context: ReviewContext, config: AgentConfig): Continuation | undefined {
+    // Read before the review runs, and necessarily before this one is saved:
+    // `latest` would otherwise hand back the record we are about to write.
     if (this._options.fresh || !config.continuation) return undefined;
     return Continuation.from(this._prior(context), context);
   }

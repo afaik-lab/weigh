@@ -109,6 +109,70 @@ describe('diff collection', () => {
   });
 });
 
+describe('since the last review', () => {
+  test('shows only what changed after that commit, with the branch facts unchanged', () => {
+    const root = repo();
+    git(root, ['checkout', '-qb', 'feature']);
+    write(root, 'reviewed.ts', 'reviewed once\n');
+    write(root, 'keep.ts', 'a\nB\nc\n');
+    commit(root, 'first round');
+    const reviewed = git(root, ['rev-parse', 'HEAD']);
+
+    write(root, 'keep.ts', 'a\nB\nc\nfix\n');
+    commit(root, 'address comments');
+
+    const full = collectDiff({ root, base: 'main' });
+    const delta = collectDiff({ root, base: 'main', since: reviewed });
+
+    expect(full.files.map((f) => f.path).sort()).toEqual(['keep.ts', 'reviewed.ts']);
+    expect(delta.files.map((f) => f.path)).toEqual(['keep.ts']);
+    expect(delta.files[0]!.hunks[0]!.addedLines).toEqual([4]);
+    expect(delta.since).toBe(reviewed);
+    // What decides whether two reviews are of the same change does not move.
+    expect(delta.mergeBase).toBe(full.mergeBase);
+    expect(delta.baseSha).toBe(full.baseSha);
+    expect(delta.headSha).toBe(full.headSha);
+    expect(full.since).toBeUndefined();
+  });
+
+  test('covers uncommitted work too, untracked files included', () => {
+    const root = repo();
+    git(root, ['checkout', '-qb', 'feature']);
+    write(root, 'reviewed.ts', 'reviewed once\n');
+    commit(root, 'first round');
+    const reviewed = git(root, ['rev-parse', 'HEAD']);
+
+    write(root, 'keep.ts', 'a\nEDITED\nc\n');
+    write(root, 'new.ts', 'brand new\n');
+
+    const delta = collectDiff({ root, base: 'main', since: reviewed, includeUncommitted: true });
+    expect(delta.files.map((f) => f.path).sort()).toEqual(['keep.ts', 'new.ts']);
+    expect(delta.headSha).toBeNull();
+  });
+
+  test('a branch rewritten after the review still diffs against what was reviewed', () => {
+    const root = repo();
+    git(root, ['checkout', '-qb', 'feature']);
+    write(root, 'reviewed.ts', 'reviewed once\n');
+    commit(root, 'first round');
+    const reviewed = git(root, ['rev-parse', 'HEAD']);
+
+    // An amend: the reviewed commit is no longer an ancestor of the head.
+    write(root, 'reviewed.ts', 'reviewed once, then amended\n');
+    git(root, ['commit', '-qa', '--amend', '-m', 'first round, amended']);
+
+    const delta = collectDiff({ root, base: 'main', since: reviewed });
+    expect(delta.files.map((f) => f.path)).toEqual(['reviewed.ts']);
+  });
+
+  test('a commit this repository does not have is rejected by name', () => {
+    const root = repo();
+    expect(() => collectDiff({ root, base: 'main', since: 'deadbeef'.repeat(5) })).toThrow(
+      'The last reviewed commit is not a commit in this repository',
+    );
+  });
+});
+
 describe('uncommitted work', () => {
   test('is excluded by default and included on request', () => {
     const root = repo();

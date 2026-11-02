@@ -48,6 +48,14 @@ export interface ReviewContext {
     uncommitted: boolean;
   };
   workspace: { mode: Workspace['mode']; reason: string; submodules: string[] };
+  /**
+   * The last review, when this context holds only what changed since it.
+   *
+   * Outside `repo` on purpose. `repo` is what makes two reviews reviews of the
+   * same change, and it is stored as is; this says which part of that change
+   * was shown this time. `files`, `diff` and `totals` are all scoped to it.
+   */
+  since?: Since;
   profile: RepoProfile;
   files: ContextFile[];
   /** Hunk text for the files that fit the budget, in the order listed. */
@@ -55,6 +63,14 @@ export interface ReviewContext {
   totals: { files: number; additions: number; deletions: number };
   /** Chars and a rough token count for what renderContext will produce. */
   estimate: { chars: number; approxTokens: number; filesOmitted: number };
+}
+
+/** The review a continuation picks up from, and the commit it saw. */
+export interface Since {
+  /** The id of the last review. */
+  review: string;
+  /** The head that review was of. The diff is taken from here. */
+  sha: string;
 }
 
 /** Characters of hunk text to inline. Beyond this the tools fetch on demand. */
@@ -93,6 +109,8 @@ export interface ContextInput {
   workspace: Workspace;
   diff: Diff;
   profile: RepoProfile;
+  /** Set when `diff` was taken from the last review's head, not the merge base. */
+  since?: Since;
   /** Characters of hunk text to inline. */
   diffBudget?: number;
 }
@@ -143,6 +161,7 @@ export function buildContext(input: ContextInput): ReviewContext {
       reason: input.workspace.reason,
       submodules: input.workspace.submodules,
     },
+    ...(input.since && { since: input.since }),
     profile: input.profile,
     files,
     diff: sections.join('\n\n'),
@@ -200,18 +219,34 @@ export function renderContext(context: ReviewContext): string {
     );
   }
 
-  out.push('');
-  out.push('# Change under review');
-  out.push(
-    repo.uncommitted
-      ? `The working tree as it stands, against ${repo.base} (merge base ${repo.mergeBase.slice(0, 8)}).`
-      : `${repo.base} (${repo.baseSha.slice(0, 8)}) → ${repo.headSha?.slice(0, 8)}, compared at merge base ${repo.mergeBase.slice(0, 8)}.`,
-  );
-  if (repo.branch) out.push(`Branch: ${repo.branch}`);
-  out.push(`${totals.files} file(s) changed, +${totals.additions} −${totals.deletions}.`);
+  const branch = repo.uncommitted
+    ? `The working tree as it stands, against ${repo.base} (merge base ${repo.mergeBase.slice(0, 8)}).`
+    : `${repo.base} (${repo.baseSha.slice(0, 8)}) → ${repo.headSha?.slice(0, 8)}, compared at merge base ${repo.mergeBase.slice(0, 8)}.`;
+  const { since } = context;
 
   out.push('');
-  out.push('# Files changed');
+  if (since) {
+    // Both ranges are named. The model is shown the narrow one and has to know
+    // it is narrow — a file missing from this list was not left out of the
+    // branch, it simply did not change again.
+    out.push('# Changes since the last review');
+    out.push(
+      `This branch was reviewed at ${since.sha.slice(0, 8)}. Shown here is only what changed since: ${since.sha.slice(0, 8)} → ${
+        repo.uncommitted ? 'the working tree' : repo.headSha?.slice(0, 8)
+      }.`,
+    );
+    out.push(`The branch as a whole: ${branch}`);
+  } else {
+    out.push('# Change under review');
+    out.push(branch);
+  }
+  if (repo.branch) out.push(`Branch: ${repo.branch}`);
+  out.push(
+    `${totals.files} file(s) changed${since ? ' since the last review' : ''}, +${totals.additions} −${totals.deletions}.`,
+  );
+
+  out.push('');
+  out.push(since ? '# Files changed since the last review' : '# Files changed');
   const width = Math.max(...context.files.map((f) => f.path.length), 1);
   for (const file of context.files) {
     const note = file.binary ? '  binary, no diff' : file.inlined ? '' : '  diff not inlined — read the file if it matters';

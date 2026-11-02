@@ -151,6 +151,33 @@ describe('review context', () => {
     expect(context.estimate.chars).toBe(rendered.length);
   });
 
+  test('a continuation says it is showing only what changed since the last review', () => {
+    const root = changedRepo();
+    const reviewed = git(root, ['rev-parse', 'HEAD']);
+    write(root, 'src/app.ts', 'export const app = 3;\n');
+    git(root, ['commit', '-qam', 'fix']);
+
+    const target = resolveTarget({ repo: root });
+    const workspace = createWorkspace({ target, mode: 'in-place' });
+    const context = buildContext({
+      target,
+      workspace,
+      diff: collectDiff({ root, base: 'main', since: reviewed }),
+      profile: readProfile(root),
+      since: { review: 'r1', sha: reviewed },
+    });
+    const rendered = renderContext(context);
+
+    expect(context.files.map((f) => f.path)).toEqual(['src/app.ts']);
+    expect(context.since).toEqual({ review: 'r1', sha: reviewed });
+    expect(rendered).toContain('# Changes since the last review');
+    expect(rendered).toContain('# Files changed since the last review');
+    expect(rendered).toContain(`${reviewed.slice(0, 8)} → ${context.repo.headSha!.slice(0, 8)}`);
+    // The whole branch is still named, so the model knows the narrow view is narrow.
+    expect(rendered).toContain(context.repo.mergeBase.slice(0, 8));
+    expect(rendered).not.toContain('# Change under review');
+  });
+
   test('submodules are declared as unreadable rather than left to be guessed at', () => {
     const root = changedRepo();
     write(root, '.gitmodules', '[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = https://example.com/l.git\n');
