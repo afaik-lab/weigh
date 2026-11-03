@@ -229,7 +229,10 @@ export interface RefuteRunOptions {
 export interface RefutePass {
   /** Findings it took out. The detail of each is on `findings.suppressed`. */
   dropped: number;
-  /** Findings it left standing, of those it was shown. */
+  /**
+   * Findings it left standing, of those it was given. A pass that did not run
+   * left all of them.
+   */
   kept: number;
   /**
    * Findings a continuation carried from the last review, which the pass was

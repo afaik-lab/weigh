@@ -86,7 +86,9 @@ export const reviewOutputSchema = z.object({
   verdict: z
     .enum(VERDICTS)
     .nullish()
-    .describe('block: do not merge as is. needs_work: real problems, none dangerous. approve: nothing to fix.'),
+    .describe(
+      'block: do not merge as is. needs_work: wrong behaviour to fix first, none dangerous. approve: nothing to fix, or only low and nit findings.',
+    ),
 });
 export type ReviewOutput = z.infer<typeof reviewOutputSchema>;
 

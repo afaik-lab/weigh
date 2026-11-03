@@ -3,7 +3,7 @@ import { ProgressReporter } from './progress.js';
 import { ReviewRenderer, type RunFooter } from './render.js';
 import { buildContext, renderContext, type ReviewContext, type Since } from './context.js';
 import { collectDiff, resolveCommit, workingState, type Diff } from './diff.js';
-import type { Severity } from './findings.js';
+import type { FindingSet, Severity } from './findings.js';
 import { CorrectionSet, Corrections } from './corrections/index.js';
 import { Knowledge, Recall, type Recalled } from './knowledge/index.js';
 import { createMemoryStore } from './memory/index.js';
@@ -549,11 +549,10 @@ export class ReviewCommand {
     }
 
     const before = result.findings;
-    // On a continuation, only what this run reported for the first time. The
-    // rulings are matched against this subset, so applying them to the whole
-    // set below can take nothing else out — a carried finding is out of the
-    // pass's reach even if it names that finding's fingerprint.
-    const candidates = result.reconciled ? result.reconciled.newIn(before) : before;
+    // The rulings are matched against this subset, so applying them to the
+    // whole set below can take nothing else out — a carried finding is out of
+    // the pass's reach even if it names that finding's fingerprint.
+    const candidates = this._refutable(result);
     const carried = before.size - candidates.size;
     // No heading when there is nothing to rule on: `Refuter` makes no call in
     // that case, and a heading over no tool calls reads as a pass that hung.
@@ -607,12 +606,27 @@ export class ReviewCommand {
   }
 
   /** A review the pass never ran on, and the reason it did not. */
+  /**
+   * What a refute pass is shown: on a continuation, only what this run
+   * reported for the first time. Carried findings were judged when they were
+   * first reported.
+   *
+   * One place, so a pass that ran and one that did not count `kept` and
+   * `carried` over the same split.
+   */
+  private _refutable(result: ReviewResult): FindingSet {
+    return result.reconciled ? result.reconciled.newIn(result.findings) : result.findings;
+  }
+
   private _notRefuted(result: ReviewResult, reason: StoppedReason['reason'], detail: string): ReviewResult {
+    const shown = this._refutable(result).size;
+    const carried = result.findings.size - shown;
     return {
       ...result,
       refuted: {
         dropped: 0,
-        kept: result.findings.size,
+        kept: shown,
+        ...(carried > 0 && { carried }),
         stopped: { reason, detail },
         usage: Spend.none(),
         durationMs: 0,
