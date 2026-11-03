@@ -455,7 +455,9 @@ export class Reviewer {
       // remembered comes first because it changes how the whole change is
       // read; continuing a review is a task on top of that.
       ...(options.knowledge && !options.knowledge.isEmpty ? [options.knowledge.instructions()] : []),
-      ...(options.continuation ? [options.continuation.instructions(context)] : []),
+      // Empty for a continuation with nothing to rule on that was shown the
+      // whole branch: that is a fresh review, and adds nothing to say.
+      ...[options.continuation?.instructions(context)].filter((text): text is string => Boolean(text)),
     ].join('\n');
   }
 
@@ -535,7 +537,7 @@ export class Reviewer {
         // ruling on each finding it was handed.
         outputFormat: {
           type: 'json_schema',
-          schema: strictJsonSchema(continuation ? continuationOutputSchema : reviewOutputSchema),
+          schema: strictJsonSchema(continuation?.rulesOn ? continuationOutputSchema : reviewOutputSchema),
         },
         abortController: controller,
       },
@@ -709,7 +711,7 @@ export class Reviewer {
 
   /** The structured channel is schema-constrained, not schema-guaranteed. */
   private _parseStructured(data: unknown, continuation?: Continuation): ReviewOutput {
-    const parsed = (continuation ? continuationOutputSchema : reviewOutputSchema).safeParse(data);
+    const parsed = (continuation?.rulesOn ? continuationOutputSchema : reviewOutputSchema).safeParse(data);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       throw new Error(

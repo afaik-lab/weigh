@@ -43,8 +43,8 @@ function repo(): string {
   return dir;
 }
 
-/** A stored review of the branch as it stands, with one finding left open. */
-function reviewed(root: string): string {
+/** A stored review of the branch as it stands, with one finding left open — or none. */
+function reviewed(root: string, clean = false): string {
   const target = resolveTarget({ repo: root });
   const workspace = createWorkspace({ target, includeUncommitted: false });
   try {
@@ -64,7 +64,7 @@ function reviewed(root: string): string {
       },
       new StaticFiles({ 'total.ts': 'export const total = 1;\n' }),
     );
-    const findings = new FindingSet([finding]);
+    const findings = new FindingSet(clean ? [] : [finding]);
     const id = ReviewRecord.newId();
     new ReviewStore().save(
       new ReviewRecord(id, context, {
@@ -122,6 +122,17 @@ describe('a continuation with nothing new to look at', () => {
 
     // A call writes a second record whichever way it goes.
     expect(JSON.parse(written.join(''))).toEqual({ unchanged: { review: id, headSha: git(root, ['rev-parse', 'HEAD']) } });
+    expect(stored(root)).toEqual([id]);
+  });
+
+  test('a review that found nothing is still where the next one starts', async () => {
+    // Treated as no review at all, it sent every later run over the whole branch.
+    const root = repo();
+    const id = reviewed(root, true);
+
+    expect(await review(root)).toBe(0);
+    expect(written.join('')).toContain(`No changes since review ${id}`);
+    expect(written.join('')).toContain('it reported no findings');
     expect(stored(root)).toEqual([id]);
   });
 

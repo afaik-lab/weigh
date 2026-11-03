@@ -235,7 +235,9 @@ export class ReviewCommand {
     }
     await writeOut(
       [
-        `No changes since review ${since.review} at ${since.sha.slice(0, 8)}; its ${continuation.findings.length} finding(s) stand.`,
+        `No changes since review ${since.review} at ${since.sha.slice(0, 8)}; ${
+          continuation.rulesOn ? `its ${continuation.findings.length} finding(s) stand` : 'it reported no findings'
+        }.`,
         ...(leftOut ? ['The working tree has uncommitted changes — pass --uncommitted to review them.'] : []),
         'Pass --fresh to review the whole branch again.',
         '',
@@ -279,7 +281,7 @@ export class ReviewCommand {
     // The findings the review will rule on, as they follow the change in the
     // prompt. Left out, a dry run of a continuation would show neither that
     // text nor its size, and the size is most of what a dry run is for.
-    const carried = continuation ? { continuation, brief: continuation.render(context) } : undefined;
+    const carried = continuation?.rulesOn ? { continuation, brief: continuation.render(context) } : undefined;
 
     if (this._options.json) {
       await writeOut(
@@ -379,7 +381,11 @@ export class ReviewCommand {
         // model is asked for, and a reader watching a review of a branch they
         // have reviewed before should see which one it is standing on.
         ...(continuation
-          ? [`continuing ${continuation.prior.id} · ${continuation.findings.length} finding(s) to rule on`]
+          ? [
+              `continuing ${continuation.prior.id} · ${
+                continuation.rulesOn ? `${continuation.findings.length} finding(s) to rule on` : 'nothing to rule on'
+              }`,
+            ]
           : []),
         ...(recalled && !recalled.isEmpty ? [recalled.describe()] : []),
         ...(answered.isEmpty ? [] : [answered.describe()]),

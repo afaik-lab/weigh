@@ -148,8 +148,32 @@ describe('what makes a review a continuation', () => {
     expect(Continuation.from(stored([finding()], { mergeBase: 'bbbbbbbbbbbbbbbb' }), context())).toBeUndefined();
   });
 
-  test('a predecessor that found nothing leaves nothing to rule on', () => {
-    expect(Continuation.from(stored([]), context())).toBeUndefined();
+  test('a predecessor that found nothing is still a baseline, with nothing to rule on', () => {
+    // It says which commit was read. Without it, every run after a clean
+    // review went back over the whole branch.
+    const it = Continuation.from(stored([]), context());
+    expect(it).toBeDefined();
+    expect(it!.rulesOn).toBe(false);
+  });
+});
+
+describe('a continuation with nothing to rule on', () => {
+  const clean = () => Continuation.from(stored([]), context())!;
+
+  test('hands the review nothing to rule on', () => {
+    expect(clean().render(narrowed([{ path: PATH }]))).toBe('');
+  });
+
+  test('shown only the changes since, it asks for regressions and no rulings', () => {
+    const text = clean().instructions(narrowed([{ path: PATH }]));
+    expect(text).toContain('that review reported no findings');
+    expect(text).toContain('Report a new finding only when it is a regression');
+    expect(text).not.toContain('outcomes');
+    expect(text).not.toContain('superseded');
+  });
+
+  test('shown the whole branch, it is a fresh review and adds nothing', () => {
+    expect(clean().instructions(context())).toBe('');
   });
 });
 

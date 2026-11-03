@@ -48,15 +48,27 @@ export class Continuation {
     if (prior.repo.uncommitted) return undefined;
     if (prior.repo.base !== repo.base || prior.repo.mergeBase !== repo.mergeBase) return undefined;
 
-    // Nothing to rule on. A review whose predecessor found nothing is a fresh
-    // review in every way that matters, and saying so keeps the prompt simple.
-    const findings = prior.findings();
-    return findings.length === 0 ? undefined : new Continuation(prior, findings);
+    // A review that found nothing is still a baseline. It says which commit
+    // was read, and that is what lets this run be shown only what came after
+    // — or stop, when nothing did. Treated as no review at all, a clean
+    // result sent every later run back over the whole branch.
+    return new Continuation(prior, prior.findings());
   }
 
   /** The findings this review has to rule on. */
   get findings(): readonly Finding[] {
     return this._findings;
+  }
+
+  /**
+   * Whether there is anything to rule on.
+   *
+   * Without, the review is asked for no rulings and returns the ordinary
+   * schema: a place for answers to questions nobody asked is a place for the
+   * model to invent some.
+   */
+  get rulesOn(): boolean {
+    return this._findings.length > 0;
   }
 
   /**
@@ -78,6 +90,19 @@ export class Continuation {
    */
   instructions(context: ReviewContext): string {
     const narrowed = Boolean(context.since);
+    // Nothing to rule on. Shown the whole branch, this is a fresh review and
+    // the standing instructions are all of it; shown only what changed, it is
+    // a hunt for regressions and nothing else.
+    if (!this.rulesOn) {
+      if (!narrowed) return '';
+      return [
+        '',
+        'This branch has been reviewed before, and that review reported no findings.',
+        ...this._narrowJob(),
+        '',
+        ...this._regressionsOnly(),
+      ].join('\n');
+    }
     return [
       '',
       'This branch has been reviewed before.',
@@ -118,6 +143,14 @@ export class Continuation {
    * describe a review that looks for every defect a colleague would catch.
    */
   private _narrowJob(): string[] {
+    if (!this.rulesOn) {
+      return [
+        '',
+        'This review has a narrower job than the one described above. It is not a second look at the',
+        'branch: the rest of it was reviewed last time. Your job is to catch regressions — defects',
+        'that the changes since the last review introduced.',
+      ];
+    }
     return [
       '',
       'This review has a narrower job than the one described above. It is not a second look at the',
@@ -142,13 +175,17 @@ export class Continuation {
       '- Do not report problems in code these changes did not touch, even ones you notice while',
       '  checking a ruling. The last review read that code, and a new finding there is not news',
       '  about these changes.',
-      '- Restating a superseded finding is not a new finding, and is not held to this.',
+      ...(this.rulesOn ? ['- Restating a superseded finding is not a new finding, and is not held to this.'] : []),
       '',
       'An empty list of new findings is the expected outcome when the fixes are sound. Do not',
       'look for something to report.',
       '',
-      'The summary and the recommendation are still about the branch as a whole: weigh the',
-      'findings you leave open alongside anything new.',
+      ...(this.rulesOn
+        ? [
+            'The summary and the recommendation are still about the branch as a whole: weigh the',
+            'findings you leave open alongside anything new.',
+          ]
+        : ['The summary and the recommendation are still about the branch as a whole.']),
     ];
   }
 
@@ -162,6 +199,8 @@ export class Continuation {
    * and the fix that was proposed is part of what the change may have done.
    */
   render(context: ReviewContext): string {
+    // Nothing to hand over. An empty heading would read as findings lost.
+    if (!this.rulesOn) return '';
     const changed = context.since ? this._changed(context) : undefined;
     const out = [
       '# Findings from the last review',
