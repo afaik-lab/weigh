@@ -166,6 +166,8 @@ export interface RunFooter {
   refuted?: {
     dropped: number;
     kept: number;
+    /** Carried from the last review and not shown to the pass. Absent means none. */
+    carried?: number;
     /** Why it did not finish, when it did not. */
     stopped?: string;
   };
@@ -578,14 +580,20 @@ export class ReviewRenderer {
     const total = refuted.dropped + refuted.kept;
     // An empty review has nothing for a second pass to argue with, and no
     // call was made. "kept all 0" reads as a pass that did some work.
-    if (total === 0 && !refuted.stopped) return 'nothing to rule on';
+    // Said beside the result rather than folded into it: a continuation's
+    // carried findings were never put to this pass, so they are neither kept
+    // nor dropped by it.
+    const carried = refuted.carried ? [`${refuted.carried} from the last review not re-checked`] : [];
+    if (total === 0 && !refuted.stopped) {
+      return carried.length ? ['nothing new to check', ...carried].join(' · ') : 'nothing to rule on';
+    }
     // The detail already reads as "it …", so it needs no prefix — one would
     // have produced "did not finish · the review itself did not finish" on
     // the pass that never started. Joined on the footer's own separator so a
     // narrow terminal folds between facts rather than through one.
     if (refuted.stopped) return [refuted.stopped, 'nothing dropped'].join(' · ');
-    if (refuted.dropped === 0) return `a second pass kept all ${total}`;
-    return `a second pass dropped ${refuted.dropped} of ${total} · listed above`;
+    if (refuted.dropped === 0) return [`a second pass kept all ${total}`, ...carried].join(' · ');
+    return [`a second pass dropped ${refuted.dropped} of ${total}`, 'listed above', ...carried].join(' · ');
   }
 
   private _footer(f: RunFooter, verdict: Verdict): string[] {

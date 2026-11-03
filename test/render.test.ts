@@ -431,6 +431,19 @@ describe('the footer line about the second pass', () => {
     expect(withRefuted({ dropped: 0, kept: 7 })).toContain('kept all 7');
   });
 
+  test('a continuation with nothing new made no call, and says what it left alone', () => {
+    const out = withRefuted({ dropped: 0, kept: 0, carried: 2 });
+    expect(out).toContain('nothing new to check · 2 from the last review not re-checked');
+    expect(out).not.toContain('kept all');
+  });
+
+  test("a continuation's count is of what the pass was shown, not of what it carried", () => {
+    expect(withRefuted({ dropped: 0, kept: 1, carried: 2 })).toContain(
+      'kept all 1 · 2 from the last review not re-checked',
+    );
+    expect(withRefuted({ dropped: 1, kept: 1, carried: 2 })).toContain('dropped 1 of 2');
+  });
+
   test('a pass that never ran is not reported as one that kept everything', () => {
     const out = withRefuted({ dropped: 0, kept: 7, stopped: 'it was not run — the review itself did not finish.' });
     expect(out).toContain('it was not run');

@@ -554,10 +554,10 @@ export class ReviewCommand {
     // set below can take nothing else out — a carried finding is out of the
     // pass's reach even if it names that finding's fingerprint.
     const candidates = result.reconciled ? result.reconciled.newIn(before) : before;
+    const carried = before.size - candidates.size;
     // No heading when there is nothing to rule on: `Refuter` makes no call in
     // that case, and a heading over no tool calls reads as a pass that hung.
     if (!candidates.isEmpty) {
-      const carried = before.size - candidates.size;
       progress?.refuting(
         [
           `${candidates.size}${result.reconciled ? ' new' : ''} finding${candidates.size === 1 ? '' : 's'}`,
@@ -597,7 +597,8 @@ export class ReviewCommand {
       durationMs: result.durationMs + pass.durationMs,
       refuted: {
         dropped,
-        kept: findings.size,
+        kept: candidates.size - dropped,
+        ...(carried > 0 && { carried }),
         ...(pass.stopped && { stopped: pass.stopped }),
         usage: pass.usage,
         durationMs: pass.durationMs,
@@ -641,6 +642,7 @@ export class ReviewCommand {
         refuted: {
           dropped: result.refuted.dropped,
           kept: result.refuted.kept,
+          ...(result.refuted.carried && { carried: result.refuted.carried }),
           ...(result.refuted.stopped && { stopped: result.refuted.stopped.detail }),
         },
       }),

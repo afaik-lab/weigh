@@ -229,8 +229,14 @@ export interface RefuteRunOptions {
 export interface RefutePass {
   /** Findings it took out. The detail of each is on `findings.suppressed`. */
   dropped: number;
-  /** Findings it left standing. */
+  /** Findings it left standing, of those it was shown. */
   kept: number;
+  /**
+   * Findings a continuation carried from the last review, which the pass was
+   * not shown. Counted in neither `dropped` nor `kept`, so "kept all 2" cannot
+   * describe a pass that made no call.
+   */
+  carried?: number;
   /** Why it did not finish, when it did not — and then `dropped` is zero. */
   stopped?: StoppedReason;
   /** What the second call spent, already counted in the review's totals. */
