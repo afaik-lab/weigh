@@ -388,9 +388,13 @@ silently deleting the thing a later run reconciles against is not a default anyo
 
 ### A second review of the same branch
 
-A branch that has been reviewed before is reviewed differently. The run sees the same full diff —
-coverage is never inherited — plus the findings the last review left standing, and is told to rule
-on each one rather than report it again:
+A branch that has been reviewed before is reviewed differently. The run is shown only what changed
+since the commit the last review was at, plus the findings that review left standing. It is told to
+rule on each of those rather than report it again, and to report something new only when the
+changes since introduced it — a regression, citing the changed line that caused it. Coverage is
+counted over the same narrower set of files, and the report says so: `read 3 of 3 files changed
+since the last review`. The summary and the recommendation still speak for the whole branch, with
+whatever is still open counted in:
 
 ```
 ── since the last review ───────────────────────────── 1 still open · 1 fixed ──
@@ -420,11 +424,30 @@ carrying them, a still-open critical defect would print as `APPROVE · nothing t
 A run is a continuation when the last review of the same branch finished, was taken against the
 same base and merge base, and was not a review of the working tree — `--uncommitted` has no commit
 to be a baseline from. Anything else is a fresh review, which is always the safe answer. The
-footer names what it is standing on:
+footer names what it is standing on, and where the change it was shown starts:
 
 ```
-continued  2026-10-19T20-52-32-604Z-c381
+continued  2026-10-19T20-52-32-604Z-c381 · shown changes since fc7510ff
 ```
+
+An amend or a force-push that keeps the merge base still works: the run compares the files at the
+last reviewed commit with the files now, whatever happened to the history in between. When that
+commit is no longer in the repository — garbage-collected, or never fetched into this clone — the
+run warns, is shown the whole branch instead, and is asked to review it as usual; the footer then
+drops the `shown changes since` part.
+
+When nothing has changed since the last review there is nothing to look at, and the run stops
+before the model is called. It prints no report and writes no record, so the last review stays
+the one the next run continues from:
+
+```
+No changes since review 2026-10-19T20-52-32-604Z-c381 at fc7510ff; its 3 finding(s) stand.
+Pass --fresh to review the whole branch again.
+```
+
+If the working tree has changes the run left out, it also says to pass `--uncommitted`. With
+`--refute`, only the findings a continuation reported for the first time go to the second pass;
+the ones it carried from the last review are left as they were.
 
 `--fresh` forces that fresh review even where a usable record exists, and `continuation` (or
 `NIMBUS_CONTINUATION=0`) does the same for every run. Both only stop a record being *read* — the
