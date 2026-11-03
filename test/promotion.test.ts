@@ -189,6 +189,32 @@ describe('writing what a ruling teaches', () => {
     expect(written.length).toBe(1);
   });
 
+  test('the same reason for findings in two files holds in both', () => {
+    // Kept only from the first, the claim would never be recalled for the second file.
+    const elsewhere = Correction.of({
+      label: 'incorrect',
+      finding: finding({ path: 'src/order.ts', evidence: [{ path: 'src/order.ts', line: 3, snippet: '  return sum + 1;' }] }),
+      reason: 'qty is an integer',
+      citations: [],
+      review: '2026-10-28T09-00-00-000Z-aaaa',
+      target: REPO,
+      branch: 'feat/total',
+      by: 'ada',
+      at: '2026-10-27T09:05:00.000Z',
+    });
+    const claims = Promotion.claimsFor([ruling('incorrect', { reason: 'qty is an integer' }), elsewhere]);
+    expect(claims.length).toBe(1);
+    expect([...claims[0]!.applies].sort()).toEqual(['src/cart.ts', 'src/order.ts']);
+    expect([...claims[0]!.evidence].sort()).toEqual(['src/cart.ts:3', 'src/order.ts:3']);
+    // As old as the first time someone said it.
+    expect(claims[0]!.at).toBe('2026-10-27T09:05:00.000Z');
+  });
+
+  test('different reasons stay different claims', () => {
+    const claims = Promotion.claimsFor([ruling('intentional'), ruling('intentional', { reason: 'totals are cached' })]);
+    expect(claims.map((claim) => claim.statement)).toEqual(['prices are validated at the edge', 'totals are cached']);
+  });
+
   test('nothing to teach asks the store nothing at all', async () => {
     const { promotion, writes } = fake();
     expect(await promotion.of([ruling('wont-fix'), ruling('confirmed')], REPO)).toEqual([]);

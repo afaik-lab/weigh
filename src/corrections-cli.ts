@@ -194,13 +194,16 @@ async function promote(
     );
     return 0;
   }
+  // Against the claims offered, not the rulings: two rulings that give the
+  // same reason are one claim, and one write of it is the whole of a success.
+  const offered = Promotion.claimsFor(pending).length;
   process.stdout.write(
     [
-      `Promoted ${written.length} of ${pending.length} ruling(s) into what this repository is like:`,
+      `Promoted ${written.length} of ${offered} claim(s), from ${pending.length} ruling(s), into what this repository is like:`,
       '',
       ...written.map((claim) => `  ${claim.kind}: ${claim.statement}`),
       '',
     ].join('\n'),
   );
-  return written.length === pending.length ? 0 : 1;
+  return written.length === offered ? 0 : 1;
 }

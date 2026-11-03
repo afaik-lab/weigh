@@ -112,6 +112,50 @@ export class Promotion {
   }
 
   /**
+   * What a batch of rulings teaches: one claim per reason.
+   *
+   * Two rulings that give the same reason are one claim, as they are to
+   * `pending`. The store keeps what it is handed word for word, so written
+   * twice the sentence would be recalled twice and paid for twice.
+   *
+   * Merged rather than dropped. An `incorrect` claim is pinned to the files
+   * its finding came from, so the same reason given for findings in two files
+   * has to hold in both — keeping only the first would stop it being recalled
+   * for the second. It dates from the earliest of the rulings, since a claim
+   * is as old as the first time someone said it.
+   */
+  static claimsFor(corrections: readonly Correction[], options: { commit?: string; now?: Date } = {}): Claim[] {
+    const groups = new Map<string, Claim[]>();
+    for (const correction of corrections) {
+      const claim = Promotion.claimFor(correction, options);
+      if (!claim) continue;
+      const key = `${claim.kind}:${claim.statement}`;
+      groups.set(key, [...(groups.get(key) ?? []), claim]);
+    }
+    return [...groups.values()].map((group) => (group.length === 1 ? group[0]! : Promotion._merged(group, options.now)));
+  }
+
+  private static _merged(claims: readonly Claim[], now?: Date): Claim {
+    const first = claims[0]!;
+    const union = (pick: (claim: Claim) => readonly string[]) => [...new Set(claims.flatMap(pick))];
+    return Claim.parse(
+      {
+        kind: first.kind,
+        statement: first.statement,
+        evidence: union((claim) => claim.evidence),
+        applies: union((claim) => claim.applies),
+        confidence: first.confidence,
+        provenance: {
+          source: first.source,
+          at: claims.map((claim) => claim.at).sort()[0]!,
+          ...(first.commit && { commit: first.commit }),
+        },
+      },
+      now,
+    );
+  }
+
+  /**
    * Writes what these rulings teach, and says what it could not write.
    *
    * Never throws, and never fails its caller. A ruling is recorded in the
@@ -124,22 +168,12 @@ export class Promotion {
    * third of three still has the first two, and what comes back is what the
    * store accepted rather than what it was offered.
    *
-   * Two rulings in one batch that give the same reason are one claim, as they
-   * are to `pending`. The store keeps what it is handed word for word, so
-   * written twice the sentence would be recalled twice and paid for twice.
-   * `pending` cannot catch this: neither copy is in the store when it looks.
+   * Through `claimsFor`, so two rulings in one batch with the same reason are
+   * one write. `pending` cannot catch those: neither is in the store when it
+   * looks.
    */
   async of(corrections: readonly Correction[], target: string, options: { commit?: string } = {}): Promise<Claim[]> {
-    const seen = new Set<string>();
-    const claims = corrections
-      .map((correction) => Promotion.claimFor(correction, options))
-      .filter((claim): claim is Claim => claim !== undefined)
-      .filter((claim) => {
-        const key = `${claim.kind}:${claim.statement}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
+    const claims = Promotion.claimsFor(corrections, options);
     if (claims.length === 0) return [];
 
     if (!this._knowledge.enabled) {
