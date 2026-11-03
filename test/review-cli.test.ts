@@ -155,10 +155,29 @@ describe('a continuation with nothing new to look at', () => {
     expect(JSON.parse(written.join('')).since.sha).toBeDefined();
   });
 
+  test('a dry run previews the findings the review will rule on, and their size', async () => {
+    const root = repo();
+    const id = reviewed(root);
+    commit(root, 'total.ts', 'export const total = 2;\n', 'fix');
+
+    await review(root, { dryRun: true, json: true });
+    const json = JSON.parse(written.join(''));
+    expect(json.carried).toMatchObject({ review: id, findings: 1 });
+    expect(json.carried.rendered).toContain('# Findings from the last review');
+
+    written = [];
+    await review(root, { dryRun: true });
+    const out = written.join('');
+    expect(out).toMatch(new RegExp(`^carried\\s+1 finding\\(s\\) from review ${id} \\([\\d,]+ chars\\)$`, 'm'));
+    expect(out).toContain('Total is hard-coded');
+  });
+
   test('--fresh reviews the branch whatever came before', async () => {
     const root = repo();
     reviewed(root);
     expect(await review(root, { dryRun: true, json: true, fresh: true })).toBe(0);
-    expect(JSON.parse(written.join('')).totals.files).toBe(1);
+    const json = JSON.parse(written.join(''));
+    expect(json.totals.files).toBe(1);
+    expect(json.carried).toBeUndefined();
   });
 });

@@ -101,7 +101,7 @@ export class ReviewCommand {
       if (continuation && context.since && context.files.length === 0) {
         return await this._unchanged(continuation, context.since, prepared.leftOut);
       }
-      if (this._options.dryRun) return await this._showContext(context, diff, config);
+      if (this._options.dryRun) return await this._showContext(context, diff, config, continuation);
       return await this._review(context, diff, config, continuation);
     } finally {
       prepared.workspace.cleanup();
@@ -263,7 +263,12 @@ export class ReviewCommand {
 
   // ── Dry run ───────────────────────────────────────────────────────
 
-  private async _showContext(context: ReviewContext, diff: Diff, config: AgentConfig): Promise<number> {
+  private async _showContext(
+    context: ReviewContext,
+    diff: Diff,
+    config: AgentConfig,
+    continuation: Continuation | undefined,
+  ): Promise<number> {
     if (this._options.quiet) return 0;
     // Recalled here too, and at the cost of the same reads a review would
     // make. A dry run is what anyone inspects before spending money on a
@@ -271,12 +276,23 @@ export class ReviewCommand {
     // about to say about the repository would be a preview of something else.
     const recalled = await this._recall(context, diff, config);
     const knowledge = recalled && !recalled.isEmpty ? recalled : undefined;
+    // The findings the review will rule on, as they follow the change in the
+    // prompt. Left out, a dry run of a continuation would show neither that
+    // text nor its size, and the size is most of what a dry run is for.
+    const carried = continuation ? { continuation, brief: continuation.render(context) } : undefined;
 
     if (this._options.json) {
       await writeOut(
         JSON.stringify({
           ...context,
           ...(knowledge && { recalled: knowledge.toJSON() }),
+          ...(carried && {
+            carried: {
+              review: carried.continuation.prior.id,
+              findings: carried.continuation.findings.length,
+              rendered: carried.brief,
+            },
+          }),
           rendered: renderContext(context),
         }) + '\n',
       );
@@ -284,17 +300,22 @@ export class ReviewCommand {
     }
     await writeOut(
       [
-        this._contextSummary(context, knowledge),
+        this._contextSummary(context, knowledge, carried),
         '',
         ...(knowledge ? [knowledge.render(), ''] : []),
         renderContext(context),
         '',
+        ...(carried ? [carried.brief, ''] : []),
       ].join('\n'),
     );
     return 0;
   }
 
-  private _contextSummary(context: ReviewContext, recalled?: Recalled): string {
+  private _contextSummary(
+    context: ReviewContext,
+    recalled?: Recalled,
+    carried?: { continuation: Continuation; brief: string },
+  ): string {
     const { repo, totals, estimate } = context;
     const inlined = context.files.filter((f) => f.inlined).length;
     return [
@@ -311,6 +332,14 @@ export class ReviewCommand {
       // own and does not know about this block.
       ...(recalled
         ? [`recalled    ${recalled.describe()} (${recalled.render().length.toLocaleString()} chars)`]
+        : []),
+      // Likewise outside the estimate.
+      ...(carried
+        ? [
+            `carried     ${carried.continuation.findings.length} finding(s) from review ${
+              carried.continuation.prior.id
+            } (${carried.brief.length.toLocaleString()} chars)`,
+          ]
         : []),
       `context     ~${estimate.approxTokens.toLocaleString()} tokens (${estimate.chars.toLocaleString()} chars, estimated)`,
     ].join('\n');
@@ -605,7 +634,6 @@ export class ReviewCommand {
     };
   }
 
-  /** A review the pass never ran on, and the reason it did not. */
   /**
    * What a refute pass is shown: on a continuation, only what this run
    * reported for the first time. Carried findings were judged when they were
@@ -618,6 +646,7 @@ export class ReviewCommand {
     return result.reconciled ? result.reconciled.newIn(result.findings) : result.findings;
   }
 
+  /** A review the pass never ran on, and the reason it did not. */
   private _notRefuted(result: ReviewResult, reason: StoppedReason['reason'], detail: string): ReviewResult {
     const shown = this._refutable(result).size;
     const carried = result.findings.size - shown;

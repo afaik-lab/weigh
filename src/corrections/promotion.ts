@@ -123,11 +123,23 @@ export class Promotion {
    * One write per claim rather than one batch, so a backend that fails on the
    * third of three still has the first two, and what comes back is what the
    * store accepted rather than what it was offered.
+   *
+   * Two rulings in one batch that give the same reason are one claim, as they
+   * are to `pending`. The store keeps what it is handed word for word, so
+   * written twice the sentence would be recalled twice and paid for twice.
+   * `pending` cannot catch this: neither copy is in the store when it looks.
    */
   async of(corrections: readonly Correction[], target: string, options: { commit?: string } = {}): Promise<Claim[]> {
+    const seen = new Set<string>();
     const claims = corrections
       .map((correction) => Promotion.claimFor(correction, options))
-      .filter((claim): claim is Claim => claim !== undefined);
+      .filter((claim): claim is Claim => claim !== undefined)
+      .filter((claim) => {
+        const key = `${claim.kind}:${claim.statement}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
     if (claims.length === 0) return [];
 
     if (!this._knowledge.enabled) {

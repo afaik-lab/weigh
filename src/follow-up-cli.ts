@@ -137,7 +137,20 @@ export class FollowUpCommand {
     if (this._options.noPromote) return [];
     const knowledge = new Knowledge(createMemoryStore(this._config.memory), this._config);
     const promotion = new Promotion(knowledge, (message) => this._warn(message));
-    return promotion.of(corrections, target, {
+    // What the store has already learned is not written again — the same
+    // check `nimbus corrections promote` makes. Skipped when memory is off,
+    // where `of` says so itself; a store that cannot be searched costs this
+    // answer its promotion, never the ruling, which is already in the ledger.
+    let unlearned = corrections;
+    if (promotion.enabled) {
+      try {
+        unlearned = await promotion.pending(corrections, target);
+      } catch (err: any) {
+        this._warn(`not promoted — ${err?.message ?? err}`);
+        return [];
+      }
+    }
+    return promotion.of(unlearned, target, {
       ...(review.repo.headSha && { commit: review.repo.headSha }),
     });
   }

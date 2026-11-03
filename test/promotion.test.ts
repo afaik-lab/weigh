@@ -181,6 +181,14 @@ describe('writing what a ruling teaches', () => {
     expect(warnings[0]).toContain('nimbus corrections promote');
   });
 
+  test('two rulings in one batch with the same reason are written once', async () => {
+    // `pending` cannot catch these: neither copy is in the store when it looks.
+    const { promotion, writes } = fake();
+    const written = await promotion.of([ruling('intentional'), ruling('intentional')], REPO);
+    expect(writes.length).toBe(1);
+    expect(written.length).toBe(1);
+  });
+
   test('nothing to teach asks the store nothing at all', async () => {
     const { promotion, writes } = fake();
     expect(await promotion.of([ruling('wont-fix'), ruling('confirmed')], REPO)).toEqual([]);
