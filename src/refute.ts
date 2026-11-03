@@ -128,6 +128,16 @@ export class RefuteBrief {
 
     out.push('# The review you are checking');
     out.push(this._change());
+    // Said because the findings below are not the whole review. Without it a
+    // refuter reading a regression claim has no way to know the claim is about
+    // a short run of commits, not the branch.
+    const since = this._context.since;
+    if (since) {
+      out.push(
+        `It was a follow-up to an earlier review at ${since.sha.slice(0, 8)}, and looked only at what changed since. ` +
+          'Only the findings it reported for the first time are here.',
+      );
+    }
     out.push(
       this._findings.isEmpty
         ? 'It reported nothing.'

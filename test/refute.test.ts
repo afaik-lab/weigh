@@ -170,6 +170,16 @@ describe('what the refuter is handed', () => {
     expect(rendered.indexOf('critical ·')).toBeLessThan(rendered.indexOf('nit ·'));
   });
 
+  test('on a follow-up review, it is told the findings are only the new ones', () => {
+    const narrowed = new RefuteBrief(FindingSet.from([reported()], files), {
+      ...context(),
+      since: { review: 'run-1', sha: 'feedface12345678' },
+    }).render();
+    expect(narrowed).toContain('follow-up to an earlier review at feedface');
+    expect(narrowed).toContain('Only the findings it reported for the first time are here.');
+    expect(brief([reported()]).render()).not.toContain('follow-up');
+  });
+
   test('the tree the line numbers refer to is named', () => {
     expect(brief([reported()]).render()).toContain('main (abcdef12) → 12345678');
     expect(brief([reported()], { uncommitted: true }).render()).toContain('working tree as it stands, against main');
@@ -356,6 +366,15 @@ describe('carrying what was killed', () => {
     ]);
   const applyRuled = (corrections: CorrectionSet, ...rulings: Ruling[]) =>
     RulingSet.match({ rulings }, set).applyTo(set, corrections);
+
+  test('rulings matched against a subset cannot touch the rest of the set', () => {
+    // A continuation refutes only its new findings, then applies the rulings
+    // to the whole review. A kill naming a carried finding must do nothing.
+    const subset = new FindingSet([second!]);
+    const after = RulingSet.match({ rulings: [kill(first!.id), kill(second!.id)] }, subset).applyTo(set);
+    expect([...after].map((f) => f.id)).toEqual([first!.id]);
+    expect(after.suppressed.map((s) => s.finding.id)).toEqual([second!.id]);
+  });
 
   test('a killed finding leaves the survivors and is kept beside them', () => {
     const after = apply(kill(first!.id));

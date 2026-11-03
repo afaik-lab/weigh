@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { Finding, StaticFiles, type ReportedFinding } from '../src/findings.js';
+import { Finding, FindingSet, StaticFiles, type ReportedFinding } from '../src/findings.js';
 import { Outcome, Reconciliation } from '../src/reconcile/index.js';
 
 const PATH = 'total.js';
@@ -64,6 +64,29 @@ describe('what became of one finding', () => {
     const json = new Outcome(finding(), 'superseded', 'restated', restated).toJSON();
     expect(json.restatedAs).toBe(restated.id);
     expect(restated.id).not.toBe(finding().id);
+  });
+});
+
+describe('what a second opinion is asked about', () => {
+  const carried = finding();
+  const fresh = finding({ category: 'security', line: 4, title: 'unvalidated input' });
+  const restated = finding({ line: 2, title: 'still truncating' });
+  const reconciliation = since(
+    [
+      new Outcome(carried, 'open', 'still there'),
+      new Outcome(finding({ category: 'performance' }), 'superseded', 'moved', restated),
+    ],
+    [fresh],
+  );
+
+  test('only what this run reported for the first time', () => {
+    const all = new FindingSet([carried, restated, fresh]);
+    expect([...reconciliation.newIn(all)].map((f) => f.id)).toEqual([fresh.id]);
+  });
+
+  test('a new finding already taken out of the set stays out', () => {
+    // A human's ruling can remove it after the reconciliation was formed.
+    expect(reconciliation.newIn(new FindingSet([carried, restated])).isEmpty).toBe(true);
   });
 });
 

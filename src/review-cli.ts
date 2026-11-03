@@ -514,13 +514,25 @@ export class ReviewCommand {
     }
 
     const before = result.findings;
+    // On a continuation, only what this run reported for the first time. The
+    // rulings are matched against this subset, so applying them to the whole
+    // set below can take nothing else out — a carried finding is out of the
+    // pass's reach even if it names that finding's fingerprint.
+    const candidates = result.reconciled ? result.reconciled.newIn(before) : before;
     // No heading when there is nothing to rule on: `Refuter` makes no call in
     // that case, and a heading over no tool calls reads as a pass that hung.
-    if (!before.isEmpty) {
-      progress?.refuting(`${before.size} finding${before.size === 1 ? '' : 's'} · ${result.model}`);
+    if (!candidates.isEmpty) {
+      const carried = before.size - candidates.size;
+      progress?.refuting(
+        [
+          `${candidates.size}${result.reconciled ? ' new' : ''} finding${candidates.size === 1 ? '' : 's'}`,
+          ...(carried > 0 ? [`${carried} from the last review not re-checked`] : []),
+          result.model,
+        ].join(' · '),
+      );
     }
 
-    const pass = await new Refuter(config).refute(before, context, {
+    const pass = await new Refuter(config).refute(candidates, context, {
       ...(progress && { onEvent: (event) => progress.handle(event) }),
       // What is left of the ceiling, not a second helping of it.
       maxCost: budget,

@@ -1,4 +1,4 @@
-import type { Finding } from '../findings.js';
+import { FindingSet, type Finding } from '../findings.js';
 import type { Outcome } from './outcome.js';
 import { RECONCILED, type ReconciledJson, type ReconciledStatus } from './schema.js';
 
@@ -30,6 +30,19 @@ export class Reconciliation {
    */
   get fresh(): readonly Finding[] {
     return this._fresh;
+  }
+
+  /**
+   * The findings in `findings` that this run reported for the first time.
+   *
+   * Matched by fingerprint against `fresh`, so a finding a human's ruling has
+   * since taken out of the set stays out. What the last review found, carried
+   * or restated, is not here: those were judged when they were first reported,
+   * and a second opinion on a continuation is a second opinion on what is new.
+   */
+  newIn(findings: FindingSet): FindingSet {
+    const fresh = new Set(this._fresh.map((f) => f.id));
+    return new FindingSet([...findings].filter((f) => fresh.has(f.id)));
   }
 
   /** Nothing carried over and nothing new: there is no comparison to print. */
