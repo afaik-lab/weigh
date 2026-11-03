@@ -38,7 +38,15 @@ export class CoverageLedger {
   private readonly _changed: Set<string>;
   private readonly _opened = new Set<string>();
 
-  constructor(changed: readonly string[]) {
+  /**
+   * `sinceLastReview` says the changed files are those since the last review,
+   * not the whole branch. Said in the line rather than left implied: "3 of 3"
+   * on a fifty-file branch reads as a thorough review of all of it.
+   */
+  constructor(
+    changed: readonly string[],
+    private readonly _sinceLastReview = false,
+  ) {
     this._changed = new Set(changed);
   }
 
@@ -69,7 +77,8 @@ export class CoverageLedger {
   describe(): string {
     if (this._changed.size === 0) return 'no changed files';
     const unopened = this.unopened;
-    const head = `read ${this._opened.size} of ${this._changed.size} changed files`;
+    const files = this._sinceLastReview ? 'files changed since the last review' : 'changed files';
+    const head = `read ${this._opened.size} of ${this._changed.size} ${files}`;
     return unopened.length === 0 ? head : `${head} · unread: ${unopened.join(', ')}`;
   }
 }
@@ -465,7 +474,10 @@ export class Reviewer {
   async review(context: ReviewContext, options: ReviewRunOptions = {}): Promise<ReviewResult> {
     const startedAt = Date.now();
     const model = options.model ?? this._config.model;
-    const coverage = new CoverageLedger(context.files.map((f) => f.path));
+    const coverage = new CoverageLedger(
+      context.files.map((f) => f.path),
+      Boolean(context.since),
+    );
     const gate = new CoverageGate(
       coverage,
       readableFiles(context.files),
@@ -611,7 +623,7 @@ export class Reviewer {
       verdict: stopped ? Verdict.stopped(findings) : Verdict.from(output?.verdict, findings),
       coverage,
       nudges: gate.nudges,
-      ...(outcomes && { reconciled: outcomes.reconciliation() }),
+      ...(outcomes && { reconciled: outcomes.reconciliation(context.since?.sha) }),
       ...(stopped && { stopped }),
       usage: result ? Spend.fromResult(result) : Spend.fromMessages(spent),
       durationMs: Date.now() - startedAt,

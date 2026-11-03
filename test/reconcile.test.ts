@@ -122,5 +122,11 @@ describe('the comparison as a whole', () => {
     expect(json.at).toBe('2026-10-18T09:00:00.000Z');
     expect(json.new).toEqual([fresh.id]);
     expect(json.outcomes).toHaveLength(1);
+    expect(json.since).toBeUndefined();
+  });
+
+  test('a run shown only what changed since the last review says where that started', () => {
+    const narrowed = new Reconciliation('2026-10-18T09-00-00-000Z-a1b2', '2026-10-18T09:00:00.000Z', [], [], 'fc7510ff');
+    expect(narrowed.toJSON().since).toBe('fc7510ff');
   });
 });

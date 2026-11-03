@@ -12,6 +12,7 @@ import {
   type ReportedFinding,
 } from '../src/findings.js';
 import type { RepoProfile } from '../src/profile.js';
+import { Reconciliation } from '../src/reconcile/index.js';
 import { ReviewRecord, ReviewStore, StoredReview } from '../src/record/index.js';
 import { CoverageLedger, type ReviewResult } from '../src/reviewer.js';
 import { Spend } from '../src/usage.js';
@@ -212,6 +213,16 @@ describe('reading one back', () => {
     const json = { ...record().toJSON(), fromALaterBuild: 'kept' };
     const stored = StoredReview.parse(JSON.stringify(json));
     expect((stored.toJSON() as Record<string, unknown>).fromALaterBuild).toBe('kept');
+  });
+
+  test('where a narrowed continuation started survives the round trip, and older records lack it', () => {
+    const since = (sha?: string) => {
+      const reconciled = new Reconciliation('run-0', '2026-10-18T09:00:00.000Z', [], [], sha);
+      const stored = roundTrip({ reconciled }).toJSON() as { reconciled: { since?: string } };
+      return stored.reconciled.since;
+    };
+    expect(since('fc7510ff')).toBe('fc7510ff');
+    expect(since()).toBeUndefined();
   });
 
   test('a record from a later build says so rather than reading as malformed', () => {

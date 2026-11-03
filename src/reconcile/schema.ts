@@ -50,6 +50,14 @@ export const reconciledSchema = z.object({
   against: z.string().min(1),
   /** When that review was, ISO 8601. */
   at: z.string().min(1),
+  /**
+   * The commit that review was at, when this run was shown only what changed
+   * after it. Absent when it was shown the whole branch.
+   *
+   * Optional rather than a new record version: older records simply lack it,
+   * and lacking it means what it always meant — the whole branch was read.
+   */
+  since: z.string().min(1).optional(),
   outcomes: z.array(outcomeSchema),
   /** Fingerprints reported for the first time this run. */
   new: z.array(z.string()),

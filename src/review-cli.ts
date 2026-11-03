@@ -654,7 +654,11 @@ export class ReviewCommand {
       baseSha: context.repo.baseSha,
       head: context.repo.uncommitted ? 'working tree' : (context.repo.headSha?.slice(0, 8) ?? '—'),
       ...(recalled && !recalled.isEmpty && { recalled: recalled.describe() }),
-      ...(result.reconciled && { continued: result.reconciled.against }),
+      ...(result.reconciled && {
+        continued: result.reconciled.since
+          ? `${result.reconciled.against} · shown changes since ${result.reconciled.since.slice(0, 8)}`
+          : result.reconciled.against,
+      }),
       ...(saved && { saved }),
     };
 

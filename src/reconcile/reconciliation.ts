@@ -14,6 +14,8 @@ export class Reconciliation {
     readonly at: string,
     private readonly _outcomes: readonly Outcome[],
     private readonly _fresh: readonly Finding[],
+    /** The commit that review was at, when this run was shown only what changed after it. */
+    readonly since?: string,
   ) {}
 
   /** What became of each finding the last review reported. */
@@ -78,6 +80,7 @@ export class Reconciliation {
     return {
       against: this.against,
       at: this.at,
+      ...(this.since && { since: this.since }),
       outcomes: this.ordered().map((o) => o.toJSON()),
       new: this._fresh.map((f) => f.id),
     };

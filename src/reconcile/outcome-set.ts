@@ -124,13 +124,19 @@ export class OutcomeSet {
     return new FindingSet([...findings, ...this._carried], findings.suppressed).deduped();
   }
 
-  /** The comparison, as the report and the stored record carry it. */
-  reconciliation(): Reconciliation {
+  /**
+   * The comparison, as the report and the stored record carry it.
+   *
+   * `since` is the commit this run's diff started from, when it was narrowed
+   * to what changed after the last review.
+   */
+  reconciliation(since?: string): Reconciliation {
     return new Reconciliation(
       this._continuation.prior.id,
       this._continuation.prior.at,
       this._outcomes,
       this._fresh,
+      since,
     );
   }
 }

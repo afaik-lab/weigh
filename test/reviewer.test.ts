@@ -59,6 +59,13 @@ describe('coverage', () => {
     expect(ledger.describe()).toBe('read 1 of 1 changed files');
   });
 
+  test('a continuation says its files are the ones changed since the last review', () => {
+    // "3 of 3" on a fifty-file branch would read as a thorough review of all of it.
+    const ledger = new CoverageLedger(['a.ts'], true);
+    ledger.record('a.ts');
+    expect(ledger.describe()).toBe('read 1 of 1 files changed since the last review');
+  });
+
   test('a change with no files is covered, not a division by zero', () => {
     const ledger = new CoverageLedger([]);
     expect(ledger.ratio).toBe(1);
