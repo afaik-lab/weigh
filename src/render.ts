@@ -280,7 +280,7 @@ export class ReviewRenderer {
     if (suppressed.length) out.push(...this._suppressed(suppressed), '');
     if (reconciled) out.push(...this._reconciled(reconciled, numbered), '');
 
-    out.push(...this._footer(footer));
+    out.push(...this._footer(footer, verdict));
     return out.join('\n') + '\n';
   }
 
@@ -588,13 +588,16 @@ export class ReviewRenderer {
     return `a second pass dropped ${refuted.dropped} of ${total} · listed above`;
   }
 
-  private _footer(f: RunFooter): string[] {
+  private _footer(f: RunFooter, verdict: Verdict): string[] {
     const cached = f.cachedTokens ? ` (${f.cachedTokens.toLocaleString()} cached)` : '';
     const tokens = `${f.inputTokens.toLocaleString()} in${cached} / ${f.outputTokens.toLocaleString()} out`;
     // Absent rather than zero when the server reported no cost accounting —
     // a displayed $0.0000 would read as "this was free".
     const cost = f.cost !== undefined ? `$${f.cost.toFixed(4)}` : 'cost unreported';
     const rows: Array<[string, string]> = [
+      // Repeated from the banner, which has scrolled out of sight by the time
+      // a long report reaches its footer — and the footer is what gets pasted.
+      ['verdict', verdict.label],
       ['coverage', f.coverage],
       // Beside coverage, because the pair is what the review had in front of
       // it: the code it opened, and what it already knew.

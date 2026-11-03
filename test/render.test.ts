@@ -378,6 +378,14 @@ describe('what a second pass took out', () => {
   });
 });
 
+describe('the footer line about the verdict', () => {
+  test('repeats the recommendation the banner opened with', () => {
+    const set = new FindingSet([finding()]);
+    const out = plain().review('', set.bySeverity(), Verdict.from('block', set), footer);
+    expect(out).toMatch(/^verdict\s+BLOCK$/m);
+  });
+});
+
 describe('the footer line about the confidence floor', () => {
   const withWithheld = (withheld: RunFooter['withheld']) =>
     render(plain(), 'Summary.', [finding()], withheld ? { withheld } : {});
