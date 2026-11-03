@@ -1,0 +1,164 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { spawnSync } from 'child_process';
+import { buildContext } from '../src/context.js';
+import { collectDiff } from '../src/diff.js';
+import { Finding, FindingSet, StaticFiles, Verdict } from '../src/findings.js';
+import { readProfile } from '../src/profile.js';
+import { ReviewRecord, ReviewStore } from '../src/record/index.js';
+import { ReviewCommand, type ReviewOptions } from '../src/review-cli.js';
+import { CoverageLedger } from '../src/reviewer.js';
+import { resolveTarget } from '../src/target.js';
+import { Spend } from '../src/usage.js';
+import { createWorkspace } from '../src/workspace.js';
+
+const temps: string[] = [];
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'nimbus-review-cli-'));
+  temps.push(dir);
+  return dir;
+}
+
+function git(cwd: string, args: string[]): string {
+  return (spawnSync('git', args, { cwd, encoding: 'utf-8' }).stdout ?? '').trim();
+}
+
+function commit(root: string, path: string, content: string, message: string): void {
+  writeFileSync(join(root, path), content);
+  git(root, ['add', '-A']);
+  git(root, ['commit', '-qm', message]);
+}
+
+/** A `feature` branch one commit ahead of main. */
+function repo(): string {
+  const dir = tempDir();
+  git(dir, ['init', '-q', '-b', 'main']);
+  git(dir, ['config', 'user.email', 'test@example.com']);
+  git(dir, ['config', 'user.name', 'test']);
+  commit(dir, 'total.ts', 'export const total = 0;\n', 'base');
+  git(dir, ['checkout', '-qb', 'feature']);
+  commit(dir, 'total.ts', 'export const total = 1;\n', 'change');
+  return dir;
+}
+
+/** A stored review of the branch as it stands, with one finding left open. */
+function reviewed(root: string): string {
+  const target = resolveTarget({ repo: root });
+  const workspace = createWorkspace({ target, includeUncommitted: false });
+  try {
+    const diff = collectDiff({ root: workspace.root, includeUncommitted: false });
+    const context = buildContext({ target, workspace, diff, profile: readProfile(workspace.root) });
+    const finding = Finding.from(
+      {
+        severity: 'high',
+        category: 'correctness',
+        title: 'Total is hard-coded',
+        body: 'It never sums anything.',
+        path: 'total.ts',
+        line: 1,
+        evidence: [{ path: 'total.ts', line: 1, snippet: 'export const total = 1;' }],
+        confidence: 0.8,
+        suggestion: null,
+      },
+      new StaticFiles({ 'total.ts': 'export const total = 1;\n' }),
+    );
+    const findings = new FindingSet([finding]);
+    const id = ReviewRecord.newId();
+    new ReviewStore().save(
+      new ReviewRecord(id, context, {
+        findings,
+        summary: 'One problem.',
+        verdict: Verdict.from('needs_work', findings),
+        coverage: new CoverageLedger(['total.ts']),
+        nudges: 0,
+        usage: Spend.none(),
+        durationMs: 1,
+        model: 'claude-sonnet-5',
+        effort: 'high',
+        channel: 'structured',
+      }),
+    );
+    return id;
+  } finally {
+    workspace.cleanup();
+  }
+}
+
+let home: string | undefined;
+let written: string[];
+let stdout: ReturnType<typeof spyOn>;
+
+beforeEach(() => {
+  home = process.env.NIMBUS_HOME;
+  process.env.NIMBUS_HOME = tempDir();
+  written = [];
+  stdout = spyOn(process.stdout, 'write').mockImplementation(((text: string, done?: (err?: Error) => void) => {
+    written.push(String(text));
+    done?.();
+    return true;
+  }) as any);
+});
+
+afterEach(() => {
+  stdout.mockRestore();
+  if (home === undefined) delete process.env.NIMBUS_HOME;
+  else process.env.NIMBUS_HOME = home;
+  while (temps.length) rmSync(temps.pop()!, { recursive: true, force: true });
+});
+
+const review = (root: string, over: Partial<ReviewOptions> = {}) =>
+  new ReviewCommand({ repo: root, dryRun: false, json: false, noMemory: true, noProgress: true, ...over }).run();
+
+const stored = (root: string) => new ReviewStore().ids(resolveTarget({ repo: root }).root);
+
+describe('a continuation with nothing new to look at', () => {
+  test('stops without a model call and without a record', async () => {
+    const root = repo();
+    const id = reviewed(root);
+
+    expect(await review(root, { json: true })).toBe(0);
+
+    // A call writes a second record whichever way it goes.
+    expect(JSON.parse(written.join(''))).toEqual({ unchanged: { review: id, headSha: git(root, ['rev-parse', 'HEAD']) } });
+    expect(stored(root)).toEqual([id]);
+  });
+
+  test('says how to review again, and about work the run left out', async () => {
+    const root = repo();
+    const id = reviewed(root);
+    writeFileSync(join(root, 'total.ts'), 'export const total = 2;\n');
+
+    expect(await review(root)).toBe(0);
+
+    const out = written.join('');
+    expect(out).toContain(`No changes since review ${id}`);
+    expect(out).toContain('1 finding(s) stand');
+    expect(out).toContain('--uncommitted');
+    expect(out).toContain('--fresh');
+  });
+
+  test('a dry run stops there too', async () => {
+    const root = repo();
+    reviewed(root);
+    expect(await review(root, { dryRun: true })).toBe(0);
+    expect(written.join('')).toContain('No changes since review');
+  });
+
+  test('a new commit is a change to review', async () => {
+    const root = repo();
+    reviewed(root);
+    commit(root, 'total.ts', 'export const total = 2;\n', 'fix');
+
+    expect(await review(root, { dryRun: true, json: true })).toBe(0);
+    expect(JSON.parse(written.join('')).since.sha).toBeDefined();
+  });
+
+  test('--fresh reviews the branch whatever came before', async () => {
+    const root = repo();
+    reviewed(root);
+    expect(await review(root, { dryRun: true, json: true, fresh: true })).toBe(0);
+    expect(JSON.parse(written.join('')).totals.files).toBe(1);
+  });
+});

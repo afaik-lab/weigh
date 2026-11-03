@@ -1,7 +1,7 @@
 import { loadConfig, type AgentConfig, type Effort, type MemoryBackendName } from './config.js';
 import { ProgressReporter } from './progress.js';
 import { ReviewRenderer, type RunFooter } from './render.js';
-import { buildContext, renderContext, type ReviewContext } from './context.js';
+import { buildContext, renderContext, type ReviewContext, type Since } from './context.js';
 import { collectDiff, resolveCommit, workingState, type Diff } from './diff.js';
 import type { Severity } from './findings.js';
 import { CorrectionSet, Corrections } from './corrections/index.js';
@@ -75,6 +75,8 @@ interface Prepared {
   diff: Diff;
   workspace: Workspace;
   target: Target;
+  /** Whether the checkout has work this run leaves out — it was not asked for `--uncommitted`. */
+  leftOut: boolean;
 }
 
 /**
@@ -96,6 +98,9 @@ export class ReviewCommand {
       // continues, and a dry run has to preview that same narrower bundle.
       const continuation = this._continuation(prepared.context, config);
       const { context, diff } = continuation ? this._sinceLast(prepared, continuation) : prepared;
+      if (continuation && context.since && context.files.length === 0) {
+        return await this._unchanged(continuation, context.since, prepared.leftOut);
+      }
       if (this._options.dryRun) return await this._showContext(context, diff, config);
       return await this._review(context, diff, config, continuation);
     } finally {
@@ -157,7 +162,7 @@ export class ReviewCommand {
         context.workspace.reason += `; working tree has uncommitted changes (${paths} path(s)) — pass --uncommitted to review them`;
       }
 
-      return { context, diff, workspace, target };
+      return { context, diff, workspace, target, leftOut: !uncommitted && !state.clean };
     } catch (err) {
       workspace.cleanup();
       throw err;
@@ -207,6 +212,36 @@ export class ReviewCommand {
       this._warn(`reviewing the whole branch again — ${err?.message ?? err}`);
       return prepared;
     }
+  }
+
+  /**
+   * The answer when nothing has changed since the review being continued.
+   *
+   * No call, no record. The last review is still the latest word on this
+   * branch, and a run with nothing to look at could only restate its rulings
+   * at the cost of a call — or, worse, invent findings to have something to
+   * say. A record of that run would also become the next one's baseline,
+   * standing in for the review that did the work.
+   *
+   * Exit 0 either way: the code says whether a review finished, and the one
+   * this points at did. A dry run stops here too, since it previews what a
+   * review would do.
+   */
+  private async _unchanged(continuation: Continuation, since: Since, leftOut: boolean): Promise<number> {
+    if (this._options.quiet) return 0;
+    if (this._options.json) {
+      await writeOut(JSON.stringify({ unchanged: { review: since.review, headSha: since.sha } }) + '\n');
+      return 0;
+    }
+    await writeOut(
+      [
+        `No changes since review ${since.review} at ${since.sha.slice(0, 8)}; its ${continuation.findings.length} finding(s) stand.`,
+        ...(leftOut ? ['The working tree has uncommitted changes — pass --uncommitted to review them.'] : []),
+        'Pass --fresh to review the whole branch again.',
+        '',
+      ].join('\n'),
+    );
+    return 0;
   }
 
   private _config(): AgentConfig {
