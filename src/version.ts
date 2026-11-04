@@ -1,5 +1,8 @@
 import { readFileSync } from 'fs';
 
+/** What VERSION holds when package.json cannot be read. `nimbus doctor` fails on it. */
+export const UNKNOWN_VERSION = 'unknown';
+
 /**
  * The version of this nimbus, read from its own package.json.
  *
@@ -13,8 +16,8 @@ import { readFileSync } from 'fs';
 export const VERSION: string = (() => {
   try {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8'));
-    return typeof pkg.version === 'string' ? pkg.version : 'unknown';
+    return typeof pkg.version === 'string' ? pkg.version : UNKNOWN_VERSION;
   } catch {
-    return 'unknown';
+    return UNKNOWN_VERSION;
   }
 })();

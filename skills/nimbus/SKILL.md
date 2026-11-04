@@ -43,6 +43,8 @@ nimbus doctor --json
   if `nimbus` is still not found). Stop.
 - **`version` is older than 0.1.0** (or the field is missing): the CLI is older than this
   skill. Tell the user to update nimbus. Stop.
+- **`version` is `unknown`**: nimbus could not read its own version, so it cannot be
+  checked. Show the `nimbus` check's `fix` and stop.
 - **A check with `"status": "fail"`**: show its `detail` and `fix`. An `auth` failure blocks a
   review; others may not. Say which, and stop only if the review cannot run.
 - Warnings (`memory`, `linear`, `models`) do not block anything. Mention them only if asked.

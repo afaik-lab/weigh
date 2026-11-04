@@ -3,7 +3,7 @@ import { spawnSync } from 'child_process';
 import { loadConfigDetailed } from './config.js';
 import { ModelCatalogue, isStale } from './models.js';
 import { paths, ensureDir } from './paths.js';
-import { VERSION } from './version.js';
+import { UNKNOWN_VERSION, VERSION } from './version.js';
 import { writeOut } from './stdout.js';
 
 type Status = 'ok' | 'warn' | 'fail';
@@ -35,6 +35,18 @@ async function sh(cmd: string[]): Promise<{ ok: boolean; out: string }> {
 }
 
 /**
+ * The check a skill reads first. A version that could not be read cannot be
+ * compared against the one a skill was written for, so it fails rather than
+ * passing an install the skill has no way to judge.
+ */
+export function versionCheck(version: string): Check {
+  return version === UNKNOWN_VERSION
+    ? { name: 'nimbus', status: 'fail', detail: 'version unknown — package.json could not be read',
+        fix: 'reinstall nimbus: bun install && bun run build && bun link' }
+    : { name: 'nimbus', status: 'ok', detail: version };
+}
+
+/**
  * `nimbus doctor` — turns "it doesn't work" into a list of things to fix.
  *
  * For a distributed tool this is the difference between a user diagnosing their
@@ -44,7 +56,7 @@ async function sh(cmd: string[]): Promise<{ ok: boolean; out: string }> {
 export async function runDoctor(options: { json: boolean }): Promise<number> {
   // First, because it is the one a caller acts on before reading the rest:
   // the plugin's skills compare it against the version they were written for.
-  const checks: Check[] = [{ name: 'nimbus', status: 'ok', detail: VERSION }];
+  const checks: Check[] = [versionCheck(VERSION)];
 
   // ── Config ────────────────────────────────────────────────────────
   const { config, warnings, provenance } = loadConfigDetailed({}, { skipApiKey: true });
