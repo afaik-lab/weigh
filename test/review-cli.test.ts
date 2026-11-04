@@ -9,7 +9,8 @@ import { Finding, FindingSet, StaticFiles, Verdict } from '../src/findings.js';
 import { readProfile } from '../src/profile.js';
 import { ReviewRecord, ReviewStore } from '../src/record/index.js';
 import { ReviewCommand, type ReviewOptions } from '../src/review-cli.js';
-import { CoverageLedger } from '../src/reviewer.js';
+import { Refuter } from '../src/refute.js';
+import { CoverageLedger, Reviewer } from '../src/reviewer.js';
 import { resolveTarget } from '../src/target.js';
 import { Spend } from '../src/usage.js';
 import { createWorkspace } from '../src/workspace.js';
@@ -191,4 +192,92 @@ describe('a continuation with nothing new to look at', () => {
     expect(json.totals.files).toBe(1);
     expect(json.carried).toBeUndefined();
   });
+});
+
+describe('whether a review is refuted', () => {
+  // No model: the review hands back one finding, and a refute pass, if one is
+  // started, throws a sentinel. Which of the two the run ends with says
+  // whether the pass ran.
+  function stubbed() {
+    const findings = new FindingSet([
+      Finding.from(
+        {
+          severity: 'high',
+          category: 'correctness',
+          title: 'Total is hard-coded',
+          body: 'It never sums anything.',
+          path: 'total.ts',
+          line: 1,
+          evidence: [{ path: 'total.ts', line: 1, snippet: 'export const total = 1;' }],
+          confidence: 0.8,
+          suggestion: null,
+        },
+        new StaticFiles({ 'total.ts': 'export const total = 1;\n' }),
+      ),
+    ]);
+    const reviewer = spyOn(Reviewer.prototype, 'review').mockResolvedValue({
+      findings,
+      summary: 'One problem.',
+      verdict: Verdict.from('needs_work', findings),
+      coverage: new CoverageLedger(['total.ts']),
+      nudges: 0,
+      usage: Spend.none(),
+      durationMs: 1,
+      model: 'claude-sonnet-5',
+      effort: 'high',
+      channel: 'structured',
+    });
+    const refuter = spyOn(Refuter.prototype, 'refute').mockRejectedValue(new Error('refute pass started'));
+    return () => {
+      reviewer.mockRestore();
+      refuter.mockRestore();
+    };
+  }
+
+  async function refuted(over: Partial<ReviewOptions>, env?: string): Promise<boolean> {
+    const previous = process.env.NIMBUS_REFUTE;
+    if (env === undefined) delete process.env.NIMBUS_REFUTE;
+    else process.env.NIMBUS_REFUTE = env;
+    const restore = stubbed();
+    try {
+      await review(repo(), { json: true, ...over });
+      return false;
+    } catch (err: any) {
+      if (err?.message === 'refute pass started') return true;
+      throw err;
+    } finally {
+      restore();
+      if (previous === undefined) delete process.env.NIMBUS_REFUTE;
+      else process.env.NIMBUS_REFUTE = previous;
+    }
+  }
+
+  test('off unless asked', async () => {
+    expect(await refuted({})).toBe(false);
+  });
+
+  test('--refute asks for one run', async () => {
+    expect(await refuted({ refute: true })).toBe(true);
+  });
+
+  test('the refute setting asks for every run', async () => {
+    expect(await refuted({}, '1')).toBe(true);
+  });
+
+  test('--no-refute wins over the setting, for one run', async () => {
+    expect(await refuted({ refute: false }, '1')).toBe(false);
+  });
+});
+
+describe('the refute flags', () => {
+  test('both at once are refused before anything runs', () => {
+    const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
+    const proc = spawnSync('bun', ['--env-file=/dev/null', cli, 'review', '--refute', '--no-refute', '--json'], {
+      encoding: 'utf-8',
+      env: { ...process.env, NIMBUS_HOME: tempDir(), NIMBUS_MEMORY: '0' },
+      timeout: 20_000,
+    });
+    expect(proc.status).toBe(1);
+    expect(JSON.parse(proc.stdout).message).toMatch(/contradict/);
+  }, 20_000);
 });

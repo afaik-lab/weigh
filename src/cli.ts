@@ -123,7 +123,8 @@ try {
       'max-cost': { type: 'string' },
       'coverage-floor': { type: 'string' },
       'confidence-floor': { type: 'string' },
-      refute: { type: 'boolean', default: false },
+      refute: { type: 'boolean' },
+      'no-refute': { type: 'boolean', default: false },
       review: { type: 'string' },
       all: { type: 'boolean', default: false },
       fresh: { type: 'boolean', default: false },
@@ -179,6 +180,8 @@ Options:
                             below is shown as suppressed, not dropped (0 disables)
       --refute              Put the findings to a second call that tries to kill them.
                             Fewer false positives, roughly twice the calls
+                            (config: refute)
+      --no-refute           Skip that pass for this run, whatever the config says
       --fresh               Review as though this branch had never been reviewed: no
                             findings carried, no outcomes, no rulings applied
                             (config: continuation)
@@ -357,6 +360,17 @@ if (positionals[0] === 'answer') {
   }
 }
 
+/**
+ * `--refute`, `--no-refute`, or neither — and neither leaves it to the
+ * `refute` setting, which is why this is not a plain boolean.
+ */
+function refuteChoice(): { refute?: boolean } {
+  if (values.refute && values['no-refute']) throw new Error('--refute and --no-refute contradict each other. Pass one.');
+  if (values.refute) return { refute: true };
+  if (values['no-refute']) return { refute: false };
+  return {};
+}
+
 if (positionals[0] === 'review') {
   // A message here used to be how you ruled on findings. It read well and
   // dispatched badly, and this is where both of the things people type land:
@@ -396,7 +410,7 @@ if (positionals[0] === 'review') {
           memoryBackend: parseMemoryBackend(String(values['memory-backend'])),
         }),
         noMemory: Boolean(values['no-memory']),
-        refute: Boolean(values.refute),
+        ...refuteChoice(),
         fresh: Boolean(values.fresh),
         uncommitted: Boolean(values.uncommitted),
         dryRun: Boolean(values['dry-run']),

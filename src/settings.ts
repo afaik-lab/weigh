@@ -61,6 +61,8 @@ export const SETTINGS: readonly Setting[] = [
     describe: 'Confidence a finding needs to be reported. 0 reports every one.' },
   { key: 'continuation', env: 'NIMBUS_CONTINUATION', type: 'boolean',
     describe: 'Let a second review of a branch rule on the last one\'s findings. Off reviews every run fresh.' },
+  { key: 'refute', env: 'NIMBUS_REFUTE', type: 'boolean',
+    describe: 'Put every review\'s findings to a second call that tries to kill them. Roughly twice the calls.' },
   { key: 'systemPrompt', type: 'string', describe: 'Reviewer instructions.' },
   { key: 'name', type: 'string', describe: 'Display name.' },
   { key: 'outputMode', type: 'enum', values: ['text', 'json', 'quiet'],

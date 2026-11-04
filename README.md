@@ -261,7 +261,9 @@ also too uncertain to block a merge.
 
 `--refute` puts the findings a review produced to a second model call, told to kill them
 rather than defend them — a reviewer grading its own homework is how false positives ship.
-It is off by default because it roughly doubles the calls a review makes.
+It is off by default because it roughly doubles the calls a review makes. To have every
+review refuted, set `refute` (`nimbus config set refute true`, or `NIMBUS_REFUTE=1`), and
+pass `--no-refute` to skip the pass for one run.
 
 The second call rules on findings and does nothing else. It cannot add one, reword one or
 move its severity, and it may only kill on three narrow grounds: the code says otherwise,
@@ -902,6 +904,7 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | `NIMBUS_KNOWLEDGE_SCAN` | `200` — repository claims read to find house rules and glob matches |
 | `NIMBUS_KNOWLEDGE_BUDGET` | `8000` — characters of claims to inline |
 | `NIMBUS_CONTINUATION` | `1` — set `0` to review every run fresh, carrying no findings from the last one |
+| `NIMBUS_REFUTE` | `0` — set `1` to put every review's findings to a refute pass; `--no-refute` skips it for one run |
 | `NIMBUS_SESSIONS` | `1` — set `0` to stop writing transcripts |
 | `NIMBUS_SESSION_DIR` | `~/.nimbus/sessions` |
 | `NIMBUS_SESSION_RETENTION` | `0` — keep every transcript |

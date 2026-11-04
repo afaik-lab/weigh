@@ -118,6 +118,14 @@ export interface AgentConfig {
    * record is still written, and nothing reads it.
    */
   continuation: boolean;
+  /**
+   * Whether every review puts its findings to a refute pass.
+   *
+   * The standing form of `--refute`, for someone who has decided the trade
+   * once: fewer false positives, roughly twice the calls. `--no-refute` turns
+   * it off for one run.
+   */
+  refute: boolean;
   sessionDir: string;
   sessionEnabled: boolean;
   /** Keep only the newest N transcripts; 0 keeps every one. */
@@ -234,6 +242,9 @@ const DEFAULTS: AgentConfig = {
   // that has is worth less without it: the reader wants to know what became of
   // the findings they already read.
   continuation: true,
+  // Off, for the reason the flag is: it roughly doubles what a review costs,
+  // and a review is useful without it.
+  refute: false,
   // Resolved lazily below — the default must follow NIMBUS_HOME, and a literal
   // here would write transcripts into whatever repo you happened to run in.
   sessionDir: '',

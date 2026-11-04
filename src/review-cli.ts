@@ -39,6 +39,9 @@ export interface ReviewOptions {
    * Off by default because it roughly doubles what a review costs in calls,
    * and because a review is useful without it. Switching it on is a trade a
    * reader makes knowingly: fewer false positives, a longer run.
+   *
+   * Left out, the `refute` setting decides. `false` is `--no-refute`, which
+   * overrides a setting that turned it on.
    */
   refute?: boolean;
   quiet?: boolean;
@@ -395,7 +398,7 @@ export class ReviewCommand {
     // `done` writes the blank line that separates the progress from the
     // report, so it has to be the last thing printed. When a refute pass
     // follows, the review is not the last thing to happen.
-    const refuting = Boolean(this._options.refute);
+    const refuting = this._options.refute ?? config.refute;
     const relay = (event: ReviewEvent) => {
       if (refuting && event.type === 'done') return;
       progress?.handle(event);
