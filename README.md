@@ -26,6 +26,7 @@ Ships as an npm package and runs on **node 22+**. Developed with bun.
 - [Library](#library)
 - [Sessions](#sessions)
 - [Stored reviews](#stored-reviews)
+  - [Reading one back](#reading-one-back)
   - [A second review of the same branch](#a-second-review-of-the-same-branch)
 - [Answering a review](#answering-a-review)
   - [Not every "no" means the same thing](#not-every-no-means-the-same-thing)
@@ -94,6 +95,7 @@ nimbus review --base main --confidence-floor 0.5   # withhold what the model is 
 nimbus review --base main --json | jq .findings
 nimbus review --base main --dry-run           # what a review would be handed, no model call
 nimbus review --base main --dry-run --json | jq .estimate
+nimbus show --json | jq '.findings[].title'  # read the last review back, no re-run
 nimbus answer "#3 is intentional, we validate at the edge"    # rule on the last review
 ```
 
@@ -413,6 +415,25 @@ whether or not anything was written — and `--no-session` costs you the record 
 the run its identity. Reviews are not pruned: `sessionRetention` is about transcripts, and
 silently deleting the thing a later run reconciles against is not a default anyone wants.
 
+### Reading one back
+
+```bash
+nimbus show --json                                  # the last review of this branch
+nimbus show 2026-10-20T11-01-55-419Z-b315 --json    # one review, by the id its footer printed
+nimbus show ~/.nimbus/reviews/…/<id>.json --json    # or by its path
+```
+
+`nimbus show` prints a stored review without running anything. It prints the record as stored,
+which is the JSON `review --json` printed when the run ended, so `#3` is `findings[2]` in both
+and a reader written against one reads the other. With no review named it picks the review
+`nimbus answer` would rule on: the last one of this branch, refused on a detached HEAD. An id
+is looked up across every repository unless `--repo` narrows it, because the id is what you
+were handed and should be enough to find the review.
+
+It is JSON only for now, and refuses without `--json`. A text form is a presentation of the
+record, and it is drawn by the same formatter the PR comment needs, so it arrives with that.
+Refusing until then means adding it changes nobody's output.
+
 ### A second review of the same branch
 
 A branch that has been reviewed before is reviewed differently. The run is shown only what changed
@@ -630,6 +651,9 @@ skill runs a review, shows you the findings, and turns what you say about one in
 `nimbus answer`, so a conversation like this needs no command typed by hand:
 
 > review this branch, then tell it #2 is intentional, we validate at the edge
+
+A review you ran yourself in a terminal works too. The skill reads it back with `nimbus show`
+and tells you which finding your `#2` is before it records anything, so nothing is re-run.
 
 ```bash
 claude plugin marketplace add /path/to/nimbus-agent    # a checkout; a git remote works too
@@ -962,6 +986,7 @@ src/
     promotion.ts  what a ruling teaches, as a claim the next review is told
     index.ts      what the rest of nimbus imports
   follow-up-cli.ts  `nimbus answer "#3 is intentional"`
+  show-cli.ts     `nimbus show <review>`, a stored review read back
   corrections-cli.ts  `nimbus corrections list`, `nimbus corrections promote`
   memory/
     types.ts      backend-neutral MemoryStore contract
@@ -990,6 +1015,7 @@ test/
   render.test.ts      layout, wrapping, the verdict banner, the suppressed list
   progress.test.ts    one line per call, retries counted, the run's last word
   record.test.ts      the shape on disk, and one read back by the numbers it printed
+  show.test.ts        a stored review printed: which one, and in which shape
   continuation.test.ts  what makes a run a continuation, and what it is handed
   reconcile.test.ts   what became of one finding, and the comparison as a whole
   knowledge.test.ts   the scopes, a claim, what it governs, the typed way in and out

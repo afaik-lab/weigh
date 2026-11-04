@@ -110,6 +110,27 @@ export class ReviewStore {
     throw new Error(`No review ${ref} in ${this._dir}`);
   }
 
+  /**
+   * The review a command means: the one it was given, or the last of this branch.
+   *
+   * The last of this branch because that is the one whose report is on the
+   * screen. A detached HEAD has no branch to narrow by, and the most recent
+   * review of *some* branch would be the wrong one silently, so it is refused
+   * and naming the review is the way through. `answer` and `show` both ask
+   * this, and one rule is what lets a number read off one land on the same
+   * finding in the other.
+   */
+  pick(target: string, branch: string | null, ref?: string): StoredReview {
+    if (ref) return this.load(ref, target);
+
+    if (!branch) {
+      throw new Error('HEAD is detached, so there is no branch whose last review this is about. Name one by its id.');
+    }
+    const latest = this.latest(target, branch);
+    if (!latest) throw new Error(`No stored review of ${branch}. Run a review first, or name one by its id.`);
+    return latest;
+  }
+
   private _repoDirs(): string[] {
     if (!existsSync(this._dir)) return [];
     return readdirSync(this._dir)

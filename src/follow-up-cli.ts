@@ -159,28 +159,9 @@ export class FollowUpCommand {
     if (!this._options.quiet) process.stderr.write(`Warning: ${message}\n`);
   }
 
-  /**
-   * The review the numbers in the message belong to.
-   *
-   * The last review of this branch, because that is the one whose output is on
-   * the screen. A detached HEAD has no branch to narrow by and the most recent
-   * review of *some* branch would renumber the message silently, so it is
-   * refused and `--review` is the way through.
-   */
+  /** The review the numbers in the message belong to. See `ReviewStore.pick`. */
   private _review(root: string, branch: string | null): StoredReview {
-    const store = new ReviewStore();
-    if (this._options.review) return store.load(this._options.review, root);
-
-    if (!branch) {
-      throw new Error(
-        'HEAD is detached, so there is no branch whose last review this is about. Name it: --review <id>.',
-      );
-    }
-    const latest = store.latest(root, branch);
-    if (!latest) {
-      throw new Error(`No stored review of ${branch} to correct. Run a review first, or name one: --review <id>.`);
-    }
-    return latest;
+    return new ReviewStore().pick(root, branch, this._options.review);
   }
 
   /** `#3`, or a fingerprint, as a finding of that review. */

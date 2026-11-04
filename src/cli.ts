@@ -28,6 +28,7 @@ import { isConfigVerb, runConfigCommand } from './config-cli.js';
 import { runDoctor } from './doctor.js';
 import { resolveTarget, type Target } from './target.js';
 import { runReviewCommand } from './review-cli.js';
+import { runShowCommand } from './show-cli.js';
 import { exitAfterFlush, exitOnClosedPipe } from './stdout.js';
 import { ProgressReporter } from './progress.js';
 
@@ -143,6 +144,7 @@ try {
 if (values.help) {
   console.log(`Usage: nimbus [options] [prompt]
        nimbus review [--base <ref>] [--head <ref>] [--uncommitted] [--refute] [--dry-run]
+       nimbus show [<review>] --json
        nimbus answer "#3 is intentional, <why>" [--review <id>] [--no-promote]
        nimbus corrections list [--all]
        nimbus corrections promote [--dry-run]
@@ -182,6 +184,11 @@ Options:
                             (config: continuation)
       --effort <level>      Reasoning depth: low | medium | high | xhigh | max
   -h, --help                Show this help message
+
+Stored reviews:
+  nimbus show prints a review a run already wrote, as the same JSON
+  review --json printed: by id or path, or the last review of this branch.
+  Nothing is re-run. JSON only for now, so --json is required.
 
 Corrections:
   nimbus answer rules on findings a review printed, against their fingerprints.
@@ -245,6 +252,7 @@ Examples:
   nimbus context list
   echo '{"kind":"convention","statement":"...","evidence":["src/a.ts"]}' | nimbus context add
   nimbus context recall --base main
+  nimbus show --json | jq '.findings[] | .title'
   nimbus answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
   nimbus answer "#1 is incorrect, the guard is at src/cart.ts:40"
   nimbus corrections list
@@ -396,6 +404,26 @@ if (positionals[0] === 'review') {
         quiet: Boolean(values.quiet),
         noProgress: Boolean(values['no-progress']),
         noSession: Boolean(values['no-session']),
+      }),
+    );
+  } catch (err) {
+    reportError(err);
+  }
+}
+
+// `nimbus show <review>` — a stored review, printed. Its own verb for the
+// reason `answer` is: which command runs must not depend on what follows it,
+// and before this, `nimbus show` was a prompt and called the model.
+if (positionals[0] === 'show') {
+  if (positionals.length > 2) {
+    reportError(new Error('nimbus show takes one review: its id, or the path of its record.'));
+  }
+  try {
+    await exitAfterFlush(
+      await runShowCommand({
+        ...(positionals[1] && { review: positionals[1] }),
+        ...(values.repo && { repo: values.repo }),
+        json: Boolean(values.json),
       }),
     );
   } catch (err) {

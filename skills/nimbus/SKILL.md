@@ -41,7 +41,7 @@ nimbus doctor --json
 - **`command not found`**: nimbus is not installed. Tell the user to install it from a nimbus
   checkout with `bun install && bun run build && bun link` (and to put `~/.bun/bin` on `PATH`
   if `nimbus` is still not found). Stop.
-- **`version` is older than 0.1.0** (or the field is missing): the CLI is older than this
+- **`version` is older than 0.2.0** (or the field is missing): the CLI is older than this
   skill. Tell the user to update nimbus. Stop.
 - **`version` is `unknown`**: nimbus could not read its own version, so it cannot be
   checked. Show the `nimbus` check's `fix` and stop.
@@ -68,7 +68,8 @@ What stdout holds, one JSON object:
 - **`{"type": "error", "message": …}`**: show the message. Do not retry with other flags
   unless the message says what to change.
 - **`{"unchanged": {"review": …, "headSha": …}}`**: nothing changed since the last review.
-  Its findings still stand. Say so; do not re-run.
+  Its findings still stand. Say so, do not re-run, and read that review with
+  `nimbus show <review> --json` (section 3) if the user wants its findings.
 - **A review record**, with:
   - `id`: the review's name. Keep it — every `answer` about this review passes it.
   - `verdict.level`: `approve`, `needs_work` or `block`.
@@ -98,12 +99,19 @@ nimbus answer '<fingerprint> <label phrase>, <their reason>' --review <id> --jso
 - **Name the finding by its fingerprint**, looked up from the number the user used in the
   review you showed them. Fingerprints do not depend on numbering, so the ruling cannot
   land on the wrong finding. Always pass `--review <id>` too.
-- **No review in this conversation?** Then you have no list to look the number up in.
-  Write the number as the user gave it (`'#2 is intentional, …'`) and leave out `--review`.
-  nimbus then applies it to the last review of this branch, the one the user is looking at.
-  Say that this is what happened, and show the `title` and `path` from the `recorded` reply,
-  so the user can see which finding it landed on. Do not run a new review just to get
-  numbers: that renumbers the findings under the user.
+- **No review in this conversation?** The user is reading one they ran themselves. Read
+  it back instead of guessing:
+
+  ```bash
+  nimbus show --json            # the last review of this branch
+  nimbus show <review> --json   # a review they named by its id
+  ```
+
+  It prints the same record `review --json` does, so `#n` is `findings[n-1]` there too.
+  Look the number up, tell the user which finding it is (`#n · title · path:line`) and that
+  it comes from review `<id>`, and if that does not fit what they said about it, ask before
+  recording. Then answer by fingerprint with `--review <id>`, as above. Do not run a new
+  review just to get numbers: that renumbers the findings under the user.
 - **Quote with single quotes**, so the shell leaves `#`, `$` and backticks alone. If their
   words contain a single quote, write it as `'\''`.
 - **Exactly one label per finding.** Pick the one that matches what the user meant and use
