@@ -12,6 +12,33 @@ one, runs anything, or reaches the network.
 
 Ships as an npm package and runs on **node 22+**. Developed with bun.
 
+## Contents
+
+- [Setup](#setup)
+- [CLI](#cli)
+  - [Asking it a question instead](#asking-it-a-question-instead)
+  - [Models](#models)
+  - [Reasoning depth](#reasoning-depth)
+  - [When a run hits a ceiling](#when-a-run-hits-a-ceiling)
+  - [The coverage floor](#the-coverage-floor)
+  - [The confidence floor](#the-confidence-floor)
+  - [A second opinion on the findings](#a-second-opinion-on-the-findings)
+- [Library](#library)
+- [Sessions](#sessions)
+- [Stored reviews](#stored-reviews)
+  - [A second review of the same branch](#a-second-review-of-the-same-branch)
+- [Answering a review](#answering-a-review)
+  - [Not every "no" means the same thing](#not-every-no-means-the-same-thing)
+  - [What a ruling teaches](#what-a-ruling-teaches)
+- [Driving it from Claude Code](#driving-it-from-claude-code)
+- [Memory](#memory)
+  - [Backends](#backends)
+- [Repository context](#repository-context)
+  - [What reaches a review](#what-reaches-a-review)
+- [Configuration](#configuration)
+- [Layout](#layout)
+- [Development](#development)
+
 ## Setup
 
 ```bash
