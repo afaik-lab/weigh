@@ -596,6 +596,33 @@ with the GitHub work.
 Ruling again on a finding is how you change your mind: both lines stay, the later one is in
 force, and `--all` shows everything ever said.
 
+## Driving it from Claude Code
+
+This repository is also a Claude Code plugin, and its own marketplace. The plugin's `nimbus`
+skill runs a review, shows you the findings, and turns what you say about one into a
+`nimbus answer`, so a conversation like this needs no command typed by hand:
+
+> review this branch, then tell it #2 is intentional, we validate at the edge
+
+```bash
+claude plugin marketplace add /path/to/nimbus-agent    # a checkout; a git remote works too
+claude plugin install nimbus@nimbus-agent
+```
+
+The skill is `/nimbus` (in full, `/nimbus:nimbus`), and Claude also picks it up when you ask for
+a nimbus review. It does not install nimbus: the CLI stays a separate install (`bun link` from a checkout),
+and the skill opens with `nimbus doctor --json`, refusing a CLI older than itself. The two
+live in one repository so they move in one commit — which is why `plugin.json` carries the
+package's version, and a test holds them equal. A release that adds a command a skill names
+has to bump that version, or the check cannot see the gap.
+
+On enable the plugin asks for three optional settings — a default repository, your `-u`
+identity, and a memory backend — so the skill carries no path from anyone's machine.
+`claude plugin configure nimbus` changes them later.
+
+The skill talks to nimbus only through the CLI: never `~/.nimbus`, the ledger, or the store.
+Anything it needs that the CLI cannot do is a change to nimbus, not a workaround in the skill.
+
 ## Memory
 
 A prompt run remembers across sessions. Before it, the most relevant memories for the current
@@ -869,6 +896,7 @@ src/
   settings.ts     the settings table every other part is derived from
   config-cli.ts   `nimbus config <verb>`
   doctor.ts       `nimbus doctor`
+  version.ts      the version doctor reports, read from package.json
   session.ts      JSONL conversation log, summaries, pruning
   models.ts       the model catalogue, cached from the Claude Code install
   models-cli.ts   `nimbus models`
@@ -919,6 +947,8 @@ src/
                   PreToolUse guard that carries confinement and coverage.
                   root.ts resolves a model-supplied path against the repository
                   and refuses anything that lands outside it.
+.claude-plugin/       the Claude Code plugin manifest, and the marketplace that lists it
+skills/nimbus/        the skill that runs a review and records rulings on it
 dist/                 built output — the published artifact, `bun run build`
 test/
   agent.test.ts       tools, config, sessions, retention, credential isolation
@@ -941,6 +971,7 @@ test/
   promotion.test.ts   what each label teaches, and writing it where recall finds it
   memory.test.ts      adapters, wire format, tools, CLI
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
+  version.test.ts     the version doctor reports, and that the plugin agrees
 ```
 
 nimbus does not implement tools any more — the SDK ships them, and `src/tools/index.ts`

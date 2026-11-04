@@ -1,0 +1,29 @@
+{
+  "name": "nimbus",
+  "version": "0.1.0",
+  "description": "Drive nimbus from Claude Code: run a review, read it back, rule on a finding, run it again.",
+  "author": {
+    "name": "Ricardo Lopes"
+  },
+  "keywords": ["code-review", "nimbus"],
+  "userConfig": {
+    "repo": {
+      "type": "string",
+      "title": "Default repository",
+      "description": "Path of the repository to review when you do not name one. Leave empty to use the working directory.",
+      "default": ""
+    },
+    "user": {
+      "type": "string",
+      "title": "Your nimbus identity",
+      "description": "The name your rulings are recorded under (nimbus -u). Leave empty for $USER.",
+      "default": ""
+    },
+    "memory_backend": {
+      "type": "string",
+      "title": "Memory backend",
+      "description": "Where reviews recall repository context from: platform (hosted Mem0) or oss (self-hosted). Leave empty for nimbus's own config.",
+      "default": ""
+    }
+  }
+}

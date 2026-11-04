@@ -3,6 +3,8 @@ import { spawnSync } from 'child_process';
 import { loadConfigDetailed } from './config.js';
 import { ModelCatalogue, isStale } from './models.js';
 import { paths, ensureDir } from './paths.js';
+import { VERSION } from './version.js';
+import { writeOut } from './stdout.js';
 
 type Status = 'ok' | 'warn' | 'fail';
 export interface Check {
@@ -40,7 +42,9 @@ async function sh(cmd: string[]): Promise<{ ok: boolean; out: string }> {
  * prints a secret: presence and provenance only.
  */
 export async function runDoctor(options: { json: boolean }): Promise<number> {
-  const checks: Check[] = [];
+  // First, because it is the one a caller acts on before reading the rest:
+  // the plugin's skills compare it against the version they were written for.
+  const checks: Check[] = [{ name: 'nimbus', status: 'ok', detail: VERSION }];
 
   // ── Config ────────────────────────────────────────────────────────
   const { config, warnings, provenance } = loadConfigDetailed({}, { skipApiKey: true });
@@ -172,15 +176,15 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
   );
 
   if (options.json) {
-    process.stdout.write(JSON.stringify({ checks }) + '\n');
+    await writeOut(JSON.stringify({ version: VERSION, checks }) + '\n');
   } else {
     const width = Math.max(...checks.map((c) => c.name.length));
-    for (const c of checks) {
-      process.stdout.write(`${MARK[c.status]} ${c.name.padEnd(width)}  ${c.detail}\n`);
-      if (c.fix && c.status !== 'ok') process.stdout.write(`${' '.repeat(width + 4)}→ ${c.fix}\n`);
-    }
+    const lines = checks.flatMap((c) => [
+      `${MARK[c.status]} ${c.name.padEnd(width)}  ${c.detail}`,
+      ...(c.fix && c.status !== 'ok' ? [`${' '.repeat(width + 4)}→ ${c.fix}`] : []),
+    ]);
     const failed = checks.filter((c) => c.status === 'fail').length;
-    process.stdout.write(`\n${checks.length - failed}/${checks.length} checks passed\n`);
+    await writeOut([...lines, '', `${checks.length - failed}/${checks.length} checks passed`, ''].join('\n'));
   }
 
   return checks.some((c) => c.status === 'fail') ? 1 : 0;

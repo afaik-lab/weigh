@@ -1,0 +1,14 @@
+{
+  "name": "nimbus-agent",
+  "description": "nimbus, the read-only code review agent, and the Claude Code skills that drive it.",
+  "owner": {
+    "name": "Ricardo Lopes"
+  },
+  "plugins": [
+    {
+      "name": "nimbus",
+      "source": "./",
+      "description": "Run a nimbus review, read it back, and rule on its findings in plain words."
+    }
+  ]
+}

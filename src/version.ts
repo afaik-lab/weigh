@@ -1,0 +1,20 @@
+import { readFileSync } from 'fs';
+
+/**
+ * The version of this nimbus, read from its own package.json.
+ *
+ * One level up from this file is the package root whether it runs from `src/`
+ * under bun or from `dist/` under node, and npm always publishes package.json.
+ *
+ * The Claude Code plugin in this repository reads it through `nimbus doctor`
+ * to refuse a CLI older than the skill driving it. So a release that adds a
+ * command a skill names has to bump this, or the check cannot see the gap.
+ */
+export const VERSION: string = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8'));
+    return typeof pkg.version === 'string' ? pkg.version : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+})();

@@ -28,8 +28,10 @@ import { isConfigVerb, runConfigCommand } from './config-cli.js';
 import { runDoctor } from './doctor.js';
 import { resolveTarget, type Target } from './target.js';
 import { runReviewCommand } from './review-cli.js';
-import { exitAfterFlush } from './stdout.js';
+import { exitAfterFlush, exitOnClosedPipe } from './stdout.js';
 import { ProgressReporter } from './progress.js';
+
+exitOnClosedPipe();
 
 // ── Argument parsing ────────────────────────────────────────────────
 // Pre-scan argv for output mode so the catch below can format errors
