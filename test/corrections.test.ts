@@ -245,6 +245,28 @@ describe('what a person can say', () => {
     expect(() => FollowUp.parse('#2 is unintended')).toThrow(/cannot tell what you are saying/);
   });
 
+  test('a label said twice is one ruling, and the second saying stays in the reason', () => {
+    // Measured: this message saved "wont-fix, real bug but we it on this
+    // branch" — the label's name kept, and the words of the sentence cut out.
+    const [one] = FollowUp.parse("#2 wont-fix, real bug but we won't fix it on this branch").attributions;
+    expect(one!.label).toBe('wont-fix');
+    expect(one!.reason).toBe("real bug but we won't fix it on this branch");
+  });
+
+  test('the label written by its own name is the one taken out, wherever it sits', () => {
+    const [after] = FollowUp.parse("#2 we won't fix it here, wont-fix").attributions;
+    expect(after!.reason).toBe("we won't fix it here");
+    const [synonym] = FollowUp.parse('#3 is deliberate, done on purpose for the retry').attributions;
+    expect(synonym!.label).toBe('intentional');
+    expect(synonym!.reason).toBe('done on purpose for the retry');
+  });
+
+  test('two labels are still two, however many times each is said', () => {
+    expect(() => FollowUp.parse('#3 is intentional, deliberate, but out of scope')).toThrow(
+      /intentional and out-of-scope/,
+    );
+  });
+
   test('an ordinary word with a dot in it is not a citation', () => {
     const [one] = FollowUp.parse('#3 is intentional, we handle it upstream.').attributions;
     expect(one!.citations).toEqual([]);

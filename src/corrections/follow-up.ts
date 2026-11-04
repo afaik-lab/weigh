@@ -76,7 +76,7 @@ const PHRASES: Array<[string, CorrectionLabel]> = (
  * as a second label — or as the opposite one.
  */
 const MATCHERS: Array<{ rx: RegExp; label: CorrectionLabel }> = PHRASES.map(([phrase, label]) => ({
-  rx: new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'),
+  rx: new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'),
   label,
 }));
 
@@ -164,12 +164,19 @@ export class FollowUp {
     // Two labels about one finding is not a ruling, it is two. Asked rather
     // than guessed: whichever one this picked would silence or fail to silence
     // a finding on a coin toss.
-    if (found.length > 1) {
-      const labels = found.map(([, label]) => label).join(' and ');
-      throw new Error(`${where} is ${labels} — say one thing about it, in one message.`);
+    const labels = [...new Set(found.map(([, label]) => label))];
+    if (labels.length > 1) {
+      throw new Error(`${where} is ${labels.join(' and ')} — say one thing about it, in one message.`);
     }
 
-    const [span, label] = found[0]!;
+    // One label, maybe said more than once: "wont-fix, real bug but we won't
+    // fix it here". Only one of those is the ruling; the other is the person's
+    // own sentence, and cutting it out too leaves "but we it here" as the
+    // reason — which a promotion would then teach. So one span comes out: the
+    // label's own name when it was written, since that is how a ruling is
+    // spelled on purpose, and otherwise the first.
+    const label = labels[0]!;
+    const [span] = found.find(([at]) => words.slice(at[0], at[1]).toLowerCase() === label) ?? found[0]!;
     const reason = FollowUp._reason(words.slice(0, span[0]) + ' ' + words.slice(span[1]));
     return {
       ref,
@@ -179,18 +186,27 @@ export class FollowUp {
     };
   }
 
-  /** The distinct labels the words name, each with the span that named it. */
+  /**
+   * Every place the words name a label, in the order they appear.
+   *
+   * All of them, not one per phrase: a label said twice has to be seen twice,
+   * or the copy that was missed stays in the reason while the one that was
+   * found is cut out of the middle of a sentence.
+   */
   private static _labels(words: string): Array<[[number, number], CorrectionLabel]> {
-    const found: Array<[[number, number], CorrectionLabel]> = [];
+    const hits: Array<[[number, number], CorrectionLabel]> = [];
     for (const { rx, label } of MATCHERS) {
-      const hit = rx.exec(words);
-      if (!hit) continue;
-      const span: [number, number] = [hit.index, hit.index + hit[0].length];
-      // A shorter phrase inside one already matched is the same words being
-      // read twice — `correct` inside `incorrect`, `agree` inside `agreed`.
+      for (const hit of words.matchAll(rx)) hits.push([[hit.index, hit.index + hit[0].length], label]);
+    }
+    // Longest first where two start together, then left to right. A shorter
+    // phrase inside one already taken is the same words being read twice —
+    // `correct` inside `not correct`, `agree` inside `agreed`.
+    hits.sort(([a], [b]) => a[0] - b[0] || b[1] - a[1]);
+    const found: Array<[[number, number], CorrectionLabel]> = [];
+    for (const hit of hits) {
+      const [span] = hit;
       if (found.some(([other]) => span[0] < other[1] && other[0] < span[1])) continue;
-      if (found.some(([, other]) => other === label)) continue;
-      found.push([span, label]);
+      found.push(hit);
     }
     return found;
   }
