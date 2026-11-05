@@ -63,12 +63,22 @@ function restore(key: string, previous: string | undefined): void {
 
 describe('config', () => {
   test('applies defaults and overrides', () => {
-    const config = loadConfig({ apiKey: 'test-key', maxSteps: 5 });
-    expect(config.apiKey).toBe('test-key');
-    expect(config.maxSteps).toBe(5);
-    // A bare Anthropic model id now, not a provider-prefixed route.
-    expect(config.model).toBe('claude-sonnet-5');
-    expect(config.systemPrompt).toContain('{repoRoot}');
+    // Against an empty home: a model set in the developer's own config.json
+    // is a working setup, not a broken default.
+    withCleanHome(() => {
+      const previous = process.env.NIMBUS_MODEL;
+      delete process.env.NIMBUS_MODEL;
+      try {
+        const config = loadConfig({ apiKey: 'test-key', maxSteps: 5 });
+        expect(config.apiKey).toBe('test-key');
+        expect(config.maxSteps).toBe(5);
+        // A bare Anthropic model id now, not a provider-prefixed route.
+        expect(config.model).toBe('claude-sonnet-5');
+        expect(config.systemPrompt).toContain('{repoRoot}');
+      } finally {
+        restore('NIMBUS_MODEL', previous);
+      }
+    });
   });
 
   test('starts without an API key, because a key is no longer the only credential', () => {
@@ -146,6 +156,88 @@ describe('config', () => {
     // that does not work, which is the whole failure mode this guards.
     const { warnings } = loadConfigDetailed({ sessionRetension: 5 } as any, { skipApiKey: true });
     expect(warnings.join(' ')).toContain('unknown setting "sessionRetension"');
+  });
+});
+
+describe("a repository's shared config", () => {
+  /** A repository root holding `.nimbus.json` with `data`. */
+  function shared(data: unknown): string {
+    const root = tempDir();
+    writeFileSync(join(root, '.nimbus.json'), JSON.stringify(data));
+    return root;
+  }
+
+  test('sets what the repository recommends, and says where it came from', () => {
+    withCleanHome(() => {
+      const repoRoot = shared({ refute: true, confidenceFloor: 0.4, knowledge: { budget: 4000 } });
+      const { config, provenance } = loadConfigDetailed({}, { skipApiKey: true, repoRoot });
+      expect(config.refute).toBe(true);
+      expect(config.confidenceFloor).toBe(0.4);
+      expect(config.knowledge.budget).toBe(4000);
+      expect(provenance.get('refute')).toBe('repo');
+    });
+  });
+
+  test("is read only when the command names a repository", () => {
+    withCleanHome(() => {
+      shared({ refute: true });
+      expect(loadConfig({}, { skipApiKey: true }).refute).toBe(false);
+    });
+  });
+
+  test("the developer's own file, environment and flags all outrank it", () => {
+    withCleanHome((home) => {
+      const repoRoot = shared({ refute: true, confidenceFloor: 0.4, effort: 'low' });
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ refute: false }));
+      const previous = process.env.NIMBUS_CONFIDENCE_FLOOR;
+      process.env.NIMBUS_CONFIDENCE_FLOOR = '0.7';
+      try {
+        const { config, provenance } = loadConfigDetailed({ effort: 'max' }, { skipApiKey: true, repoRoot });
+        expect(config.refute).toBe(false);
+        expect(provenance.get('refute')).toBe('file');
+        expect(config.confidenceFloor).toBe(0.7);
+        expect(config.effort).toBe('max');
+      } finally {
+        restore('NIMBUS_CONFIDENCE_FLOOR', previous);
+      }
+    });
+  });
+
+  test('cannot carry a secret', () => {
+    withCleanHome(() => {
+      const previous = process.env.ANTHROPIC_API_KEY;
+      delete process.env.ANTHROPIC_API_KEY;
+      try {
+        const repoRoot = shared({ apiKey: 'sk-committed', refute: true });
+        const { config, warnings } = loadConfigDetailed({}, { skipApiKey: true, repoRoot });
+        expect(config.apiKey).toBe('');
+        expect(warnings.join(' ')).toContain('"apiKey" is a secret');
+        // The rest of the file still applies: one stray key costs only itself.
+        expect(config.refute).toBe(true);
+      } finally {
+        restore('ANTHROPIC_API_KEY', previous);
+      }
+    });
+  });
+
+  test("cannot set what belongs to one machine or person", () => {
+    withCleanHome(() => {
+      const repoRoot = shared({ sessionDir: '/Users/someone/sessions', memory: { userId: 'someone' } });
+      const { config, warnings } = loadConfigDetailed({}, { skipApiKey: true, repoRoot });
+      expect(config.sessionDir).not.toBe('/Users/someone/sessions');
+      expect(config.memory.userId).not.toBe('someone');
+      expect(warnings.filter((w) => w.includes('belongs to one machine or person'))).toHaveLength(2);
+    });
+  });
+
+  test('a file that is not JSON warns and changes nothing', () => {
+    withCleanHome(() => {
+      const repoRoot = tempDir();
+      writeFileSync(join(repoRoot, '.nimbus.json'), '{ refute: true');
+      const { config, warnings } = loadConfigDetailed({}, { skipApiKey: true, repoRoot });
+      expect(config.refute).toBe(false);
+      expect(warnings.join(' ')).toContain('.nimbus.json');
+    });
   });
 });
 

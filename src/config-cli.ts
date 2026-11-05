@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
-import { dirname } from 'path';
-import { loadConfigDetailed } from './config.js';
+import { dirname, join } from 'path';
+import { REPO_CONFIG_FILE, loadConfigDetailed } from './config.js';
 import { paths } from './paths.js';
 import { SETTINGS, SETTINGS_BY_KEY, coerce } from './settings.js';
 import type { Source } from './config.js';
+import { repoRootOf } from './target.js';
 
 export const CONFIG_VERBS = ['list', 'get', 'set', 'path'] as const;
 export type ConfigVerb = (typeof CONFIG_VERBS)[number];
@@ -22,17 +23,22 @@ function read(key: string, config: any): unknown {
  * `nimbus config <verb>` — the answer to "why isn't my setting applied?".
  *
  * Provenance is the point: a value is never shown without where it came from,
- * because with five layers the interesting question is not what a setting is
+ * because with this many layers the interesting question is not what a setting is
  * but which layer won.
  */
 export async function runConfigCommand(
   verb: ConfigVerb,
   args: string[],
-  options: { json: boolean },
+  options: { json: boolean; repo?: string },
 ): Promise<number> {
+  // The repository `--repo` names, else the working directory's: its shared
+  // file is a layer, so which repository decides what the answer is.
+  const repoRoot = repoRootOf(options.repo);
+
   if (verb === 'path') {
     const all = {
       home: paths.home(),
+      ...(repoRoot && { shared: join(repoRoot, REPO_CONFIG_FILE) }),
       config: paths.config(),
       credentials: paths.envFile(),
       sessions: paths.sessions(),
@@ -82,7 +88,7 @@ export async function runConfigCommand(
     return 0;
   }
 
-  const { config, warnings, provenance } = loadConfigDetailed({}, { skipApiKey: true });
+  const { config, warnings, provenance } = loadConfigDetailed({}, { skipApiKey: true, ...(repoRoot && { repoRoot }) });
 
   const rows = SETTINGS.filter((s) => !s.key.startsWith('$')).map((s) => {
     const value = read(s.key, config);

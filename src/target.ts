@@ -55,6 +55,21 @@ function git(cwd: string, args: string[]): { ok: boolean; out: string; err: stri
 }
 
 /**
+ * The root of the repository at `repo`, else the working directory's — or
+ * undefined outside one.
+ *
+ * For reading the repository's shared config, which is optional: a command
+ * run outside a repository has none, and that is not an error here. The
+ * command that needs a repository says so itself, through `resolveTarget`.
+ */
+export function repoRootOf(repo?: string): string | undefined {
+  const start = repo ? resolve(repo) : process.cwd();
+  if (!existsSync(start)) return undefined;
+  const top = git(start, ['rev-parse', '--show-toplevel']);
+  return top.ok && top.out ? top.out : undefined;
+}
+
+/**
  * Resolves the review target from an explicit path, else the working directory.
  *
  * Worktree-aware in both directions: `--show-toplevel` inside a linked worktree

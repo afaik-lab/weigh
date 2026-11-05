@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'fs';
 import { userInfo } from 'os';
+import { join } from 'path';
 import { paths } from './paths.js';
 import { resolveModel } from './models.js';
 import { SETTINGS, SETTINGS_BY_KEY, coerce, isOwnedEnvKey } from './settings.js';
@@ -314,15 +315,24 @@ const DEFAULTS: AgentConfig = {
 /**
  * Lowest to highest precedence.
  *
- *   default  <  ~/.nimbus/config.json  <  environment  <  flag
+ *   default  <  <repo>/.nimbus.json  <  ~/.nimbus/config.json  <  environment  <  flag
  *
- * Three layers and an explicit override. Nothing inside the repository under
- * review appears here: a reviewed repo can tell the reviewer things — what to
- * ignore, which conventions it holds — but it does so as input the reviewer
- * weighs, never as settings that reconfigure the tool. That keeps config off
- * the attack surface entirely instead of policing it.
+ * The repository's file is the team's recommendation, committed beside the
+ * code: the confidence floor, refute, effort — choices that belong to a
+ * repository rather than to nimbus. It sits under everything personal, so a
+ * developer's own file, environment and flags still have the last word.
+ *
+ * It is read from the checkout being reviewed, so on a branch it is that
+ * branch's copy. Locally that is the developer's own run on their own quota.
+ * CI is where it is not, and CI brings its own configuration — environment
+ * and flags, which outrank it.
+ *
+ * It may not set a secret, or anything `local` to one machine or person.
  */
-export type Source = 'default' | 'file' | 'env' | 'flag';
+export type Source = 'default' | 'repo' | 'file' | 'env' | 'flag';
+
+/** The shared file's name, at the repository root. */
+export const REPO_CONFIG_FILE = '.nimbus.json';
 
 export interface Resolved {
   key: string;
@@ -366,10 +376,34 @@ export interface LoadResult {
  * Unknown keys warn rather than being ignored: a silently dropped
  * `sessionRetension` is indistinguishable from a setting that does not work.
  */
-export function loadConfigDetailed(
-  overrides: Partial<AgentConfig> = {},
-  opts?: { skipApiKey?: boolean },
-): LoadResult {
+export interface LoadOptions {
+  skipApiKey?: boolean;
+  /** The repository whose `.nimbus.json` to read. Absent outside one. */
+  repoRoot?: string;
+}
+
+/**
+ * What a repository's shared file may set: everything but secrets and the
+ * settings that belong to one machine or person. The rest is dropped with a
+ * warning, as an unknown key is, rather than refusing the file — one stray
+ * key should not stop every developer's run.
+ */
+function shareable(data: Record<string, unknown>, origin: string, warnings: string[]): Record<string, unknown> {
+  const kept: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    const setting = SETTINGS_BY_KEY.get(key);
+    if (setting?.secret) {
+      warnings.push(`${origin}: "${key}" is a secret, and a shared file is no place for one — ignored`);
+    } else if (setting?.local) {
+      warnings.push(`${origin}: "${key}" belongs to one machine or person, so a shared file cannot set it — ignored`);
+    } else {
+      kept[key] = value;
+    }
+  }
+  return kept;
+}
+
+export function loadConfigDetailed(overrides: Partial<AgentConfig> = {}, opts?: LoadOptions): LoadResult {
   loadNimbusEnv();
 
   const values = new Map<string, Resolved>();
@@ -392,6 +426,17 @@ export function loadConfigDetailed(
       }
     }
   };
+
+  if (opts?.repoRoot) {
+    const shared = join(opts.repoRoot, REPO_CONFIG_FILE);
+    if (existsSync(shared)) {
+      try {
+        apply(shareable(flatten(JSON.parse(readFileSync(shared, 'utf-8'))), shared, warnings), 'repo', shared);
+      } catch (err: any) {
+        warnings.push(`${shared}: ${err.message}`);
+      }
+    }
+  }
 
   const file = paths.config();
   if (existsSync(file)) {
@@ -478,10 +523,7 @@ export function loadConfigDetailed(
 }
 
 /** Throws on the first validation problem, so callers need not inspect warnings. */
-export function loadConfig(
-  overrides: Partial<AgentConfig> = {},
-  opts?: { skipApiKey?: boolean },
-): AgentConfig {
+export function loadConfig(overrides: Partial<AgentConfig> = {}, opts?: LoadOptions): AgentConfig {
   const { config, warnings } = loadConfigDetailed(overrides, opts);
   const fatal = warnings.find((w) => w.includes('must be') || w.startsWith('Unknown model:'));
   if (fatal) throw new Error(fatal);

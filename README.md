@@ -37,6 +37,7 @@ Ships as an npm package and runs on **node 22+**. Developed with bun.
 - [Repository context](#repository-context)
   - [What reaches a review](#what-reaches-a-review)
 - [Configuration](#configuration)
+  - [A shared config for the repository](#a-shared-config-for-the-repository)
 - [Layout](#layout)
 - [Development](#development)
 
@@ -864,25 +865,24 @@ same change, the same model: a nit about a cast the glossary claim explains, 80s
 
 ## Configuration
 
-Three layers, last wins:
+Four layers, last wins:
 
 ```
-defaults  <  ~/.nimbus/config.json  <  environment        ( --flags override, explicitly )
+defaults  <  <repo>/.nimbus.json  <  ~/.nimbus/config.json  <  environment   ( --flags override, explicitly )
 ```
 
-`~/.nimbus/.env` is not a fourth layer — it is how you persist environment variables
+`~/.nimbus/.env` is not a fifth layer — it is how you persist environment variables
 locally, so a value already exported wins over it and CI needs no such file at all.
 
-Nothing inside the repository under review takes part. A reviewed repo can tell the
-reviewer things — what to ignore, which conventions it holds — but as input the
-reviewer weighs, never as settings that reconfigure the tool. Its `.env` is not read —
-node does not auto-load one, which is the main reason the published artifact targets
-node rather than bun. Running from source with `bun` would read it, so the `dev` and
-`start` scripts pass `--env-file=/dev/null`.
+Apart from `.nimbus.json` ([below](#a-shared-config-for-the-repository)), nothing in the
+repository under review takes part. Its `.claude/` settings, `CLAUDE.md` and hooks are not
+loaded, and its `.env` is not read: node does not auto-load one, which is the main
+reason the published artifact targets node rather than bun. Running from source with `bun`
+would read it, so the `dev` and `start` scripts pass `--env-file=/dev/null`.
 
 ```
 nimbus config list     every setting, its value, and which layer set it
-nimbus config path     where config, credentials, sessions and cache live
+nimbus config path     where config, credentials, sessions and cache live — and the shared file
 nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixes
 ```
 
@@ -921,6 +921,31 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | `LINEAR_API_KEY` | *(spec assessment is skipped without it)* |
 | `NIMBUS_HOME` | `~/.nimbus` — config, credentials, sessions, stored reviews |
 | `NIMBUS_CACHE_DIR` | `~/.nimbus/cache` — worktrees, clones, model catalogue; safe to delete |
+
+### A shared config for the repository
+
+`.nimbus.json` at a repository's root is the team's recommendation, committed beside the
+code. It takes the same keys as `~/.nimbus/config.json`:
+
+```json
+{
+  "refute": true,
+  "confidenceFloor": 0.5,
+  "effort": "high"
+}
+```
+
+It is the lowest layer above the defaults, so each developer's own file, environment and
+flags still win. It is read from the checkout being reviewed (`--repo`, or the working
+directory), so on a branch it is that branch's copy. That is fine for a developer reviewing
+their own work with their own quota. CI should bring its own settings as environment
+variables or flags, which outrank the file.
+
+Two kinds of key are refused there, with a warning, and the rest of the file still applies:
+secrets, and settings that belong to one machine or person — `sessionDir`, the home and
+cache directories, and `memory.userId`, which would record everyone's rulings under one
+name. `nimbus config list` marks what the file set as `repo`, and `nimbus config path`
+shows where it was looked for.
 
 ## Layout
 

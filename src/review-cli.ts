@@ -17,7 +17,7 @@ import type { StoppedReason } from './ceilings.js';
 import type { ReviewEvent } from './events.js';
 import type { ProgressReporter as Progress } from './progress.js';
 import { writeOut } from './stdout.js';
-import { resolveTarget, type Target } from './target.js';
+import { repoRootOf, resolveTarget, type Target } from './target.js';
 import { createWorkspace, type Workspace } from './workspace.js';
 
 export interface ReviewOptions {
@@ -257,13 +257,19 @@ export class ReviewCommand {
       ...(this._options.coverageFloor !== undefined && { coverageFloor: this._options.coverageFloor }),
       ...(this._options.confidenceFloor !== undefined && { confidenceFloor: this._options.confidenceFloor }),
       ...(this._options.effort !== undefined && { effort: this._options.effort }),
-    });
+    }, this._repoRoot());
     // After loadConfig, as applyOverrides does for every other command, so a
     // flag means the same thing whichever command it is passed to.
     if (this._options.user) config.memory.userId = this._options.user;
     if (this._options.memoryBackend) config.memory.backend = this._options.memoryBackend;
     if (this._options.noMemory) config.memory.enabled = false;
     return config;
+  }
+
+  /** Where the shared `.nimbus.json` is read from: the repository under review. */
+  private _repoRoot(): { repoRoot?: string } {
+    const repoRoot = repoRootOf(this._options.repo);
+    return repoRoot ? { repoRoot } : {};
   }
 
   // ── Dry run ───────────────────────────────────────────────────────

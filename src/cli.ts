@@ -26,7 +26,7 @@ import { FollowUp } from './corrections/index.js';
 import { runFollowUpCommand } from './follow-up-cli.js';
 import { isConfigVerb, runConfigCommand } from './config-cli.js';
 import { runDoctor } from './doctor.js';
-import { resolveTarget, type Target } from './target.js';
+import { repoRootOf, resolveTarget, type Target } from './target.js';
 import { runReviewCommand } from './review-cli.js';
 import { runShowCommand } from './show-cli.js';
 import { exitAfterFlush, exitOnClosedPipe } from './stdout.js';
@@ -264,6 +264,16 @@ Examples:
   process.exit(0);
 }
 
+/**
+ * The configuration a command runs under, with the shared `.nimbus.json` of
+ * the repository it is about — `--repo`, else the working directory — and the
+ * flags applied on top. Outside a repository there is no shared file.
+ */
+function configFor(opts: { skipApiKey?: boolean } = {}) {
+  const repoRoot = repoRootOf(values.repo);
+  return applyOverrides(loadConfig({}, { ...opts, ...(repoRoot && { repoRoot }) }));
+}
+
 /** CLI flags win over config file and environment for both run and memory commands. */
 function applyOverrides(config: ReturnType<typeof loadConfig>) {
   // Through resolveModel, not assigned raw: this runs after loadConfig has
@@ -289,7 +299,7 @@ const isSessionCommand = positionals[0] === 'sessions' && isSessionVerb(position
 
 if (isMemoryCommand) {
   try {
-    const config = applyOverrides(loadConfig());
+    const config = configFor();
     const code = await runMemoryCommand(positionals[1] as any, positionals.slice(2), config, {
       json: Boolean(values.json),
       ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
@@ -304,7 +314,7 @@ if (isMemoryCommand) {
 
 if (isContextCommand) {
   try {
-    const config = applyOverrides(loadConfig());
+    const config = configFor();
     const verb = positionals[1] as any;
     // `add` takes its claims on stdin, which is how the priming skill writes a
     // batch of them. Read only for that verb: the others are not pipelines, and
@@ -352,7 +362,7 @@ if (positionals[0] === 'answer') {
           quiet: Boolean(values.quiet),
           noPromote: Boolean(values['no-promote']),
         },
-        applyOverrides(loadConfig()),
+        configFor(),
       ),
     );
   } catch (err) {
@@ -448,7 +458,7 @@ if (positionals[0] === 'show') {
 if (positionals[0] === 'corrections' && isCorrectionVerb(positionals[1])) {
   try {
     await exitAfterFlush(
-      await runCorrectionsCommand(positionals[1] as any, positionals.slice(2), applyOverrides(loadConfig()), {
+      await runCorrectionsCommand(positionals[1] as any, positionals.slice(2), configFor(), {
         json: Boolean(values.json),
         ...(values.repo && { repo: values.repo }),
         ...(values.all && { all: true }),
@@ -482,6 +492,7 @@ if (positionals[0] === 'config' && isConfigVerb(positionals[1])) {
     await exitAfterFlush(
       await runConfigCommand(positionals[1] as any, positionals.slice(2), {
         json: Boolean(values.json),
+        ...(values.repo && { repo: values.repo }),
       }),
     );
   } catch (err) {
@@ -491,7 +502,7 @@ if (positionals[0] === 'config' && isConfigVerb(positionals[1])) {
 
 if (isSessionCommand) {
   try {
-    const config = applyOverrides(loadConfig({}, { skipApiKey: true }));
+    const config = configFor({ skipApiKey: true });
     const code = await runSessionCommand(positionals[1] as any, config, {
       json: Boolean(values.json),
       ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
@@ -522,7 +533,7 @@ let config;
 // not a repository should cost nothing and say so immediately.
 let target: Target;
 try {
-  config = applyOverrides(loadConfig());
+  config = configFor();
   target = resolveTarget({ ...(values.repo && { repo: values.repo }) });
 } catch (err) {
   reportError(err);

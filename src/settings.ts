@@ -18,6 +18,13 @@ export interface Setting {
   type: SettingType;
   /** Never printed by `config list`; steered towards ~/.nimbus/.env. */
   secret?: boolean;
+  /**
+   * Belongs to one machine or one person, so a repository's shared
+   * `.nimbus.json` may not set it. A path from a colleague's machine means
+   * nothing on yours, and a shared identity would record everyone's rulings
+   * under one name. Secrets are refused there too, without needing this.
+   */
+  local?: boolean;
   values?: readonly string[];
   /** Has no default and is absent until set, so it is not asserted present. */
   optional?: boolean;
@@ -34,9 +41,9 @@ export interface Setting {
  */
 export const SETTINGS: readonly Setting[] = [
   // ── Bootstrap ─────────────────────────────────────────────────────
-  { key: '$home', env: 'NIMBUS_HOME', type: 'string',
+  { key: '$home', env: 'NIMBUS_HOME', type: 'string', local: true,
     describe: 'Root for config, credentials and sessions. Must be absolute.' },
-  { key: '$cache', env: 'NIMBUS_CACHE_DIR', type: 'string',
+  { key: '$cache', env: 'NIMBUS_CACHE_DIR', type: 'string', local: true,
     describe: 'Where worktrees and repo clones live. Safe to delete at any time.' },
 
   // ── Model ─────────────────────────────────────────────────────────
@@ -71,7 +78,7 @@ export const SETTINGS: readonly Setting[] = [
   // ── Sessions ──────────────────────────────────────────────────────
   { key: 'sessionEnabled', env: 'NIMBUS_SESSIONS', type: 'boolean',
     describe: 'Keep a record of each run: a transcript for a prompt, the review itself for a review.' },
-  { key: 'sessionDir', env: 'NIMBUS_SESSION_DIR', type: 'string',
+  { key: 'sessionDir', env: 'NIMBUS_SESSION_DIR', type: 'string', local: true,
     describe: 'Where transcripts are written.' },
   { key: 'sessionRetention', env: 'NIMBUS_SESSION_RETENTION', type: 'number',
     describe: 'Keep only the newest N transcripts. 0 keeps every one.' },
@@ -99,7 +106,7 @@ export const SETTINGS: readonly Setting[] = [
     describe: 'Recall and capture long-term memory.' },
   { key: 'memory.backend', env: 'NIMBUS_MEMORY_BACKEND', type: 'enum',
     values: ['platform', 'oss'], describe: 'Hosted Mem0, or self-hosted Qdrant.' },
-  { key: 'memory.userId', env: 'NIMBUS_USER_ID', type: 'string',
+  { key: 'memory.userId', env: 'NIMBUS_USER_ID', type: 'string', local: true,
     describe: 'Identity memories are keyed on across every repository.' },
   { key: 'memory.agentId', env: 'NIMBUS_AGENT_ID', type: 'string',
     describe: 'Lets several agents share one user namespace.' },

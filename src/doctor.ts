@@ -1,6 +1,7 @@
 import { existsSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { loadConfigDetailed } from './config.js';
+import { repoRootOf } from './target.js';
 import { ModelCatalogue, isStale } from './models.js';
 import { paths, ensureDir } from './paths.js';
 import { UNKNOWN_VERSION, VERSION } from './version.js';
@@ -59,7 +60,10 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
   const checks: Check[] = [versionCheck(VERSION)];
 
   // ── Config ────────────────────────────────────────────────────────
-  const { config, warnings, provenance } = loadConfigDetailed({}, { skipApiKey: true });
+  // With the shared file of the repository it is run in, so a bad key there is
+  // reported here rather than first met by a review.
+  const repoRoot = repoRootOf();
+  const { config, warnings, provenance } = loadConfigDetailed({}, { skipApiKey: true, ...(repoRoot && { repoRoot }) });
   checks.push(
     warnings.length
       ? { name: 'config', status: 'warn', detail: `${warnings.length} warning(s): ${warnings[0]}`,
