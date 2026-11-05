@@ -151,7 +151,7 @@ if (values.help) {
        nimbus corrections promote [--dry-run]
        nimbus memory <status|list|search|clear> [options]
        nimbus sessions <list|prune> [options]
-       nimbus context <add|list|search|recall|clear> [options]
+       nimbus context <add|list|search|recall|remove|clear> [options]
        nimbus config <list|get|set|path> [key] [value]
        nimbus models
        nimbus doctor
@@ -255,6 +255,7 @@ Examples:
   nimbus context list
   echo '{"kind":"convention","statement":"...","evidence":["src/a.ts"]}' | nimbus context add
   nimbus context recall --base main
+  nimbus context remove 3f2a9c1e-…   (an id from context list)
   nimbus show --json | jq '.findings[] | .title'
   nimbus answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
   nimbus answer "#1 is incorrect, the guard is at src/cart.ts:40"

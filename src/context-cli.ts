@@ -5,7 +5,7 @@ import { createMemoryStore } from './memory/index.js';
 import { Scope } from './memory/scope.js';
 import { resolveTarget } from './target.js';
 
-export const CONTEXT_VERBS = ['add', 'list', 'search', 'recall', 'clear'] as const;
+export const CONTEXT_VERBS = ['add', 'list', 'search', 'recall', 'remove', 'clear'] as const;
 export type ContextVerb = (typeof CONTEXT_VERBS)[number];
 
 export function isContextVerb(value: string | undefined): value is ContextVerb {
@@ -136,6 +136,27 @@ export async function runContextCommand(
           '',
           recalled.render() || '(nothing)',
         ].join('\n'),
+      );
+      return 0;
+    }
+
+    // The narrow way back. `clear` takes the whole repository, so before this
+    // one wrong claim cost every right one beside it. No --yes: an id is a
+    // deliberate pointer at one claim, and what was removed is printed whole,
+    // in the shape `context add` reads, so a mistake here is one pipe from
+    // undone.
+    case 'remove': {
+      if (args.length === 0) {
+        return fail('nimbus context remove needs the id of a claim. nimbus context list prints them.');
+      }
+      let removed: Claim[];
+      try {
+        removed = await knowledge.remove(args, scope);
+      } catch (err: any) {
+        return fail(err?.message ?? String(err));
+      }
+      emit({ scope: scope.toString(), removed: removed.map((c) => c.toJSON()) }, () =>
+        [`Removed ${removed.length} claim${removed.length === 1 ? '' : 's'} about ${scope}:`, render(removed, scope.toString())].join('\n'),
       );
       return 0;
     }

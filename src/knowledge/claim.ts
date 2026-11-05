@@ -223,6 +223,7 @@ export class Claim {
   /** One claim as `nimbus context` prints it. */
   describe(): string {
     const meta = [
+      this.id ? `id ${this.id}` : null,
       `confidence ${this.confidence.toFixed(2)}`,
       this.score !== undefined ? `score ${this.score.toFixed(3)}` : null,
       this.applies.length ? `applies ${this.applies.join(' ')}` : null,

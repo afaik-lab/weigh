@@ -82,6 +82,21 @@ export class PlatformMemoryStore implements MemoryStore {
     });
     return existing.length;
   }
+
+  async get(id: string): Promise<MemoryRecord | undefined> {
+    try {
+      return toRecord(await this.client.get(id));
+    } catch (err: any) {
+      // A missing id is a 404, and one the API cannot parse a 400. Both mean
+      // there is no such memory; anything else is the service failing.
+      if (err?.errorCode === 'HTTP_404' || err?.errorCode === 'HTTP_400') return undefined;
+      throw err;
+    }
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.client.delete(id);
+  }
 }
 
 /** Search/getAll filters are sent verbatim, so they must be snake_case. */
@@ -103,6 +118,8 @@ function toRecord(memory: any): MemoryRecord {
     // Both spellings: the hosted client returns camelCase on some routes and
     // the API's own snake_case on others.
     ...((memory.runId ?? memory.run_id) && { runId: memory.runId ?? memory.run_id }),
+    ...((memory.userId ?? memory.user_id) && { userId: memory.userId ?? memory.user_id }),
+    ...((memory.agentId ?? memory.agent_id) && { agentId: memory.agentId ?? memory.agent_id }),
     ...(memory.metadata && { metadata: memory.metadata }),
   };
 }

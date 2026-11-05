@@ -39,15 +39,23 @@ export class Knowledge {
    * which is the right behaviour for a conversation and the wrong one for a
    * claim that has already been written, validated and cited. A paraphrase of
    * an invariant is not the invariant.
+   *
+   * Each claim comes back with the id the store gave it, when the store says,
+   * so the writer can take one back without listing the scope to find it.
    */
   async add(claims: readonly Claim[], scope: Scope): Promise<Claim[]> {
     const written: Claim[] = [];
     for (const claim of claims) {
-      await this._store.add([{ role: 'user', content: claim.text() }], scope.for(this._config), {
+      const records = await this._store.add([{ role: 'user', content: claim.text() }], scope.for(this._config), {
         infer: false,
         metadata: claim.metadata(),
       });
-      written.push(claim);
+      const id = records.length === 1 ? records[0]!.id : undefined;
+      written.push(
+        id
+          ? Claim.fromRecord({ id, memory: claim.text(), metadata: claim.metadata(), ...(scope.id && { runId: scope.id }) })!
+          : claim,
+      );
     }
     return written;
   }
@@ -80,6 +88,37 @@ export class Knowledge {
   /** Forgets one scope. Returns how many records went, claims or not. */
   async clear(scope: Scope): Promise<number> {
     return this._store.clear(scope.for(this._config));
+  }
+
+  /**
+   * Takes back claims by id, and returns what was taken.
+   *
+   * Every id is checked before anything is deleted: it must be a claim, and
+   * one stored under this scope for this user and agent. The delete underneath
+   * is by id alone, so this check is what keeps `context remove` inside the
+   * repository it was run in. One bad id refuses the lot, so a typo never
+   * leaves half a retraction done.
+   */
+  async remove(ids: readonly string[], scope: Scope): Promise<Claim[]> {
+    const owner = scope.for(this._config);
+    const found: Claim[] = [];
+    const problems: string[] = [];
+    for (const id of new Set(ids)) {
+      const record = await this._store.get(id);
+      const claim = record && Claim.fromRecord(record);
+      if (!record || record.userId !== owner.userId || record.agentId !== owner.agentId) {
+        problems.push(`no claim ${id}`);
+      } else if (!claim) {
+        problems.push(`${id} is a memory, not a claim`);
+      } else if (record.runId !== owner.runId) {
+        problems.push(`${id} is a claim about ${record.runId ?? 'user'}, not ${scope}`);
+      } else {
+        found.push(claim);
+      }
+    }
+    if (problems.length) throw new Error(`Nothing removed: ${problems.join('; ')}.`);
+    for (const claim of found) await this._store.delete(claim.id!);
+    return found;
   }
 
   /** Records that are claims, in the order the store returned them. */

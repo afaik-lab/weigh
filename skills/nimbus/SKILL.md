@@ -16,7 +16,7 @@ If something you need cannot be done with a nimbus command, stop and tell the us
 missing. Do not work around it.
 
 **Not this skill's job.** Writing repository claims (`nimbus context add`) belongs to the
-priming skill. Never run `nimbus context add`, `context clear`, `memory clear`, or anything
+priming skill. Never run `nimbus context add`, `context remove`, `context clear`, `memory clear`, or anything
 with `--yes`.
 
 ## Settings

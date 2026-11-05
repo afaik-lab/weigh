@@ -156,6 +156,35 @@ describe('oss adapter round-trip (requires Qdrant)', () => {
     expect(await store.list(ada)).toHaveLength(0);
   });
 
+  ifQdrant('get finds one memory by id and says who it belongs to', async () => {
+    // What `context remove` checks before it deletes: the delete is by id
+    // alone, so the owner fields are the only thing keeping it in scope.
+    const store = storeFor('get');
+    const scoped: MemoryScope = { ...ada, runId: 'repo:app-1234' };
+    const [written] = await store.add([{ role: 'assistant', content: 'one class per file' }], scoped, { infer: false });
+
+    const found = await store.get(written!.id);
+    expect(found).toMatchObject({ id: written!.id, memory: 'one class per file', userId: 'ada', agentId: 'nimbus', runId: 'repo:app-1234' });
+  });
+
+  ifQdrant('get answers nothing for an id that is not there, or could not be', async () => {
+    const store = storeFor('get-missing');
+    await store.add([{ role: 'assistant', content: 'something, so the collection exists' }], ada, { infer: false });
+    expect(await store.get('00000000-0000-0000-0000-000000000000')).toBeUndefined();
+    // Qdrant answers an id it cannot parse with a 400, not a miss.
+    expect(await store.get('not-an-id')).toBeUndefined();
+  });
+
+  ifQdrant('delete removes one memory and leaves the one beside it', async () => {
+    const store = storeFor('delete-one');
+    const [wrong] = await store.add([{ role: 'assistant', content: 'a wrong claim' }], ada, { infer: false });
+    await store.add([{ role: 'assistant', content: 'a right claim' }], ada, { infer: false });
+
+    await store.delete(wrong!.id);
+    expect((await store.list(ada)).map((m) => m.memory)).toEqual(['a right claim']);
+    expect(await store.get(wrong!.id)).toBeUndefined();
+  });
+
   ifQdrant('memories outlive the process that wrote them', async () => {
     await storeFor('durable').add([{ role: 'assistant', content: 'persisted in qdrant' }], ada, { infer: false });
     // A fresh store against the same collection — this is the "long-term" part.

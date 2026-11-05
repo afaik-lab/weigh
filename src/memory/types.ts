@@ -43,6 +43,12 @@ export interface MemoryRecord {
   score?: number;
   createdAt?: string;
   runId?: string;
+  /**
+   * Who it belongs to, on a record fetched by id. A read filtered by scope
+   * already knows, so only `get` fills these in.
+   */
+  userId?: string;
+  agentId?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -87,6 +93,21 @@ export interface MemoryStore {
 
   /** Delete every memory in scope. Returns how many were removed, when known. */
   clear(scope: MemoryScope, options?: { runId?: string }): Promise<number>;
+
+  /**
+   * One memory by its id, with who it belongs to, or nothing when there is
+   * no such memory. Not filtered by scope: an id names one record wherever
+   * it lives, and the owner fields are how a caller checks where that is.
+   */
+  get(id: string): Promise<MemoryRecord | undefined>;
+
+  /**
+   * Deletes one memory by its id.
+   *
+   * Unscoped, like `get`, so it is only safe behind a check of who the
+   * record belongs to. `Knowledge.remove` is that check, and the only caller.
+   */
+  delete(id: string): Promise<void>;
 }
 
 /** Renders recalled memories into the block injected above the system prompt. */

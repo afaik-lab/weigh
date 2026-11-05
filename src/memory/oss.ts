@@ -194,7 +194,28 @@ export class OssMemoryStore implements MemoryStore {
       return existing.length;
     });
   }
+
+  async get(id: string): Promise<MemoryRecord | undefined> {
+    // Qdrant keys a point by UUID or by integer, and answers anything else
+    // with a 400 rather than "not found". An id it cannot hold is not in it.
+    if (!POINT_ID.test(id)) return undefined;
+    return this.guard(async () => {
+      const memory = await this.client();
+      const item = await memory.get(id);
+      return item ? toRecord(item) : undefined;
+    });
+  }
+
+  async delete(id: string): Promise<void> {
+    return this.guard(async () => {
+      const memory = await this.client();
+      await memory.delete(id);
+    });
+  }
 }
+
+/** What Qdrant accepts as a point id: a UUID, or an unsigned integer. */
+const POINT_ID = /^(?:[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}|\d+)$/i;
 
 /** OSS SearchFilters are snake_case, matching the hosted platform's. */
 function scopeFilters(scope: MemoryScope, runId?: string): Record<string, string> {
@@ -212,6 +233,9 @@ function toRecord(item: any): MemoryRecord {
   // without the scope it was stored under, which is the one field that says
   // whether a claim belongs to a repository or holds everywhere.
   const runId = item.run_id ?? item.runId ?? item.metadata?.run_id ?? item.metadata?.runId;
+  // Lifted out the same way, and only by `get`: a filtered read leaves them off.
+  const userId = item.user_id ?? item.userId;
+  const agentId = item.agent_id ?? item.agentId;
   return {
     id: item.id,
     memory: item.memory ?? '',
@@ -220,6 +244,8 @@ function toRecord(item: any): MemoryRecord {
       createdAt: new Date(item.createdAt).toISOString(),
     }),
     ...(runId && { runId }),
+    ...(userId && { userId }),
+    ...(agentId && { agentId }),
     ...(item.metadata && { metadata: item.metadata }),
   };
 }

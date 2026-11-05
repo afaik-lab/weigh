@@ -69,6 +69,10 @@ function fake(
     async clear() {
       return 0;
     },
+    async get() {
+      return undefined;
+    },
+    async delete() {},
   };
   return { promotion: new Promotion(new Knowledge(store, loadConfig()), onWarn), writes };
 }
@@ -171,6 +175,10 @@ describe('writing what a ruling teaches', () => {
       async clear() {
         return 0;
       },
+      async get() {
+        return undefined;
+      },
+      async delete() {},
     };
     const promotion = new Promotion(new Knowledge(store, loadConfig()), (message) => warnings.push(message));
 

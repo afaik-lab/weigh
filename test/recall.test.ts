@@ -90,6 +90,10 @@ function fake(options: {
     async clear() {
       return 0;
     },
+    async get() {
+      return undefined;
+    },
+    async delete() {},
   };
   return { knowledge: new Knowledge(store, loadConfig()), reads };
 }

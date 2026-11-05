@@ -35,6 +35,7 @@ Ships as an npm package and runs on **node 22+**. Developed with bun.
 - [Memory](#memory)
   - [Backends](#backends)
 - [Repository context](#repository-context)
+  - [Taking a claim back](#taking-a-claim-back)
   - [What reaches a review](#what-reaches-a-review)
 - [Configuration](#configuration)
   - [A shared config for the repository](#a-shared-config-for-the-repository)
@@ -788,6 +789,7 @@ JSON
 
 nimbus context list                      # what is remembered about this repository
 nimbus context search "how is auth done?"
+nimbus context remove <id>               # take back one claim, by the id list prints
 nimbus context clear --yes               # forget this repository, and only this one
 ```
 
@@ -814,6 +816,28 @@ something a review can read or verify.
 This is also the seam the priming skill is written against — an agent that explores an
 unfamiliar repository and writes what it finds through this CLI. One writer, one schema, one
 place a malformed claim is refused.
+
+### Taking a claim back
+
+`context remove <id> [<id>…]` deletes single claims and leaves the rest of the repository.
+`context list` prints each claim's id, and `context add --json` returns the ids it wrote, so a
+writer that got one wrong can take it back at once. Before this the only way back was
+`context clear`, which forgets every right claim along with the wrong one.
+
+Each id is checked before anything is deleted. It must be a repository claim, not one of the general
+notes nimbus keeps about you from `nimbus -p` sessions, and it must be about this repository: a claim about another one is refused, and the
+error says which repository it is about. One bad id refuses the whole command, so a typo never
+leaves half a retraction done.
+
+It takes no `--yes`, because an id points at one claim on purpose. What was removed is printed
+whole, and `--json` prints it in the shape `context add` reads, so undoing a removal is one
+pipe:
+
+```bash
+nimbus context remove <id> --json | jq '.removed' | nimbus context add
+```
+
+The claim comes back with a new id and its original provenance.
 
 ### What reaches a review
 

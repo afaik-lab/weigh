@@ -177,6 +177,10 @@ describe('the typed way in and out of the store', () => {
         calls.push({ method: 'clear', scope, args: [] });
         return records.length;
       },
+      async get() {
+        return undefined;
+      },
+      async delete() {},
     };
     return { knowledge: new Knowledge(store, loadConfig()), calls };
   }
@@ -212,5 +216,137 @@ describe('the typed way in and out of the store', () => {
     const listed = await knowledge.list(Scope.repo('/code/app'));
     expect(listed).toHaveLength(1);
     expect(listed[0]!.statement).toBe(claim.statement);
+  });
+});
+
+describe('taking a claim back', () => {
+  const config = loadConfig();
+  const here = Scope.repo('/code/app');
+  const owner = here.for(config);
+
+  /** A stored claim as `get` returns it: with who it belongs to. */
+  function stored(id: string, over: Partial<MemoryRecord> = {}): MemoryRecord {
+    const parsed = Claim.parse(claim);
+    return {
+      id,
+      memory: parsed.text(),
+      metadata: parsed.metadata(),
+      userId: owner.userId,
+      agentId: owner.agentId,
+      runId: here.id!,
+      ...over,
+    };
+  }
+
+  /** `written` is what the store answers an add with. */
+  function store(records: MemoryRecord[], written: MemoryRecord[] = []) {
+    const deleted: string[] = [];
+    const memory: MemoryStore = {
+      backend: 'oss',
+      enabled: true,
+      async search() {
+        return [];
+      },
+      async add() {
+        return written;
+      },
+      async list() {
+        return records;
+      },
+      async clear() {
+        return 0;
+      },
+      async get(id: string) {
+        return records.find((one) => one.id === id);
+      },
+      async delete(id: string) {
+        deleted.push(id);
+      },
+    };
+    return { knowledge: new Knowledge(memory, config), deleted };
+  }
+
+  test('removes one claim and leaves the rest of the repository', async () => {
+    const { knowledge, deleted } = store([stored('c1'), stored('c2')]);
+    const removed = await knowledge.remove(['c1'], here);
+    expect(deleted).toEqual(['c1']);
+    expect(removed.map((one) => one.id)).toEqual(['c1']);
+    expect(removed[0]!.statement).toBe(claim.statement);
+  });
+
+  test('what was removed can be written back as it was', async () => {
+    // The undo is a pipe: `remove --json` prints claims in the shape `add`
+    // reads, and the id and score it carries are not part of that shape.
+    const { knowledge } = store([stored('c1')]);
+    const [removed] = await knowledge.remove(['c1'], here);
+    const again = Claim.parse(JSON.parse(JSON.stringify(removed!.toJSON())));
+    expect(again.metadata()).toEqual(removed!.metadata());
+  });
+
+  test('an id that is not there removes nothing', async () => {
+    const { knowledge, deleted } = store([stored('c1')]);
+    await expect(knowledge.remove(['nope'], here)).rejects.toThrow(/Nothing removed: no claim nope/);
+    expect(deleted).toEqual([]);
+  });
+
+  test('one bad id refuses the lot, so a retraction is never half done', async () => {
+    const { knowledge, deleted } = store([stored('c1')]);
+    await expect(knowledge.remove(['c1', 'nope'], here)).rejects.toThrow(/no claim nope/);
+    expect(deleted).toEqual([]);
+  });
+
+  test('a claim about another repository is refused, and says which one it is about', async () => {
+    // The delete underneath is by id alone. This is what keeps a remove run
+    // in one checkout from reaching into another repository's claims.
+    const elsewhere = Scope.repo('/code/other').id!;
+    const { knowledge, deleted } = store([stored('c1', { runId: elsewhere })]);
+    await expect(knowledge.remove(['c1'], here)).rejects.toThrow(`c1 is a claim about ${elsewhere}, not ${here}`);
+    expect(deleted).toEqual([]);
+  });
+
+  test('a claim that holds everywhere is not this repository\'s to remove', async () => {
+    const { runId: _, ...unscoped } = stored('c1');
+    const { knowledge, deleted } = store([unscoped]);
+    await expect(knowledge.remove(['c1'], here)).rejects.toThrow(/c1 is a claim about user/);
+    expect(deleted).toEqual([]);
+  });
+
+  test("another user's or another agent's record is not there at all", async () => {
+    const { knowledge, deleted } = store([stored('c1', { userId: 'grace' }), stored('c2', { agentId: 'other' })]);
+    await expect(knowledge.remove(['c1'], here)).rejects.toThrow(/no claim c1/);
+    await expect(knowledge.remove(['c2'], here)).rejects.toThrow(/no claim c2/);
+    expect(deleted).toEqual([]);
+  });
+
+  test('a memory the prompt path wrote is not a claim, and is left alone', async () => {
+    const { knowledge, deleted } = store([stored('m1', { memory: 'prefers short commits', metadata: {} })]);
+    await expect(knowledge.remove(['m1'], here)).rejects.toThrow(/m1 is a memory, not a claim/);
+    expect(deleted).toEqual([]);
+  });
+
+  test('an id named twice is removed once', async () => {
+    const { knowledge, deleted } = store([stored('c1')]);
+    await knowledge.remove(['c1', 'c1'], here);
+    expect(deleted).toEqual(['c1']);
+  });
+
+  test('a claim written comes back with the id the store gave it', async () => {
+    // So the writer that got one wrong can take it back without listing the
+    // repository to find it.
+    const { knowledge } = store([], [{ id: 'new-1', memory: 'x' }]);
+    const [added] = await knowledge.add([Claim.parse(claim)], here);
+    expect(added!.toJSON()).toMatchObject({ id: 'new-1', kind: 'invariant', statement: claim.statement });
+  });
+
+  test('a store that gives no id back still writes the claim', async () => {
+    const { knowledge } = store([]);
+    const [added] = await knowledge.add([Claim.parse(claim)], here);
+    expect(added!.id).toBeUndefined();
+    expect(added!.statement).toBe(claim.statement);
+  });
+
+  test('the listing shows each claim\'s id, so a person can name the one to remove', () => {
+    const read = Claim.fromRecord(stored('c1'))!;
+    expect(read.describe()).toContain('id c1');
   });
 });

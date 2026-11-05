@@ -38,6 +38,10 @@ export class NullMemoryStore implements MemoryStore {
   async clear(): Promise<number> {
     return 0;
   }
+  async get(): Promise<MemoryRecord | undefined> {
+    return undefined;
+  }
+  async delete(): Promise<void> {}
 }
 
 export function defaultUserId(): string {

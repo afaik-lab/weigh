@@ -47,6 +47,14 @@ class FakeMemoryStore implements MemoryStore {
     this.records = [];
     return n;
   }
+  async get(id: string): Promise<MemoryRecord | undefined> {
+    this.calls.push({ method: 'get', args: [id] });
+    return this.records.find((r) => r.id === id);
+  }
+  async delete(id: string): Promise<void> {
+    this.calls.push({ method: 'delete', args: [id] });
+    this.records = this.records.filter((r) => r.id !== id);
+  }
 }
 
 const MEMORY_ENV = [
