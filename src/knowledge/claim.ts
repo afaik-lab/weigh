@@ -60,8 +60,12 @@ export class Claim {
    * Throws rather than coercing: this is the one gate between a priming agent
    * and the store, and a claim that is wrong about its own shape is the kind of
    * thing that is only noticed months later, in a review that reads strangely.
+   *
+   * `head` is the commit the repository was at when the claim was written,
+   * used when the writer names none. It is what tells a claim that went stale
+   * from one that never held: the code it cites can be read at that commit.
    */
-  static parse(data: unknown, now: Date = new Date()): Claim {
+  static parse(data: unknown, now: Date = new Date(), head?: string): Claim {
     const parsed = claimInputSchema.safeParse(data);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -77,7 +81,7 @@ export class Claim {
       confidence ?? ASSUMED,
       provenance?.source ?? 'priming',
       provenance?.at ?? now.toISOString(),
-      provenance?.commit,
+      provenance?.commit ?? head,
     );
   }
 

@@ -74,7 +74,8 @@ export async function runContextCommand(
       }
       let claims: Claim[];
       try {
-        claims = (Array.isArray(data) ? data : [data]).map((one) => Claim.parse(one));
+        const now = new Date();
+        claims = (Array.isArray(data) ? data : [data]).map((one) => Claim.parse(one, now, target.head ?? undefined));
       } catch (err: any) {
         return fail(err?.message ?? String(err));
       }

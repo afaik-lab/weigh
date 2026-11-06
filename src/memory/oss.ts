@@ -169,9 +169,13 @@ export class OssMemoryStore implements MemoryStore {
   async list(scope: MemoryScope, options: ListOptions = {}): Promise<MemoryRecord[]> {
     return this.guard(async () => {
       const memory = await this.client();
+      // Without a topK, mem0 returns the first 20 and says nothing, and it has
+      // no paging to ask for the rest. So "no limit" is asked for as a ceiling
+      // no scope comes near: a list that is quietly short reads as "that is
+      // everything", and recall reads a branch's thread through here in full.
       const result = await memory.getAll({
         filters: scopeFilters(scope, options.runId ?? scope.runId),
-        ...(options.limit !== undefined && { topK: options.limit }),
+        topK: options.limit ?? EVERYTHING,
       });
       return (result?.results ?? []).map(toRecord);
     });
@@ -213,6 +217,9 @@ export class OssMemoryStore implements MemoryStore {
     });
   }
 }
+
+/** What "no limit" asks mem0 for. */
+const EVERYTHING = 10_000;
 
 /** What Qdrant accepts as a point id: a UUID, or an unsigned integer. */
 const POINT_ID = /^(?:[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}|\d+)$/i;

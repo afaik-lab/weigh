@@ -46,7 +46,15 @@ describe('a claim', () => {
     expect(parsed.at).toBe('2026-10-20T10:00:00.000Z');
   });
 
-  test('refuses one that cites nothing', () => {
+  test('is stamped with the commit it was written at, unless the writer named one', () => {
+    // What tells a claim that went stale from one that never held: the code it
+    // cites can be read at that commit.
+    expect(Claim.parse(claim, new Date(), 'abc123').commit).toBe('abc123');
+    expect(Claim.parse({ ...claim, provenance: { commit: 'def456' } }, new Date(), 'abc123').commit).toBe('def456');
+    expect(Claim.parse(claim).commit).toBeUndefined();
+  });
+
+    test('refuses one that cites nothing', () => {
     // The guard the whole design rests on: context goes stale silently, and a
     // claim nobody can check is worse than no context at all.
     expect(() => Claim.parse({ ...claim, evidence: [] })).toThrow(/context claim/);

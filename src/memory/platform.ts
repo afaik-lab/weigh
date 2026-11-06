@@ -60,12 +60,26 @@ export class PlatformMemoryStore implements MemoryStore {
     return (written ?? []).filter((m: any) => m.event !== 'NOOP').map(toRecord);
   }
 
+  /**
+   * One page when a limit is given, and every page when not.
+   *
+   * The API pages its answer, so a single call with no page size returns the
+   * first page alone. A list that is quietly short reads as "that is
+   * everything", and recall reads a branch's thread through here in full.
+   */
   async list(scope: MemoryScope, options: ListOptions = {}): Promise<MemoryRecord[]> {
-    const response = await this.client.getAll({
-      filters: scopeFilters(scope, options.runId ?? scope.runId),
-      ...(options.limit !== undefined && { pageSize: options.limit }),
-    });
-    return (response?.results ?? []).map(toRecord);
+    const filters = scopeFilters(scope, options.runId ?? scope.runId);
+    if (options.limit !== undefined) {
+      const response = await this.client.getAll({ filters, pageSize: options.limit });
+      return (response?.results ?? []).map(toRecord);
+    }
+    const records: MemoryRecord[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const response = await this.client.getAll({ filters, page, pageSize: PAGE_SIZE });
+      records.push(...(response?.results ?? []).map(toRecord));
+      if (!response?.next) break;
+    }
+    return records;
   }
 
   async clear(scope: MemoryScope, options: { runId?: string } = {}): Promise<number> {
@@ -98,6 +112,10 @@ export class PlatformMemoryStore implements MemoryStore {
     await this.client.delete(id);
   }
 }
+
+/** Memories per page when listing everything, and how many pages at most. */
+const PAGE_SIZE = 100;
+const MAX_PAGES = 100;
 
 /** Search/getAll filters are sent verbatim, so they must be snake_case. */
 function scopeFilters(scope: MemoryScope, runId?: string): Record<string, string> {

@@ -32,6 +32,8 @@ Ships as an npm package and runs on **node 22+**. Developed with bun.
   - [Not every "no" means the same thing](#not-every-no-means-the-same-thing)
   - [What a ruling teaches](#what-a-ruling-teaches)
 - [Driving it from Claude Code](#driving-it-from-claude-code)
+  - [Priming a repository](#priming-a-repository)
+  - [Plugin settings](#plugin-settings)
 - [Memory](#memory)
   - [Backends](#backends)
 - [Repository context](#repository-context)
@@ -671,12 +673,47 @@ live in one repository so they move in one commit — which is why `plugin.json`
 package's version, and a test holds them equal. A release that adds a command a skill names
 has to bump that version, or the check cannot see the gap.
 
+### Priming a repository
+
+The plugin's second skill, `/nimbus:prime`, writes what nimbus should know about a repository
+before it reviews a change there. It explores the repository read-only — docs, manifests,
+lint and CI config, typical modules, and `git log` for where the churn and the fixes are —
+and drafts 10 to 25 [claims](#repository-context), each citing the lines it read. It shows
+you the draft and writes only what you agree to, through `nimbus context add`. Then it runs
+`nimbus context recall` so you can see which claims reach the current branch.
+
+```text
+/nimbus:prime                    # the whole repository
+/nimbus:prime the api package    # one part of it
+```
+
+Three things keep a wrong claim from spreading:
+
+- It only runs when you type it. Claude does not start it on its own, because what it writes
+  outlasts the conversation.
+- It never makes a rule of the house (`applies: ["*"]`, read by every review) on its own
+  evidence. It proposes those separately, and only your yes makes one.
+- A claim you disagree with later is one `nimbus context remove <id>` away, and the skill
+  does that when you tell it which.
+
+Run it again later to improve what it wrote. A second run checks the claims already held
+before it explores: `git log` against the commit each claim was written at shows whose cited
+files changed, and only those are read again. It sorts each into *holds*, *moved* (still true,
+new evidence), *wrong* or *duplicate*, and shows the changes beside any new claims. Nothing is
+written or removed until you agree. It writes replacements before removing the old claims, so
+a failure never leaves the repository knowing less. It never rewords a claim a person wrote
+through `nimbus answer`; it can only propose removing one.
+
+It needs nimbus 0.3.0 or newer and working memory; it checks both with `nimbus doctor` first.
+
+### Plugin settings
+
 On enable the plugin asks for three optional settings — a default repository, your `-u`
-identity, and a memory backend — so the skill carries no path from anyone's machine.
+identity, and a memory backend — so neither skill carries a path from anyone's machine.
 `claude plugin configure nimbus` changes them later.
 
-The skill talks to nimbus only through the CLI: never `~/.nimbus`, the ledger, or the store.
-Anything it needs that the CLI cannot do is a change to nimbus, not a workaround in the skill.
+Both skills talk to nimbus only through the CLI: never `~/.nimbus`, the ledger, or the store.
+Anything a skill needs that the CLI cannot do is a change to nimbus, not a workaround in the skill.
 
 ## Memory
 
@@ -802,6 +839,10 @@ One claim or an array of them, on stdin. Five kinds — `architecture`, `convent
 | `evidence` | **required.** Where it can be checked: `path`, or `path:12-40` |
 | `applies` | globs this claim governs, or `["*"]` for a rule of the house. Optional |
 | `confidence` | 0 to 1; `0.7` when a writer offers none |
+
+Each claim is stamped with the commit the repository was at when it was written, unless the
+writer names one in `provenance.commit`. That is what tells a claim that went stale apart from
+one that never held: the lines it cites can be read at that commit.
 
 Evidence is required because context goes stale silently, and an agent confidently describing an
 architecture that was refactored away is worse than one with no context at all. A claim nobody
@@ -1053,6 +1094,7 @@ src/
                   and refuses anything that lands outside it.
 .claude-plugin/       the Claude Code plugin manifest, and the marketplace that lists it
 skills/nimbus/        the skill that runs a review and records rulings on it
+skills/prime/         the skill that explores a repository and writes claims about it
 dist/                 built output — the published artifact, `bun run build`
 test/
   agent.test.ts       tools, config, sessions, retention, credential isolation

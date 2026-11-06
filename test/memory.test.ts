@@ -288,7 +288,22 @@ describe('platform adapter wire format', () => {
     expect(options.pageSize).toBe(10);
   });
 
-  test('clear always passes a scope, since deleteAll refuses an unfiltered call', async () => {
+  test('list with no limit reads every page, not just the first', async () => {
+    // The API pages its answer. Reading one page and stopping made a long
+    // scope look shorter than it is, with nothing to say so.
+    const { store, calls } = storeWithFakeClient();
+    const pages = [
+      { results: [{ id: 'a', memory: 'one' }], next: 'page-2' },
+      { results: [{ id: 'b', memory: 'two' }], next: null },
+    ];
+    (store as any).client.getAll = async (...args: any[]) => (calls.push({ method: 'getAll', args }), pages.shift());
+
+    const records = await store.list(SCOPE);
+    expect(records.map((r) => r.id)).toEqual(['a', 'b']);
+    expect(calls.map((c) => c.args[0].page)).toEqual([1, 2]);
+  });
+
+    test('clear always passes a scope, since deleteAll refuses an unfiltered call', async () => {
     const { store, calls } = storeWithFakeClient();
     await store.clear(SCOPE);
 

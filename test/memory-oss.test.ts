@@ -185,7 +185,18 @@ describe('oss adapter round-trip (requires Qdrant)', () => {
     expect(await store.get(wrong!.id)).toBeUndefined();
   });
 
-  ifQdrant('memories outlive the process that wrote them', async () => {
+  ifQdrant('list with no limit returns everything, not the first twenty', async () => {
+    // mem0 stops at 20 when it is not told otherwise, and says nothing. The
+    // first priming run wrote 24 claims and `context list` showed 20.
+    const store = storeFor('list-all');
+    for (let i = 0; i < 25; i++) {
+      await store.add([{ role: 'assistant', content: `fact ${i}` }], ada, { infer: false });
+    }
+    expect(await store.list(ada)).toHaveLength(25);
+    expect(await store.list(ada, { limit: 5 })).toHaveLength(5);
+  });
+
+    ifQdrant('memories outlive the process that wrote them', async () => {
     await storeFor('durable').add([{ role: 'assistant', content: 'persisted in qdrant' }], ada, { infer: false });
     // A fresh store against the same collection — this is the "long-term" part.
     const reopened = await storeFor('durable').list(ada);
