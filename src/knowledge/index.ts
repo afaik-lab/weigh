@@ -12,6 +12,7 @@
  * held to. `Recall` is how claims find their way to a change — four mechanisms
  * over three scopes — `KnowledgeBlock` is one labelled group of what it found,
  * and `Recalled` is the whole of it, budgeted and rendered for the prompt.
+ * `Novelty` keeps a claim the repository already holds from being written again.
  */
 export { KINDS, SOURCES, claimInputSchema, claimMetadataSchema } from './schema.js';
 export type { ClaimInput, ClaimMetadata, ClaimSource, Kind } from './schema.js';
@@ -23,6 +24,8 @@ export { RecalledClaim } from './recalled-claim.js';
 export type { Mechanism } from './recalled-claim.js';
 export { Recalled } from './recalled.js';
 export { Recall } from './recall.js';
+export { Novelty } from './novelty.js';
+export type { SkipReason, Skipped } from './novelty.js';
 export { Staleness } from './staleness.js';
 export type { StaleClaim, StaleReason } from './staleness.js';
 export type { ChangeUnderReview, RecallLimits } from './recall.js';

@@ -120,6 +120,7 @@ try {
       'dry-run': { type: 'boolean', default: false },
       stale: { type: 'boolean', default: false },
       path: { type: 'string' },
+      'if-new': { type: 'boolean', default: false },
       'no-progress': { type: 'boolean', default: false },
       'max-steps': { type: 'string' },
       'max-cost': { type: 'string' },
@@ -233,6 +234,9 @@ Memory options:
                             files changed since they last held
       --path <prefix>       For nimbus context list: only claims about this part
                             of the repository (relative to its root)
+      --if-new              For nimbus context add: skip a claim the repository
+                            already holds, and hold back one that reads closely
+                            like a held claim (knowledge.similar)
   -y, --yes                 Confirm a destructive command
 
 Session options:
@@ -263,6 +267,7 @@ Examples:
   nimbus context recall --base main
   nimbus context remove 3f2a9c1e-…   (an id from context list)
   nimbus context list --stale --path apps/api --limit 30
+  nimbus context add --if-new < claims.json
   nimbus show --json | jq '.findings[] | .title'
   nimbus answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
   nimbus answer "#1 is incorrect, the guard is at src/cart.ts:40"
@@ -340,6 +345,8 @@ if (isContextCommand) {
       // changed since they last held.
       ...(values.stale && { stale: true }),
       ...(values.path !== undefined && { path: String(values.path) }),
+      // `add` writing only what the repository does not hold yet.
+      ...(values['if-new'] && { ifNew: true }),
       yes: Boolean(values.yes),
       ...(input !== undefined && { input }),
     });

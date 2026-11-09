@@ -38,6 +38,7 @@ Ships as an npm package and runs on **node 22+**. Developed with bun.
 - [Memory](#memory)
   - [Backends](#backends)
 - [Repository context](#repository-context)
+  - [Writing only what is new](#writing-only-what-is-new)
   - [Keeping claims current](#keeping-claims-current)
   - [Taking a claim back](#taking-a-claim-back)
   - [What reaches a review](#what-reaches-a-review)
@@ -708,7 +709,7 @@ the repository knowing less, and confirms the ones that hold so the next run ski
 never rewords a claim a person wrote through `nimbus answer`; it can only propose removing
 one.
 
-It needs nimbus 0.4.0 or newer and working memory; it checks both with `nimbus doctor` first.
+It needs nimbus 0.5.0 or newer and working memory; it checks both with `nimbus doctor` first.
 
 ### Adding one claim
 
@@ -848,6 +849,7 @@ nimbus context add --repo ~/code/app <<'JSON'
   "confidence": 0.9 }
 JSON
 
+nimbus context add --if-new < claims.json # write only what is not held already
 nimbus context list                      # what is remembered about this repository
 nimbus context search "how is auth done?"
 nimbus context remove <id>               # take back one claim, by the id list prints
@@ -882,6 +884,42 @@ something a review can read or verify.
 This is also the seam the priming skill is written against — an agent that explores an
 unfamiliar repository and writes what it finds through this CLI. One writer, one schema, one
 place a malformed claim is refused.
+
+### Writing only what is new
+
+`context add` writes whatever it is handed, and a claim written twice is recalled twice and
+paid for twice in every review it reaches. `--if-new` checks each claim first:
+
+- **The same sentence is skipped.** Case, spacing and a closing full stop do not make it new,
+  and neither does filing it under another kind. A sentence repeated within one batch is
+  written once.
+- **The same fact in other words is held back.** A claim whose meaning is close to a held
+  one, at `knowledge.similar` (0.75) or above, is not written. The reply names the held claim
+  and how close it is, so a person or the writing skill decides; write it again without
+  `--if-new` if it is a different fact.
+
+```text
+$ nimbus context add --if-new < claims.json
+Remembered 1 claim about repo:app-1f2e3d4c.
+Skipped 2:
+• Each file holds a single class named after it
+  close to c71e8035-… (similarity 0.843): "One class per file, named after the class, …"
+• The review is read-only: a PreToolUse hook confines every tool call to the workspace root
+  repeated earlier in this batch
+```
+
+With `--json`, the reply has `skipped` beside `added`: each entry is the `claim`, a `reason`
+(`held`, `repeated` or `similar`) and the `match`. The check reads before anything is written,
+so a store that fails it writes nothing.
+
+The floor is measured, not judged. On this repository's own claims, reworded duplicates came in
+at 0.79 – 0.89 and related but different claims at 0.71 – 0.74. That is close, which is why a
+match above the floor is held back for a decision rather than dropped. Closeness is the vector
+similarity alone, not mem0's search score, which blends in keyword matches and is scaled by
+what else the search found — the same pair scored 0.92 in one store and 0.49 in another.
+
+`/nimbus:prime` and `/nimbus:claim` write new claims with `--if-new`, and replacements without
+it, since a replacement reads like the claim it replaces on purpose.
 
 ### Keeping claims current
 
@@ -1026,6 +1064,7 @@ nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixe
 | `NIMBUS_KNOWLEDGE_USER_CAP` | `5` — claims listed from user scope |
 | `NIMBUS_KNOWLEDGE_SCAN` | `200` — repository claims read to find house rules and glob matches |
 | `NIMBUS_KNOWLEDGE_BUDGET` | `8000` — characters of claims to inline |
+| `NIMBUS_KNOWLEDGE_SIMILAR` | `0.75` — similarity at which `context add --if-new` holds a claim back as a likely duplicate; `1` checks exact repeats only |
 | `NIMBUS_CONTINUATION` | `1` — set `0` to review every run fresh, carrying no findings from the last one |
 | `NIMBUS_REFUTE` | `0` — set `1` to put every review's findings to a refute pass; `--no-refute` skips it for one run |
 | `NIMBUS_SESSIONS` | `1` — set `0` to stop writing transcripts |

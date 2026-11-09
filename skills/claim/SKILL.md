@@ -68,7 +68,7 @@ nimbus doctor --json
 
 - **`command not found`**: nimbus is not installed. Tell the user to install it from a nimbus
   checkout with `bun install && bun run build && bun link`. Stop.
-- **`version` older than 0.4.0**, missing, or `unknown`: tell the user to update nimbus. Stop.
+- **`version` older than 0.5.0**, missing, or `unknown`: tell the user to update nimbus. Stop.
 - **A memory check not `ok`** (`memory`, `qdrant`, `ollama`, `embedder`, whichever appear):
   claims live in nimbus's memory. Show the check's `detail` and `fix`. Stop.
 
@@ -135,10 +135,11 @@ If the user changes the claim, show it again before writing. If they say no, dro
 
 ## 5. Write it
 
-Only after the user's yes, in one call:
+Only after the user's yes, in one call, with `--if-new` so a claim step 3 missed is still
+not written twice:
 
 ```bash
-nimbus context add --json <<'JSON'
+nimbus context add --if-new --json <<'JSON'
 [ { "kind": "…", "statement": "…", "evidence": ["…"], "applies": ["…"], "confidence": 0.85 } ]
 JSON
 ```
@@ -147,8 +148,13 @@ JSON
 - A refusal comes back as `{"type": "error", "message": …}` and writes nothing. The message
   names the field. Fix it, show the user what changed, and write it again.
 - Success returns `added`, with the claim's `id`.
+- If it comes back in `skipped` instead, nothing was written. `held`: nimbus already has that
+  sentence, as `match.id`; tell the user. `similar`: show the user the held claim's sentence
+  and id beside theirs, and ask whether it is the same fact. If it is not, write theirs again
+  without `--if-new`.
 
-When replacing an older claim (step 3), remove it only after the write succeeded:
+A **replacement** (step 3) is written without `--if-new`: it is meant to read like the claim it
+replaces, so the check would hold it back. Remove the old claim only after the write succeeded:
 
 ```bash
 nimbus context remove <old id> --json
@@ -161,14 +167,14 @@ Then tell the user, in one line, what was written and its id, and that
 
 User: `/nimbus:claim refunds never call Stripe directly, they go through RefundService`
 
-1. `nimbus doctor --json`: 0.4.0, memory ok.
+1. `nimbus doctor --json`: 0.5.0, memory ok.
 2. Grep for `stripe.refunds` finds one call, in `src/billing/refund.service.ts:22`, and
    `RefundService` is used by both refund controllers.
 3. `nimbus context search 'refunds go through RefundService' --limit 3 --json`: nothing close.
 4. Show: invariant · "Refunds reach Stripe only through RefundService; nothing else calls
    stripe.refunds" · cites `refund.service.ts:15-40` and the two controllers · applies
    `src/billing/**`. The user says yes.
-5. `nimbus context add --json`, then: "Written as 7c1e…; `nimbus context remove 7c1e…` takes it back."
+5. `nimbus context add --if-new --json`, then: "Written as 7c1e…; `nimbus context remove 7c1e…` takes it back."
 
 Mid-task, unprompted: the user explains that `legacy/` imports from `core/` on purpose, and
 that nothing new may import from `legacy/`. You finish the fix they asked for, then: "nimbus

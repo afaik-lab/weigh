@@ -40,7 +40,10 @@ export interface MemoryMessage {
 export interface MemoryRecord {
   id: string;
   memory: string;
+  /** Rank from a search. May blend similarity with keyword matches. */
   score?: number;
+  /** Similarity in meaning alone, from a search, when the backend reports it. */
+  similarity?: number;
   createdAt?: string;
   runId?: string;
   /**

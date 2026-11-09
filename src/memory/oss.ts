@@ -143,6 +143,11 @@ export class OssMemoryStore implements MemoryStore {
         ...(options.threshold !== undefined && {
           threshold: options.threshold,
         }),
+        // The score mem0 returns adds keyword and entity matches to the vector
+        // similarity and divides by the most those could sum to, so the same
+        // pair scores differently from one store to the next. `explain` hands
+        // back the similarity alone, which is what `threshold` filters on.
+        explain: true,
       });
       return (result?.results ?? []).map(toRecord);
     });
@@ -254,6 +259,7 @@ function toRecord(item: any): MemoryRecord {
     id: item.id,
     memory: item.memory ?? '',
     ...(item.score !== undefined && { score: item.score }),
+    ...(item.score_details?.semanticScore !== undefined && { similarity: item.score_details.semanticScore }),
     ...(item.createdAt && {
       createdAt: new Date(item.createdAt).toISOString(),
     }),

@@ -88,6 +88,8 @@ export interface KnowledgeSettings {
   scan: number;
   /** Characters of claims to inline. What does not fit is named, not dropped. */
   budget: number;
+  /** Similarity at which `context add --if-new` holds a claim back as a likely duplicate. */
+  similar: number;
 }
 
 export interface AgentConfig {
@@ -271,6 +273,12 @@ const DEFAULTS: AgentConfig = {
     // ~2k tokens. The diff's budget is a hundred times this, and rightly: the
     // change is what is being reviewed, and these are the notes in the margin.
     budget: 8_000,
+    // Measured on this repository's 30 claims, vector similarity of a
+    // statement against the held claim: reworded duplicates 0.79 – 0.89,
+    // related but different claims 0.71 – 0.74, unrelated 0.68 and below. Set
+    // nearer the related end, because a claim held back costs one question and
+    // a duplicate written costs every review that recalls it.
+    similar: 0.75,
   },
   memory: {
     enabled: true,

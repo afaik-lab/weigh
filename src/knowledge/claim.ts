@@ -54,6 +54,13 @@ export class Claim {
     readonly scope: string | undefined = undefined,
     /** When the claim was last found to still hold, and at which commit. */
     readonly verified: { commit: string; at: string } | undefined = undefined,
+    /**
+     * How close it is in meaning alone, on a claim that came back from a
+     * search, when the backend says. `score` may blend in keyword matches and
+     * is scaled by what else the search found, so it cannot be held to a fixed
+     * floor; this can.
+     */
+    readonly similarity: number | undefined = undefined,
   ) {}
 
   /**
@@ -112,6 +119,7 @@ export class Claim {
       record.score,
       record.runId,
       meta.verified,
+      record.similarity,
     );
   }
 
@@ -135,6 +143,7 @@ export class Claim {
       this.score,
       this.scope,
       { commit, at: now.toISOString() },
+      this.similarity,
     );
   }
 
@@ -294,6 +303,7 @@ export class Claim {
       provenance: { source: this.source, ...(this.commit && { commit: this.commit }), at: this.at },
       ...(this.verified && { verified: { ...this.verified } }),
       ...(this.score !== undefined && { score: this.score }),
+      ...(this.similarity !== undefined && { similarity: this.similarity }),
     };
   }
 

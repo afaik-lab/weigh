@@ -17,6 +17,7 @@ const LIMITS: KnowledgeSettings = {
   userCap: 5,
   scan: 200,
   budget: 8_000,
+  similar: 0.85,
 };
 
 function claim(statement: string, extra: Partial<Record<string, unknown>> = {}): Claim {

@@ -100,6 +100,8 @@ export const SETTINGS: readonly Setting[] = [
     describe: 'Repository claims read to find the house rules and the glob matches.' },
   { key: 'knowledge.budget', env: 'NIMBUS_KNOWLEDGE_BUDGET', type: 'number', positive: true,
     describe: 'Characters of claims to inline. What does not fit is named in the prompt.' },
+  { key: 'knowledge.similar', env: 'NIMBUS_KNOWLEDGE_SIMILAR', type: 'number',
+    describe: 'Similarity at which context add --if-new holds a claim back as a likely duplicate. 1 checks exact repeats only.' },
 
   // ── Memory ────────────────────────────────────────────────────────
   { key: 'memory.enabled', env: 'NIMBUS_MEMORY', type: 'boolean',

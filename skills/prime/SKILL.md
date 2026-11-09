@@ -52,7 +52,7 @@ nimbus doctor --json
 
 - **`command not found`**: nimbus is not installed. Tell the user to install it from a nimbus
   checkout with `bun install && bun run build && bun link`. Stop.
-- **`version` is older than 0.4.0**, missing, or `unknown`: tell the user to update nimbus.
+- **`version` is older than 0.5.0**, missing, or `unknown`: tell the user to update nimbus.
   Stop.
 - **A memory check is not `ok`**: these are `memory`, `qdrant`, `ollama` and `embedder`,
   whichever appear. Claims are stored in nimbus's memory, so priming cannot work without
@@ -188,10 +188,10 @@ what they agreed to, with their changes.
 
 ## 5. Write
 
-Write all agreed claims, new ones and replacements together, in one call, as a JSON array on stdin:
+Write the agreed **new** claims in one call, as a JSON array on stdin, with `--if-new`:
 
 ```bash
-nimbus context add --json <<'JSON'
+nimbus context add --if-new --json <<'JSON'
 [ { "kind": "…", "statement": "…", "evidence": ["…"] },
   { "kind": "…", "statement": "…", "evidence": ["…"], "applies": ["…"] } ]
 JSON
@@ -201,6 +201,25 @@ JSON
 - A refusal comes back as `{"type": "error", "message": …}` and writes nothing. The message
   names the field. Fix that claim and write the whole batch again.
 - Success returns `added`: each claim with its `id`. Keep the ids.
+- `skipped` lists what was not written, each with a `reason` and the `match` it was held
+  against:
+  - **`held`**: the repository already holds that sentence. Nothing to do; say so.
+  - **`repeated`**: two of your drafts said the same thing. One was written.
+  - **`similar`**: a held claim reads like the same fact in other words. Show the user both
+    sentences and the `match.id`, and ask: keep the held one (nothing more to do), or write
+    yours as well, or replace the held one with yours. Write it only on their answer, in a
+    plain `context add` without `--if-new`, and for a replacement remove the held one after.
+
+Then write the **replacements** (outcome *moved* or *wrong*) in a second call, **without**
+`--if-new`. A replacement keeps its statement or rewords one held claim on purpose, so
+`--if-new` would skip it as held or similar, and the old claim would then be removed with
+nothing in its place:
+
+```bash
+nimbus context add --json <<'JSON'
+[ { "kind": "…", "statement": "…", "evidence": ["…"] } ]
+JSON
+```
 
 Then remove the held claims the user agreed to drop or replace, in one call:
 
@@ -255,13 +274,14 @@ then remove the old one.
 
 User: `/nimbus:prime the api package`
 
-1. `nimbus doctor --json`: version 0.4.0, memory ok. `nimbus context list --stale --path
+1. `nimbus doctor --json`: version 0.5.0, memory ok. `nimbus context list --stale --path
    apps/api --limit 30 --json`: `checked` 0, a first run.
 2. Read README, `apps/api/package.json`, the auth module, three controllers, the error
    filter; Grep for `throw new HttpException` (41 hits in 17 files, none returning errors);
    `git log` churn puts `apps/api/src/billing/invoice.service.ts` first.
 3. Show 14 claims and 1 proposed house rule. The user drops #6 and agrees to the house rule.
-4. `nimbus context add --json` with 13 claims and the house rule. Report their ids.
+4. `nimbus context add --if-new --json` with 13 claims and the house rule: 12 written, 1
+   skipped as `similar` to a held claim. The user keeps the held one. Report the ids.
 5. `nimbus context recall --json`: 5 of the new claims reach the current branch.
 
 Three months later, the same command again:
@@ -273,6 +293,7 @@ Three months later, the same command again:
 3. Explore what changed, and find 3 new claims, each searched for first.
 4. Show the 2 changes with a replacement for each, 3 that hold, and the 3 new claims. The
    user agrees.
-5. `nimbus context add --json` with 5 claims, `nimbus context remove <id> <id> --json`, then
+5. `nimbus context add --if-new --json` with the 3 new claims, `nimbus context add --json`
+   with the 2 replacements, `nimbus context remove <id> <id> --json`, then
    `nimbus context confirm <id> <id> <id> --json`.
 6. `nimbus context recall --json`.

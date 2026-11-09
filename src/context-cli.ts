@@ -1,6 +1,6 @@
 import type { AgentConfig } from './config.js';
 import { collectDiff } from './diff.js';
-import { Claim, Knowledge, Recall, Staleness, type StaleClaim } from './knowledge/index.js';
+import { Claim, Knowledge, Novelty, Recall, Staleness, type Skipped, type StaleClaim } from './knowledge/index.js';
 import { createMemoryStore } from './memory/index.js';
 import { Scope } from './memory/scope.js';
 import { resolveTarget } from './target.js';
@@ -28,6 +28,8 @@ export interface ContextCommandOptions {
   path?: string;
   /** JSON for `add`, read from stdin by the caller. */
   input?: string;
+  /** For `add`: write only the claims the repository does not hold yet. */
+  ifNew?: boolean;
 }
 
 /**
@@ -83,9 +85,34 @@ export async function runContextCommand(
       } catch (err: any) {
         return fail(err?.message ?? String(err));
       }
+      // Sifted before anything is written, so a store that fails the check
+      // writes nothing rather than whatever came before the failure.
+      let skipped: Skipped[] = [];
+      if (options.ifNew) {
+        try {
+          ({ fresh: claims, skipped } = await new Novelty(knowledge, config.knowledge.similar).sift(claims, scope));
+        } catch (err: any) {
+          return fail(`Nothing written: could not check what is already held (${err?.message ?? err}).`);
+        }
+      }
       const written = await knowledge.add(claims, scope);
-      emit({ scope: scope.toString(), added: written.map((c) => c.toJSON()) }, () =>
-        `Remembered ${written.length} claim${written.length === 1 ? '' : 's'} about ${scope}.`,
+      emit(
+        {
+          scope: scope.toString(),
+          added: written.map((c) => c.toJSON()),
+          ...(options.ifNew && {
+            skipped: skipped.map((one) => ({
+              claim: one.claim.toJSON(),
+              reason: one.reason,
+              match: one.match.toJSON(),
+            })),
+          }),
+        },
+        () =>
+          [
+            `Remembered ${written.length} claim${written.length === 1 ? '' : 's'} about ${scope}.`,
+            ...(skipped.length ? [`Skipped ${skipped.length}:`, ...skipped.map(describeSkip)] : []),
+          ].join('\n'),
       );
       return 0;
     }
@@ -256,6 +283,17 @@ export async function runContextCommand(
       return 0;
     }
   }
+}
+
+function describeSkip(one: Skipped): string {
+  const match = one.match.id ? `${one.match.id}` : `"${one.match.statement}"`;
+  const why =
+    one.reason === 'held'
+      ? `already held as ${match}`
+      : one.reason === 'repeated'
+        ? 'repeated earlier in this batch'
+        : `close to ${match} (similarity ${(one.match.similarity ?? one.match.score)?.toFixed(3) ?? '?'}): "${one.match.statement}"`;
+  return `• ${one.claim.statement}\n  ${why}`;
 }
 
 function render(claims: Claim[], scope: string): string {
