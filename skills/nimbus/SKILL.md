@@ -15,9 +15,11 @@ anything under `~/.nimbus`, its ledger files, or its memory store, even to "just
 If something you need cannot be done with a nimbus command, stop and tell the user what is
 missing. Do not work around it.
 
-**Not this skill's job.** Writing repository claims (`nimbus context add`) belongs to the
-priming skill. Never run `nimbus context add`, `context remove`, `context clear`, `memory clear`, or anything
-with `--yes`.
+**Not this skill's job.** Writing repository claims (`nimbus context add`) belongs to
+`/nimbus:prime` (a whole repository) and `/nimbus:claim` (one fact). Never run
+`nimbus context add`, `context remove`, `context clear`, `memory clear`, or anything with
+`--yes`. If the user tells you something about the repository that is not a ruling on a
+finding ("nimbus should know refunds go through RefundService"), hand it to `/nimbus:claim`.
 
 ## Settings
 

@@ -1,7 +1,7 @@
 {
   "name": "nimbus",
-  "version": "0.4.0",
-  "description": "Drive nimbus from Claude Code: prime a repository with what a review should know, run a review, read it back, rule on a finding, run it again.",
+  "version": "0.4.1",
+  "description": "Drive nimbus from Claude Code: prime a repository with what a review should know, teach it one fact at a time, run a review, read it back, rule on a finding, run it again.",
   "author": {
     "name": "Ricardo Lopes"
   },

@@ -8,7 +8,7 @@
     {
       "name": "nimbus",
       "source": "./",
-      "description": "Prime a repository with what a review should know, run a nimbus review, read it back, and rule on its findings in plain words."
+      "description": "Prime a repository with what a review should know, add one fact at a time, run a nimbus review, read it back, and rule on its findings in plain words."
     }
   ]
 }

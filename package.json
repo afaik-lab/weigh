@@ -1,6 +1,6 @@
 {
   "name": "nimbus",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "private": true,
   "description": "Headless code-review agent built on the Claude Agent SDK",

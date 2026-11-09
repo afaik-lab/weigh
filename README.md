@@ -33,6 +33,7 @@ Ships as an npm package and runs on **node 22+**. Developed with bun.
   - [What a ruling teaches](#what-a-ruling-teaches)
 - [Driving it from Claude Code](#driving-it-from-claude-code)
   - [Priming a repository](#priming-a-repository)
+  - [Adding one claim](#adding-one-claim)
   - [Plugin settings](#plugin-settings)
 - [Memory](#memory)
   - [Backends](#backends)
@@ -709,13 +710,33 @@ one.
 
 It needs nimbus 0.4.0 or newer and working memory; it checks both with `nimbus doctor` first.
 
+### Adding one claim
+
+For a single fact, priming is too much. `/nimbus:claim` writes one claim:
+
+```text
+/nimbus:claim refunds never call Stripe directly, they go through RefundService
+```
+
+Your sentence is not the evidence. The skill finds where it is true in the code, counting the
+counter-examples before it calls something a convention, and says so if the code disagrees.
+It searches the claims already held, so a fact nimbus knows is not written twice, and shows
+you the one claim it drafted — statement, the lines it cites, the files it applies to. It
+writes only on your yes, and gives you the id that `nimbus context remove` takes back.
+
+Unlike priming, Claude may start this one itself. When the conversation turns up a fact a
+reviewer reading only a diff would get wrong — you explain why odd-looking code is deliberate,
+or correct which module owns something — Claude offers it as a claim at a natural pause, and
+asks before writing. A ruling on a finding is not this: `nimbus answer` already turns its
+reason into a claim, so `/nimbus` handles those.
+
 ### Plugin settings
 
 On enable the plugin asks for three optional settings — a default repository, your `-u`
-identity, and a memory backend — so neither skill carries a path from anyone's machine.
+identity, and a memory backend — so no skill carries a path from anyone's machine.
 `claude plugin configure nimbus` changes them later.
 
-Both skills talk to nimbus only through the CLI: never `~/.nimbus`, the ledger, or the store.
+Every skill talks to nimbus only through the CLI: never `~/.nimbus`, the ledger, or the store.
 Anything a skill needs that the CLI cannot do is a change to nimbus, not a workaround in the skill.
 
 ## Memory
@@ -1133,6 +1154,7 @@ src/
 .claude-plugin/       the Claude Code plugin manifest, and the marketplace that lists it
 skills/nimbus/        the skill that runs a review and records rulings on it
 skills/prime/         the skill that explores a repository and writes claims about it
+skills/claim/         the skill that checks one fact against the code and writes it as a claim
 dist/                 built output — the published artifact, `bun run build`
 test/
   agent.test.ts       tools, config, sessions, retention, credential isolation

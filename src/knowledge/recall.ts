@@ -1,3 +1,4 @@
+import PQueue from 'p-queue';
 import { looksGenerated } from '../context.js';
 import type { ChangedFile } from '../diff.js';
 import { Scope } from '../memory/scope.js';
@@ -158,14 +159,18 @@ export class Recall {
     block: KnowledgeBlock,
   ): Promise<{ claim: Claim; path: string }[]> {
     const files = Recall._queryable(change.files, this._limits.files);
-    const found = await Promise.all(
-      files.map((file) =>
-        this._safe(`claims near ${file.path}`, () =>
-          this._knowledge.search(Recall._query(file), scope, {
-            topK: this._limits.perFile,
-            threshold: this._limits.threshold,
-          }),
-        ),
+    // One search per file, a few at a time. Each failure is caught by _safe,
+    // so addAll never rejects and one bad file costs only its own claims.
+    const queue = new PQueue({ concurrency: Recall._PARALLEL });
+    const found = await queue.addAll(
+      files.map(
+        (file) => () =>
+          this._safe(`claims near ${file.path}`, () =>
+            this._knowledge.search(Recall._query(file), scope, {
+              topK: this._limits.perFile,
+              threshold: this._limits.threshold,
+            }),
+          ),
       ),
     );
 
@@ -282,6 +287,9 @@ export class Recall {
     }
     return [file.path, ...lines].join('\n').slice(0, QUERY_CHARS);
   }
+
+  /** How many searches a recall has in flight at once. */
+  private static readonly _PARALLEL = 8;
 
   /** A read that costs the review its context rather than its run. */
   private async _safe(what: string, read: () => Promise<Claim[]>): Promise<Claim[]> {
