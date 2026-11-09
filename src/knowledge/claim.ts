@@ -52,6 +52,8 @@ export class Claim {
      * claims too, and only the record itself says which it is.
      */
     readonly scope: string | undefined = undefined,
+    /** When the claim was last found to still hold, and at which commit. */
+    readonly verified: { commit: string; at: string } | undefined = undefined,
   ) {}
 
   /**
@@ -109,7 +111,77 @@ export class Claim {
       record.id,
       record.score,
       record.runId,
+      meta.verified,
     );
+  }
+
+  /**
+   * This claim, found to still hold at `commit`.
+   *
+   * What a refresh records about a claim it read again and kept, so the next
+   * refresh does not read it again unless its files change after this.
+   */
+  verifiedAt(commit: string, now: Date = new Date()): Claim {
+    return new Claim(
+      this.kind,
+      this.statement,
+      this.evidence,
+      this.applies,
+      this.confidence,
+      this.source,
+      this.at,
+      this.commit,
+      this.id,
+      this.score,
+      this.scope,
+      { commit, at: now.toISOString() },
+    );
+  }
+
+  /**
+   * The commit this claim was last known to hold at: when it was last
+   * verified, else when it was written. A change to its files after this is
+   * what makes it worth reading again.
+   */
+  get knownAt(): string | undefined {
+    return this.verified?.commit ?? this.commit;
+  }
+
+  /** The files the evidence cites, without their line ranges. */
+  get cites(): string[] {
+    return [...new Set(this.evidence.map((one) => one.replace(/:\d+(?:-\d+)?$/, '')).filter(Boolean))];
+  }
+
+  /**
+   * Whether this claim is about anything under `prefix`, a path relative to
+   * the repository root.
+   *
+   * It is when it cites a file there, or when one of its globs could match a
+   * file there. A glob is compared by its literal head, the part before the
+   * first wildcard: `src/**` is about `src/knowledge`, and so is a house rule,
+   * which is about everything.
+   */
+  touches(prefix: string): boolean {
+    const under = Claim._normalise(prefix);
+    if (!under) return true;
+    const overlaps = (path: string) =>
+      path === under || path.startsWith(`${under}/`) || under.startsWith(`${path}/`) || path === '';
+    if (this.cites.some((path) => path === under || path.startsWith(`${under}/`))) return true;
+    return this.applies.some((glob) => overlaps(Claim._literalHead(glob)));
+  }
+
+  private static _normalise(path: string): string {
+    return path.replace(/^\.\/+/, '').replace(/\/+$/, '');
+  }
+
+  /** `src/knowledge/**` → `src/knowledge`; `*` → ``. */
+  private static _literalHead(glob: string): string {
+    const parts: string[] = [];
+    for (const part of glob.split('/')) {
+      if (/[*?{[]/.test(part)) break;
+      parts.push(part);
+    }
+    return parts.join('/');
   }
 
   /**
@@ -193,8 +265,7 @@ export class Claim {
    * and nothing is lost by it: the statement is read back from the metadata.
    */
   text(): string {
-    const where = [...new Set(this.evidence.map((one) => one.split(':')[0]).filter(Boolean))];
-    return [`${this.kind}: ${this.statement}`, where.join(' ')].filter(Boolean).join('\n');
+    return [`${this.kind}: ${this.statement}`, this.cites.join(' ')].filter(Boolean).join('\n');
   }
 
   metadata(): ClaimMetadata {
@@ -208,6 +279,7 @@ export class Claim {
       source: this.source,
       ...(this.commit && { commit: this.commit }),
       at: this.at,
+      ...(this.verified && { verified: { ...this.verified } }),
     };
   }
 
@@ -220,6 +292,7 @@ export class Claim {
       ...(this.applies.length && { applies: [...this.applies] }),
       confidence: this.confidence,
       provenance: { source: this.source, ...(this.commit && { commit: this.commit }), at: this.at },
+      ...(this.verified && { verified: { ...this.verified } }),
       ...(this.score !== undefined && { score: this.score }),
     };
   }

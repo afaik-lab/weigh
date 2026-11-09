@@ -54,6 +54,24 @@ describe('a claim', () => {
     expect(Claim.parse(claim).commit).toBeUndefined();
   });
 
+    test('cites its files without their line ranges', () => {
+    const parsed = Claim.parse({ ...claim, evidence: ['src/a.ts:1-40', 'src/a.ts:50', 'src/b.ts'] });
+    expect(parsed.cites).toEqual(['src/a.ts', 'src/b.ts']);
+  });
+
+  test('a verified claim keeps when it was written, and moves when it last held', () => {
+    const written = Claim.parse(claim, new Date('2026-10-01T00:00:00.000Z'), 'aaa111');
+    const verified = written.verifiedAt('bbb222', new Date('2026-11-01T00:00:00.000Z'));
+    expect(verified.commit).toBe('aaa111');
+    expect(verified.at).toBe('2026-10-01T00:00:00.000Z');
+    expect(verified.knownAt).toBe('bbb222');
+    expect(written.knownAt).toBe('aaa111');
+    // And it survives the store: what is written is what is read back.
+    const back = Claim.fromRecord({ id: 'c1', memory: verified.text(), metadata: verified.metadata() })!;
+    expect(back.verified).toEqual({ commit: 'bbb222', at: '2026-11-01T00:00:00.000Z' });
+    expect(back.toJSON()).toMatchObject({ verified: { commit: 'bbb222' } });
+  });
+
     test('refuses one that cites nothing', () => {
     // The guard the whole design rests on: context goes stale silently, and a
     // claim nobody can check is worse than no context at all.
@@ -163,6 +181,35 @@ describe('what a claim governs', () => {
   });
 });
 
+describe('which part of the repository a claim is about', () => {
+  const about = (evidence: string[], applies?: string[]) =>
+    Claim.parse({ ...claim, evidence, ...(applies && { applies }) });
+
+  test('a claim citing a file under the path is about it', () => {
+    expect(about(['src/knowledge/store.ts:1-10']).touches('src/knowledge')).toBe(true);
+    expect(about(['src/knowledge/store.ts']).touches('./src/knowledge/')).toBe(true);
+    expect(about(['src/knowledge/store.ts']).touches('src/knowledge/store.ts')).toBe(true);
+  });
+
+  test('a path is a directory, not a string prefix', () => {
+    expect(about(['src/knowledgebase/a.ts']).touches('src/knowledge')).toBe(false);
+  });
+
+  test('a glob is about a path when it could match a file there', () => {
+    expect(about(['README.md'], ['src/**']).touches('src/knowledge')).toBe(true);
+    expect(about(['README.md'], ['src/knowledge/**/*.ts']).touches('src')).toBe(true);
+    expect(about(['README.md'], ['apps/api/**']).touches('src/knowledge')).toBe(false);
+  });
+
+  test('a house rule is about every part', () => {
+    expect(about(['README.md'], ['*']).touches('src/knowledge')).toBe(true);
+  });
+
+  test('a claim about somewhere else is not', () => {
+    expect(about(['apps/web/page.tsx']).touches('src/knowledge')).toBe(false);
+  });
+});
+
 describe('the typed way in and out of the store', () => {
   function fake(records: MemoryRecord[] = []) {
     const calls: { method: string; scope: MemoryScope; args: unknown[] }[] = [];
@@ -189,6 +236,7 @@ describe('the typed way in and out of the store', () => {
         return undefined;
       },
       async delete() {},
+      async update() {},
     };
     return { knowledge: new Knowledge(store, loadConfig()), calls };
   }
@@ -246,9 +294,22 @@ describe('taking a claim back', () => {
     };
   }
 
-  /** `written` is what the store answers an add with. */
-  function store(records: MemoryRecord[], written: MemoryRecord[] = []) {
+  /**
+   * `written` is what the store answers an add with. A write to an id in
+   * `failing` rejects; every write waits a moment, so `peak` counts how many
+   * were in flight together.
+   */
+  function store(records: MemoryRecord[], written: MemoryRecord[] = [], failing: string[] = []) {
     const deleted: string[] = [];
+    const updated: { id: string; metadata: Record<string, unknown> }[] = [];
+    const inFlight = { now: 0, peak: 0 };
+    const write = async (id: string, done: () => void) => {
+      inFlight.peak = Math.max(inFlight.peak, ++inFlight.now);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      inFlight.now--;
+      if (failing.includes(id)) throw new Error('store went away');
+      done();
+    };
     const memory: MemoryStore = {
       backend: 'oss',
       enabled: true,
@@ -268,11 +329,16 @@ describe('taking a claim back', () => {
         return records.find((one) => one.id === id);
       },
       async delete(id: string) {
-        deleted.push(id);
+        await write(id, () => deleted.push(id));
+      },
+      async update(id: string, metadata: Record<string, unknown>) {
+        await write(id, () => updated.push({ id, metadata }));
       },
     };
-    return { knowledge: new Knowledge(memory, config), deleted };
+    return { knowledge: new Knowledge(memory, config), deleted, updated, inFlight };
   }
+
+  const many = (n: number) => Array.from({ length: n }, (_, i) => `c${i + 1}`);
 
   test('removes one claim and leaves the rest of the repository', async () => {
     const { knowledge, deleted } = store([stored('c1'), stored('c2')]);
@@ -332,10 +398,67 @@ describe('taking a claim back', () => {
     expect(deleted).toEqual([]);
   });
 
-  test('an id named twice is removed once', async () => {
+  test('confirming stamps the commit it held at, and keeps everything else', async () => {
+    const { knowledge, updated, deleted } = store([stored('c1')]);
+    const [confirmed] = await knowledge.confirm(['c1'], here, { commit: 'abc123', now: new Date('2026-11-05T00:00:00.000Z') });
+    expect(deleted).toEqual([]);
+    expect(updated).toHaveLength(1);
+    expect(updated[0]!.id).toBe('c1');
+    expect(updated[0]!.metadata).toMatchObject({
+      nimbus: 'claim',
+      statement: claim.statement,
+      verified: { commit: 'abc123', at: '2026-11-05T00:00:00.000Z' },
+    });
+    expect(confirmed!.id).toBe('c1');
+  });
+
+  test('confirming is checked like removing: one bad id touches nothing', async () => {
+    const elsewhere = Scope.repo('/code/other').id!;
+    const { knowledge, updated } = store([stored('c1'), stored('c2', { runId: elsewhere })]);
+    await expect(knowledge.confirm(['c1', 'c2'], here, { commit: 'abc123' })).rejects.toThrow(/Nothing confirmed: c2 is a claim about/);
+    expect(updated).toEqual([]);
+  });
+
+  test("a caller's own reason refuses one, and so the lot", async () => {
+    const { knowledge, updated } = store([stored('c1'), stored('c2')]);
+    const check = (claim: Claim) => (claim.id === 'c2' ? 'cites files with uncommitted changes (a.ts)' : undefined);
+    await expect(knowledge.confirm(['c1', 'c2'], here, { commit: 'abc123', check })).rejects.toThrow(
+      'Nothing confirmed: c2 cites files with uncommitted changes (a.ts).',
+    );
+    expect(updated).toEqual([]);
+  });
+
+    test('an id named twice is removed once', async () => {
     const { knowledge, deleted } = store([stored('c1')]);
     await knowledge.remove(['c1', 'c1'], here);
     expect(deleted).toEqual(['c1']);
+  });
+
+  test('a failed delete does not stop the others, and the error names what went and what did not', async () => {
+    // A retry of the whole list would be refused once some ids are gone, so
+    // the message has to say which ones to retry.
+    const { knowledge, deleted } = store([stored('c1'), stored('c2'), stored('c3')], [], ['c2']);
+    await expect(knowledge.remove(['c1', 'c2', 'c3'], here)).rejects.toThrow(
+      'Removed 2 of 3 claims (c1, c3). Not removed: c2 (store went away).',
+    );
+    expect(deleted.sort()).toEqual(['c1', 'c3']);
+  });
+
+  test('a failed confirm names the claims it did stamp', async () => {
+    const { knowledge, updated } = store([stored('c1'), stored('c2')], [], ['c1', 'c2']);
+    await expect(knowledge.confirm(['c1', 'c2'], here, { commit: 'abc123' })).rejects.toThrow(
+      'Confirmed 0 of 2 claims. Not confirmed: c1 (store went away); c2 (store went away).',
+    );
+    expect(updated).toEqual([]);
+  });
+
+  test('writes run side by side, but never more than eight at once', async () => {
+    const ids = many(20);
+    const { knowledge, deleted, inFlight } = store(ids.map((id) => stored(id)));
+    const removed = await knowledge.remove(ids, here);
+    expect(deleted.sort()).toEqual([...ids].sort());
+    expect(removed.map((one) => one.id)).toEqual(ids);
+    expect(inFlight.peak).toBe(8);
   });
 
   test('a claim written comes back with the id the store gave it', async () => {

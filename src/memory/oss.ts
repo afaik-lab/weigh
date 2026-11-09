@@ -216,6 +216,13 @@ export class OssMemoryStore implements MemoryStore {
       await memory.delete(id);
     });
   }
+
+  async update(id: string, metadata: Record<string, unknown>): Promise<void> {
+    return this.guard(async () => {
+      const memory = await this.client();
+      await memory.update(id, { metadata });
+    });
+  }
 }
 
 /** What "no limit" asks mem0 for. */

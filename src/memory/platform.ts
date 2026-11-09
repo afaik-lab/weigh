@@ -111,6 +111,10 @@ export class PlatformMemoryStore implements MemoryStore {
   async delete(id: string): Promise<void> {
     await this.client.delete(id);
   }
+
+  async update(id: string, metadata: Record<string, unknown>): Promise<void> {
+    await this.client.update(id, { metadata });
+  }
 }
 
 /** Memories per page when listing everything, and how many pages at most. */

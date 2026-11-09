@@ -37,6 +37,7 @@ Ships as an npm package and runs on **node 22+**. Developed with bun.
 - [Memory](#memory)
   - [Backends](#backends)
 - [Repository context](#repository-context)
+  - [Keeping claims current](#keeping-claims-current)
   - [Taking a claim back](#taking-a-claim-back)
   - [What reaches a review](#what-reaches-a-review)
 - [Configuration](#configuration)
@@ -697,14 +698,16 @@ Three things keep a wrong claim from spreading:
   does that when you tell it which.
 
 Run it again later to improve what it wrote. A second run checks the claims already held
-before it explores: `git log` against the commit each claim was written at shows whose cited
-files changed, and only those are read again. It sorts each into *holds*, *moved* (still true,
-new evidence), *wrong* or *duplicate*, and shows the changes beside any new claims. Nothing is
-written or removed until you agree. It writes replacements before removing the old claims, so
-a failure never leaves the repository knowing less. It never rewords a claim a person wrote
-through `nimbus answer`; it can only propose removing one.
+before it explores, but only the ones worth reading again: `nimbus context list --stale`
+([below](#keeping-claims-current)) names the claims whose cited files changed, at most 30 a
+run. It sorts each into *holds*, *moved* (still true, new evidence), *wrong* or *duplicate*,
+and shows the changes beside any new claims. Nothing is written, removed or confirmed until
+you agree. It writes replacements before removing the old claims, so a failure never leaves
+the repository knowing less, and confirms the ones that hold so the next run skips them. It
+never rewords a claim a person wrote through `nimbus answer`; it can only propose removing
+one.
 
-It needs nimbus 0.3.0 or newer and working memory; it checks both with `nimbus doctor` first.
+It needs nimbus 0.4.0 or newer and working memory; it checks both with `nimbus doctor` first.
 
 ### Plugin settings
 
@@ -827,6 +830,7 @@ JSON
 nimbus context list                      # what is remembered about this repository
 nimbus context search "how is auth done?"
 nimbus context remove <id>               # take back one claim, by the id list prints
+nimbus context list --stale              # claims whose cited files changed since they held
 nimbus context clear --yes               # forget this repository, and only this one
 ```
 
@@ -858,6 +862,35 @@ This is also the seam the priming skill is written against — an agent that exp
 unfamiliar repository and writes what it finds through this CLI. One writer, one schema, one
 place a malformed claim is refused.
 
+### Keeping claims current
+
+A claim cites code, and code moves. Each claim records the commit it was written at, and
+`context list` can narrow to the claims worth reading again:
+
+```bash
+nimbus context list --stale                      # cited files changed since the claim last held
+nimbus context list --path apps/api              # claims about one part of the repository
+nimbus context list --stale --path apps/api --limit 30
+nimbus context confirm <id> [<id>…]              # read again, still holds: stamp it at HEAD
+```
+
+`--stale` asks git which files changed between each claim's commit and HEAD, one diff per
+distinct commit rather than one per claim, so a thousand claims from five priming runs cost
+five diffs. A claim with no commit, or one git no longer has, counts as stale. `--path` keeps
+the claims that cite a file under the path or whose glob could match one there; a house rule
+matches every path. `--limit` caps what is printed, and `matched` says how many there were, so
+a refresh can work through them in batches.
+
+`confirm` is the other half. It stamps a claim as verified at the current commit, keeping its
+id, its text and when it was written, and `--stale` stops offering it until its files change
+again. It refuses a claim whose cited files have uncommitted edits: the stamp names a commit,
+and code no commit holds is not something a later refresh can compare against. It is checked
+like `remove` — every id must be a claim about this repository, or nothing is confirmed.
+
+What `--stale` cannot see is a claim that went wrong while its own files stayed the same,
+such as a convention new code elsewhere stopped following. Reviews catch those, when a
+finding contradicts the claim and you rule on it.
+
 ### Taking a claim back
 
 `context remove <id> [<id>…]` deletes single claims and leaves the rest of the repository.
@@ -869,6 +902,10 @@ Each id is checked before anything is deleted. It must be a repository claim, no
 notes nimbus keeps about you from `nimbus -p` sessions, and it must be about this repository: a claim about another one is refused, and the
 error says which repository it is about. One bad id refuses the whole command, so a typo never
 leaves half a retraction done.
+
+Once every id passes, the deletes run eight at a time. If the store fails partway, the others
+still finish, and the error names both sides — `Removed 2 of 3 claims (a, c). Not removed: b
+(…)` — so you retry only the ids it lists as not removed. `confirm` works the same way.
 
 It takes no `--yes`, because an id points at one claim on purpose. What was removed is printed
 whole, and `--json` prints it in the shape `context add` reads, so undoing a removal is one
@@ -1068,6 +1105,7 @@ src/
     block.ts      one labelled group of what they found
     recalled-claim.ts  one claim, and the mechanism that found it
     recalled.ts   the whole of it: budgeted, rendered, explained
+    staleness.ts  which claims cite code that changed since they last held
     index.ts      what the rest of nimbus imports
   context-cli.ts  `nimbus context <verb>`
   corrections/    what a human said about a finding
@@ -1114,6 +1152,7 @@ test/
   reconcile.test.ts   what became of one finding, and the comparison as a whole
   knowledge.test.ts   the scopes, a claim, what it governs, the typed way in and out
   recall.test.ts      the four mechanisms, the budget, and what the model is told
+  staleness.test.ts   which claims are worth reading again, against a real repository
   corrections.test.ts the grammar, the taxonomy, the ledger, what it does to a review
   promotion.test.ts   what each label teaches, and writing it where recall finds it
   memory.test.ts      adapters, wire format, tools, CLI

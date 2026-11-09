@@ -196,6 +196,20 @@ describe('oss adapter round-trip (requires Qdrant)', () => {
     expect(await store.list(ada, { limit: 5 })).toHaveLength(5);
   });
 
+    ifQdrant('update replaces metadata and keeps the text, the id and the scope', async () => {
+    const store = storeFor('update');
+    const scoped: MemoryScope = { ...ada, runId: 'repo:app-1234' };
+    const [written] = await store.add([{ role: 'assistant', content: 'one class per file' }], scoped, {
+      infer: false,
+      metadata: { nimbus: 'claim', kind: 'convention' },
+    });
+
+    await store.update(written!.id, { nimbus: 'claim', kind: 'convention', verified: { commit: 'abc', at: 'now' } });
+    const back = await store.get(written!.id);
+    expect(back).toMatchObject({ id: written!.id, memory: 'one class per file', runId: 'repo:app-1234', userId: 'ada' });
+    expect(back!.metadata).toMatchObject({ kind: 'convention', verified: { commit: 'abc', at: 'now' } });
+  });
+
     ifQdrant('memories outlive the process that wrote them', async () => {
     await storeFor('durable').add([{ role: 'assistant', content: 'persisted in qdrant' }], ada, { infer: false });
     // A fresh store against the same collection — this is the "long-term" part.

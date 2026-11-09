@@ -55,6 +55,9 @@ class FakeMemoryStore implements MemoryStore {
     this.calls.push({ method: 'delete', args: [id] });
     this.records = this.records.filter((r) => r.id !== id);
   }
+  async update(id: string, metadata: Record<string, unknown>): Promise<void> {
+    this.calls.push({ method: 'update', args: [id, metadata] });
+  }
 }
 
 const MEMORY_ENV = [

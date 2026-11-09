@@ -17,9 +17,12 @@ export { KINDS, SOURCES, claimInputSchema, claimMetadataSchema } from './schema.
 export type { ClaimInput, ClaimMetadata, ClaimSource, Kind } from './schema.js';
 export { Claim } from './claim.js';
 export { Knowledge } from './store.js';
+export type { ConfirmAt } from './store.js';
 export { KnowledgeBlock } from './block.js';
 export { RecalledClaim } from './recalled-claim.js';
 export type { Mechanism } from './recalled-claim.js';
 export { Recalled } from './recalled.js';
 export { Recall } from './recall.js';
+export { Staleness } from './staleness.js';
+export type { StaleClaim, StaleReason } from './staleness.js';
 export type { ChangeUnderReview, RecallLimits } from './recall.js';

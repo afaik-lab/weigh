@@ -1,11 +1,11 @@
 import type { AgentConfig } from './config.js';
 import { collectDiff } from './diff.js';
-import { Claim, Knowledge, Recall } from './knowledge/index.js';
+import { Claim, Knowledge, Recall, Staleness, type StaleClaim } from './knowledge/index.js';
 import { createMemoryStore } from './memory/index.js';
 import { Scope } from './memory/scope.js';
 import { resolveTarget } from './target.js';
 
-export const CONTEXT_VERBS = ['add', 'list', 'search', 'recall', 'remove', 'clear'] as const;
+export const CONTEXT_VERBS = ['add', 'list', 'search', 'recall', 'remove', 'confirm', 'clear'] as const;
 export type ContextVerb = (typeof CONTEXT_VERBS)[number];
 
 export function isContextVerb(value: string | undefined): value is ContextVerb {
@@ -22,6 +22,10 @@ export interface ContextCommandOptions {
   /** For `recall`: recall against the working tree rather than against HEAD. */
   uncommitted?: boolean;
   yes: boolean;
+  /** For `list`: only claims whose cited files changed since they last held. */
+  stale?: boolean;
+  /** For `list`: only claims about this path, relative to the repository root. */
+  path?: string;
   /** JSON for `add`, read from stdin by the caller. */
   input?: string;
 }
@@ -87,9 +91,51 @@ export async function runContextCommand(
     }
 
     case 'list': {
-      const claims = await knowledge.list(scope, options.limit);
-      emit({ scope: scope.toString(), claims: claims.map((c) => c.toJSON()), count: claims.length }, () =>
-        render(claims, scope.toString()),
+      if (!options.stale && options.path === undefined) {
+        const claims = await knowledge.list(scope, options.limit);
+        emit({ scope: scope.toString(), claims: claims.map((c) => c.toJSON()), count: claims.length }, () =>
+          render(claims, scope.toString()),
+        );
+        return 0;
+      }
+
+      // Filtered here rather than by the store, which can narrow by scope and
+      // nothing finer. Everything is read, and only what matches is printed:
+      // a refresh over a large repository needs the store to stay out of the
+      // model's context, not out of this process. `--limit` caps what is
+      // printed, and `matched` says how many there were, so a caller working
+      // through them in batches knows when it is done.
+      let claims = await knowledge.list(scope);
+      const checked = claims.length;
+      if (options.path !== undefined) claims = claims.filter((claim) => claim.touches(options.path!));
+      const stale: StaleClaim[] | undefined = options.stale ? new Staleness(target.root).check(claims) : undefined;
+      const matched = stale ? stale.map((one) => one.claim) : claims;
+      const shown = options.limit !== undefined ? matched.slice(0, options.limit) : matched;
+      const why = new Map(stale?.map((one) => [one.claim, one]));
+      emit(
+        {
+          scope: scope.toString(),
+          ...(options.path !== undefined && { path: options.path }),
+          ...(options.stale && { stale: true }),
+          claims: shown.map((claim) => {
+            const reason = why.get(claim);
+            return { ...claim.toJSON(), ...(reason && { stale: { reason: reason.reason, changed: reason.changed } }) };
+          }),
+          count: shown.length,
+          matched: matched.length,
+          checked,
+        },
+        () => {
+          const head = `${matched.length} of ${checked} claim${checked === 1 ? '' : 's'}${
+            options.path !== undefined ? ` about ${options.path}` : ''
+          }${options.stale ? ' worth reading again' : ''}${shown.length < matched.length ? `, first ${shown.length} shown` : ''}.`;
+          if (shown.length === 0) return head;
+          const lines = shown.map((claim) => {
+            const reason = why.get(claim);
+            return reason ? `${claim.describe()}\n  stale: ${Staleness.describe(reason)}` : claim.describe();
+          });
+          return [head, '', ...lines].join('\n');
+        },
       );
       return 0;
     }
@@ -158,6 +204,37 @@ export async function runContextCommand(
       }
       emit({ scope: scope.toString(), removed: removed.map((c) => c.toJSON()) }, () =>
         [`Removed ${removed.length} claim${removed.length === 1 ? '' : 's'} about ${scope}:`, render(removed, scope.toString())].join('\n'),
+      );
+      return 0;
+    }
+
+    // The other half of a refresh. A claim read again and found to hold is
+    // stamped with the commit it was read at, so `list --stale` stops offering
+    // it until its files change again. Without this, a refresh working in
+    // batches would be handed the same claims every time.
+    case 'confirm': {
+      if (args.length === 0) {
+        return fail('nimbus context confirm needs the id of a claim. nimbus context list --stale prints them.');
+      }
+      if (!target.head) return fail('This repository has no commits, so there is nothing to confirm a claim against.');
+      // A stamp names a commit. A claim whose files have uncommitted edits was
+      // read in a state no commit holds, so stamping it would name code nobody
+      // read, and `list --stale` would keep offering it anyway.
+      const uncommitted = new Staleness(target.root).uncommitted();
+      const check = (claim: Claim) => {
+        const dirty = claim.cites.filter((path) => uncommitted.has(path));
+        return dirty.length
+          ? `cites files with uncommitted changes (${dirty.join(', ')}); commit them, then confirm`
+          : undefined;
+      };
+      let confirmed: Claim[];
+      try {
+        confirmed = await knowledge.confirm(args, scope, { commit: target.head, check });
+      } catch (err: any) {
+        return fail(err?.message ?? String(err));
+      }
+      emit({ scope: scope.toString(), commit: target.head, confirmed: confirmed.map((c) => c.toJSON()) }, () =>
+        `Confirmed ${confirmed.length} claim${confirmed.length === 1 ? '' : 's'} about ${scope} at ${target.head!.slice(0, 7)}.`,
       );
       return 0;
     }

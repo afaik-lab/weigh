@@ -52,7 +52,7 @@ nimbus doctor --json
 
 - **`command not found`**: nimbus is not installed. Tell the user to install it from a nimbus
   checkout with `bun install && bun run build && bun link`. Stop.
-- **`version` is older than 0.3.0**, missing, or `unknown`: tell the user to update nimbus.
+- **`version` is older than 0.4.0**, missing, or `unknown`: tell the user to update nimbus.
   Stop.
 - **A memory check is not `ok`**: these are `memory`, `qdrant`, `ollama` and `embedder`,
   whichever appear. Claims are stored in nimbus's memory, so priming cannot work without
@@ -61,32 +61,35 @@ nimbus doctor --json
 
 ## 2. Refresh what is already known
 
+Code moves on, and a claim about code that was refactored away misleads every review that
+recalls it. So on a re-run, held claims come first. Ask nimbus which are worth reading again:
+
 ```bash
-nimbus context list --json
+nimbus context list --stale --limit 30 --json                 # the whole repository
+nimbus context list --stale --path <focus> --limit 30 --json   # with a focus
 ```
 
-With no claims, go to section 3. Otherwise this is a re-run, and the held claims come first:
-code moves on, and a claim about code that was refactored away misleads every review that
-recalls it. Check each held claim (with a focus, only the claims about that part) and give it
-one of four outcomes:
+These are the claims whose cited files changed since they last held, or that have no
+commit to tell. Each comes with `stale.reason` and `stale.changed` (the files that changed).
+The reply also has `checked` (claims held in all) and `matched` (how many are stale). With
+`checked` at 0 this is a first run: go to section 3. With `matched` at 0, every held claim
+still stands: go to section 3.
+
+Never list every claim to check them yourself. A repository can hold thousands; `--stale`
+is what keeps them out of this conversation.
+
+Read the cited lines of each stale claim again, and give it one of four outcomes:
 
 | Outcome | When | What you propose |
 |---|---|---|
 | **holds** | the evidence still shows it | nothing |
 | **moved** | still true, but the cited lines moved or the glob is out of date | a replacement with the new evidence or glob, the statement unchanged |
 | **wrong** | no longer true, or never was | removing it, and a replacement only if something true takes its place |
-| **duplicate** | another held claim says the same | removing the weaker one |
+| **duplicate** | another claim among those you read says the same | removing the weaker one |
 
-To find which claims to read closely, use the commit each was written at
-(`provenance.commit`) and ask git whether the files it cites changed since:
-
-```bash
-git log --oneline <commit>..HEAD -- <path> <path>
-```
-
-Use the paths from `evidence` without their `:12-40` line ranges. No output means the files
-did not change: the claim holds unless something you read while exploring contradicts it.
-Output, or no `provenance.commit` at all, means read the cited lines again before deciding.
+A claim that **holds** is confirmed in section 5, which stamps it with the current commit so
+`--stale` stops offering it until its files change again. When `matched` is more than you
+were shown, say how many remain: the next run carries on from there.
 
 Two kinds of held claim are not yours to rewrite:
 
@@ -96,7 +99,12 @@ Two kinds of held claim are not yours to rewrite:
 - **A house rule** (`applies: ["*"]`): propose a change like any other, but say it is a
   house rule. Only the user can keep, change or drop one.
 
-Do not write a new claim the repository already holds, even reworded.
+Do not write a new claim the repository already holds, even reworded. Before drafting a new
+claim, search for it rather than listing everything:
+
+```bash
+nimbus context search '<the statement>' --limit 3 --json
+```
 
 ## 3. Explore
 
@@ -171,7 +179,7 @@ the user can make one a house rule.
 
 1. **Changes to held claims** (on a re-run): one line each — `id · outcome · statement ·
    why` — with the replacement under it when there is one. Leave out the claims that hold;
-   say how many there were.
+   say how many there were, and how many stale claims remain unread.
 2. **New claims**: a numbered list, one claim per line — `#n · kind · statement · evidence`.
 3. **Proposed house rules.**
 
@@ -201,7 +209,21 @@ nimbus context remove <id> <id> --json
 ```
 
 Write first, then remove, so a failure never leaves the repository knowing less than it did.
-If the remove is refused, nothing was removed: show the message, and do not retry around it.
+If the remove is refused (`Nothing removed: …`), nothing was removed: show the message, and do not
+retry around it. If the store failed partway (`Removed 2 of 3 claims (…). Not removed: …`), the
+claims it names as removed are gone: tell the user, and retry only the ones not removed, once.
+`confirm` reports a partial failure the same way.
+
+Last, confirm the stale claims that hold, in one call:
+
+```bash
+nimbus context confirm <id> <id> --json
+```
+
+`confirm` refuses a claim whose cited files have uncommitted changes, because the stamp names
+a commit and you read code no commit holds. If it refuses, tell the user which files, and that
+those claims will come up again once the changes are committed. Confirm the rest without
+them.
 
 Tell the user what was written, each as `#n · id · statement`, and what was removed.
 
@@ -224,7 +246,8 @@ If the user says a claim is wrong, now or later, remove it by its id:
 nimbus context remove <id> --json
 ```
 
-`nimbus context list --json` finds the id when it is not in this conversation. Remove only
+When the id is not in this conversation, `nimbus context search '<words from the claim>'
+--json` finds it. Remove only
 the claims the user named. If they want a corrected version, write it as a new claim first,
 then remove the old one.
 
@@ -232,7 +255,8 @@ then remove the old one.
 
 User: `/nimbus:prime the api package`
 
-1. `nimbus doctor --json`: version 0.3.0, memory ok. `nimbus context list --json`: 0 claims.
+1. `nimbus doctor --json`: version 0.4.0, memory ok. `nimbus context list --stale --path
+   apps/api --limit 30 --json`: `checked` 0, a first run.
 2. Read README, `apps/api/package.json`, the auth module, three controllers, the error
    filter; Grep for `throw new HttpException` (41 hits in 17 files, none returning errors);
    `git log` churn puts `apps/api/src/billing/invoice.service.ts` first.
@@ -242,12 +266,13 @@ User: `/nimbus:prime the api package`
 
 Three months later, the same command again:
 
-1. `nimbus doctor --json`, then `nimbus context list --json`: 14 claims.
-2. `git log --oneline <commit>..HEAD -- <paths>` for each: 9 cite files that did not change.
-   Re-read the other 5. The error filter moved to `apps/api/src/common/`: one claim **moved**.
-   Errors are now returned as `Result` in the billing module: one claim **wrong**.
-3. Explore what changed, and find 3 new claims.
-4. Show 12 that hold, the 2 changes with a replacement for each, and the 3 new claims. The
+1. `nimbus doctor --json`, then `nimbus context list --stale --path apps/api --limit 30
+   --json`: `checked` 14, `matched` 5.
+2. Re-read those 5. The error filter moved to `apps/api/src/common/`: one claim **moved**.
+   Errors are now returned as `Result` in the billing module: one claim **wrong**. 3 hold.
+3. Explore what changed, and find 3 new claims, each searched for first.
+4. Show the 2 changes with a replacement for each, 3 that hold, and the 3 new claims. The
    user agrees.
-5. `nimbus context add --json` with 5 claims, then `nimbus context remove <id> <id> --json`.
+5. `nimbus context add --json` with 5 claims, `nimbus context remove <id> <id> --json`, then
+   `nimbus context confirm <id> <id> <id> --json`.
 6. `nimbus context recall --json`.

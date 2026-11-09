@@ -94,6 +94,7 @@ function fake(options: {
       return undefined;
     },
     async delete() {},
+    async update() {},
   };
   return { knowledge: new Knowledge(store, loadConfig()), reads };
 }

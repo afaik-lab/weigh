@@ -42,6 +42,7 @@ export class NullMemoryStore implements MemoryStore {
     return undefined;
   }
   async delete(): Promise<void> {}
+  async update(): Promise<void> {}
 }
 
 export function defaultUserId(): string {

@@ -1,7 +1,17 @@
+import PQueue from 'p-queue';
 import type { AgentConfig } from '../config.js';
 import type { MemoryStore } from '../memory/index.js';
 import type { Scope } from '../memory/scope.js';
 import { Claim } from './claim.js';
+
+/** What `Knowledge.confirm` stamps, and what it refuses. */
+export interface ConfirmAt {
+  /** The commit the claims were found to hold at. */
+  commit: string;
+  now?: Date;
+  /** A reason to refuse one claim, or nothing to accept it. */
+  check?: (claim: Claim) => string | undefined;
+}
 
 /**
  * Repository knowledge, over whichever memory backend is configured.
@@ -100,11 +110,76 @@ export class Knowledge {
    * leaves half a retraction done.
    */
   async remove(ids: readonly string[], scope: Scope): Promise<Claim[]> {
+    const found = await this._owned(ids, scope, 'removed');
+    await this._writeEach(found, 'removed', (claim) => this._store.delete(claim.id!));
+    return found;
+  }
+
+  /**
+   * Records that claims were read again at `commit` and still hold.
+   *
+   * The id, the text and when it was written stay as they were; only the
+   * verified stamp moves. Checked exactly as `remove` checks, all before any
+   * is touched.
+   */
+  async confirm(ids: readonly string[], scope: Scope, at: ConfirmAt): Promise<Claim[]> {
+    const found = await this._owned(ids, scope, 'confirmed', at.check);
+    const confirmed = found.map((claim) => claim.verifiedAt(at.commit, at.now));
+    await this._writeEach(confirmed, 'confirmed', (claim) => this._store.update(claim.id!, claim.metadata()));
+    return confirmed;
+  }
+
+  /** How many store calls a remove or confirm has in flight at once. */
+  private static readonly _PARALLEL = 8;
+
+  /**
+   * One write per claim, a few at a time, waiting for all of them to settle.
+   *
+   * A failed write does not stop the others, so the error can name which
+   * claims were written and which were not. Stopping at the first failure
+   * would leave the rest unknown, and a retry of `remove` with every id is
+   * refused once some of them are gone.
+   */
+  private async _writeEach(
+    claims: readonly Claim[],
+    verb: string,
+    write: (claim: Claim) => Promise<void>,
+  ): Promise<void> {
+    const queue = new PQueue({ concurrency: Knowledge._PARALLEL });
+    const results = await Promise.allSettled(claims.map((claim) => queue.add(() => write(claim))));
+    const failed = results.flatMap((result, i) =>
+      result.status === 'rejected' ? [`${claims[i]!.id} (${Knowledge._message(result.reason)})`] : [],
+    );
+    if (!failed.length) return;
+    const done = claims.filter((_, i) => results[i]!.status === 'fulfilled').map((claim) => claim.id);
+    const which = done.length ? ` (${done.join(', ')})` : '';
+    const Verb = verb[0]!.toUpperCase() + verb.slice(1);
+    throw new Error(`${Verb} ${done.length} of ${claims.length} claims${which}. Not ${verb}: ${failed.join('; ')}.`);
+  }
+
+  private static _message(reason: unknown): string {
+    return reason instanceof Error ? reason.message : String(reason);
+  }
+
+  /**
+   * The claims these ids name, each checked to be a claim stored under this
+   * scope for this user and agent, or an error naming every id that is not.
+   * `check` adds a caller's own reason to refuse one.
+   */
+  private async _owned(
+    ids: readonly string[],
+    scope: Scope,
+    verb: string,
+    check?: (claim: Claim) => string | undefined,
+  ): Promise<Claim[]> {
     const owner = scope.for(this._config);
+    const unique = [...new Set(ids)];
+    const queue = new PQueue({ concurrency: Knowledge._PARALLEL });
+    const records = await queue.addAll(unique.map((id) => () => this._store.get(id)));
     const found: Claim[] = [];
     const problems: string[] = [];
-    for (const id of new Set(ids)) {
-      const record = await this._store.get(id);
+    for (const [i, id] of unique.entries()) {
+      const record = records[i];
       const claim = record && Claim.fromRecord(record);
       if (!record || record.userId !== owner.userId || record.agentId !== owner.agentId) {
         problems.push(`no claim ${id}`);
@@ -113,11 +188,12 @@ export class Knowledge {
       } else if (record.runId !== owner.runId) {
         problems.push(`${id} is a claim about ${record.runId ?? 'user'}, not ${scope}`);
       } else {
-        found.push(claim);
+        const refused = check?.(claim);
+        if (refused) problems.push(`${id} ${refused}`);
+        else found.push(claim);
       }
     }
-    if (problems.length) throw new Error(`Nothing removed: ${problems.join('; ')}.`);
-    for (const claim of found) await this._store.delete(claim.id!);
+    if (problems.length) throw new Error(`Nothing ${verb}: ${problems.join('; ')}.`);
     return found;
   }
 

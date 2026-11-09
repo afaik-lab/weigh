@@ -1,6 +1,6 @@
 {
   "name": "nimbus",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "private": true,
   "description": "Headless code-review agent built on the Claude Agent SDK",
@@ -28,6 +28,7 @@
     "@qdrant/js-client-rest": "1.18.0",
     "mem0ai": "^3.1.8",
     "ollama": "^0.6.3",
+    "p-queue": "^10.0.0",
     "parse-diff": "^0.12.0",
     "zod": "latest"
   },

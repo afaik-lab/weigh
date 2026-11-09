@@ -76,6 +76,12 @@ export const claimMetadataSchema = z.object({
   source: z.enum(SOURCES),
   commit: z.string().optional(),
   at: z.string(),
+  /**
+   * The last time someone read the code again and found the claim still
+   * holds, and the commit they read. Kept apart from `commit` and `at`, which
+   * say when it was written: a refresh moves this and leaves those alone.
+   */
+  verified: z.object({ commit: z.string(), at: z.string() }).optional(),
 });
 
 export type ClaimInput = z.infer<typeof claimInputSchema>;

@@ -108,6 +108,15 @@ export interface MemoryStore {
    * record belongs to. `Knowledge.remove` is that check, and the only caller.
    */
   delete(id: string): Promise<void>;
+
+  /**
+   * Replaces one memory's metadata, keeping its text and its id.
+   *
+   * Unscoped, like `delete`, and behind the same check: `Knowledge.confirm` is
+   * the only caller. The whole metadata is sent, not a patch, so a backend
+   * that replaces where another merges ends up in the same place.
+   */
+  update(id: string, metadata: Record<string, unknown>): Promise<void>;
 }
 
 /** Renders recalled memories into the block injected above the system prompt. */
