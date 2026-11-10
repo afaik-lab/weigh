@@ -306,6 +306,12 @@ describe('platform adapter wire format', () => {
     expect(calls.map((c) => c.args[0].page)).toEqual([1, 2]);
   });
 
+  test('a scope with pages left after the last one it reads is refused, not handed back short', async () => {
+    const { store } = storeWithFakeClient();
+    (store as any).client.getAll = async () => ({ results: [{ id: 'a', memory: 'one' }], next: 'more' });
+    await expect(store.list(SCOPE)).rejects.toThrow('too many to list in full');
+  });
+
     test('clear always passes a scope, since deleteAll refuses an unfiltered call', async () => {
     const { store, calls } = storeWithFakeClient();
     await store.clear(SCOPE);

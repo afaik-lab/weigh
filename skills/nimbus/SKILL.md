@@ -43,7 +43,7 @@ nimbus doctor --json
 - **`command not found`**: nimbus is not installed. Tell the user to install it from a nimbus
   checkout with `bun install && bun run build && bun link` (and to put `~/.bun/bin` on `PATH`
   if `nimbus` is still not found). Stop.
-- **`version` is older than 0.2.0** (or the field is missing): the CLI is older than this
+- **`version` is older than 0.5.0** (or the field is missing): the CLI is older than this
   skill. Tell the user to update nimbus. Stop.
 - **`version` is `unknown`**: nimbus could not read its own version, so it cannot be
   checked. Show the `nimbus` check's `fix` and stop.

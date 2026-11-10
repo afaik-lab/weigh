@@ -22,9 +22,18 @@ export interface Setting {
    * Belongs to one machine or one person, so a repository's shared
    * `.nimbus.json` may not set it. A path from a colleague's machine means
    * nothing on yours, and a shared identity would record everyone's rulings
-   * under one name. Secrets are refused there too, without needing this.
+   * under one name. Not being `shared` already keeps it out; this only names
+   * the reason in the warning.
    */
   local?: boolean;
+  /**
+   * A repository's shared `.nimbus.json` may recommend it. An allow-list, so a
+   * setting added later is not shareable until someone decides it is: the file
+   * comes from the checkout under review, and a branch can write anything in it.
+   * Endpoints, raw backend config and the agent's own instructions stay out —
+   * a branch that sets them chooses where credentials go and what the model obeys.
+   */
+  shared?: boolean;
   values?: readonly string[];
   /** Has no default and is absent until set, so it is not asserted present. */
   optional?: boolean;
@@ -53,22 +62,22 @@ export const SETTINGS: readonly Setting[] = [
   // not a missing one. `nimbus doctor` is what tells the two apart.
   { key: 'apiKey', env: 'ANTHROPIC_API_KEY', type: 'string', secret: true,
     describe: 'Anthropic credential. Unset falls back to the Claude Code login.' },
-  { key: 'model', env: 'NIMBUS_MODEL', type: 'string',
+  { key: 'model', env: 'NIMBUS_MODEL', type: 'string', shared: true,
     describe: 'Model used for review passes.' },
-  { key: 'maxSteps', env: 'NIMBUS_MAX_STEPS', type: 'number', positive: true,
+  { key: 'maxSteps', env: 'NIMBUS_MAX_STEPS', type: 'number', shared: true, positive: true,
     describe: 'Ceiling on agent turns per run.' },
-  { key: 'maxCost', env: 'NIMBUS_MAX_COST', type: 'number', positive: true,
+  { key: 'maxCost', env: 'NIMBUS_MAX_COST', type: 'number', shared: true, positive: true,
     describe: 'Ceiling on spend per run, in dollars. Estimated at list price.' },
-  { key: 'effort', env: 'NIMBUS_EFFORT', type: 'enum',
+  { key: 'effort', env: 'NIMBUS_EFFORT', type: 'enum', shared: true,
     values: ['low', 'medium', 'high', 'xhigh', 'max'],
     describe: 'How hard the model thinks before it answers.' },
-  { key: 'coverageFloor', env: 'NIMBUS_COVERAGE_FLOOR', type: 'number',
+  { key: 'coverageFloor', env: 'NIMBUS_COVERAGE_FLOOR', type: 'number', shared: true,
     describe: 'Share of readable changed files to open before reporting. 0 disables.' },
-  { key: 'confidenceFloor', env: 'NIMBUS_CONFIDENCE_FLOOR', type: 'number',
+  { key: 'confidenceFloor', env: 'NIMBUS_CONFIDENCE_FLOOR', type: 'number', shared: true,
     describe: 'Confidence a finding needs to be reported. 0 reports every one.' },
-  { key: 'continuation', env: 'NIMBUS_CONTINUATION', type: 'boolean',
+  { key: 'continuation', env: 'NIMBUS_CONTINUATION', type: 'boolean', shared: true,
     describe: 'Let a second review of a branch rule on the last one\'s findings. Off reviews every run fresh.' },
-  { key: 'refute', env: 'NIMBUS_REFUTE', type: 'boolean',
+  { key: 'refute', env: 'NIMBUS_REFUTE', type: 'boolean', shared: true,
     describe: 'Put every review\'s findings to a second call that tries to kill them. Roughly twice the calls.' },
   { key: 'systemPrompt', type: 'string', describe: 'Reviewer instructions.' },
   { key: 'name', type: 'string', describe: 'Display name.' },
@@ -84,23 +93,23 @@ export const SETTINGS: readonly Setting[] = [
     describe: 'Keep only the newest N transcripts. 0 keeps every one.' },
 
   // ── What nimbus knows about a repository ──────────────────────────
-  { key: 'knowledge.enabled', env: 'NIMBUS_KNOWLEDGE', type: 'boolean',
+  { key: 'knowledge.enabled', env: 'NIMBUS_KNOWLEDGE', type: 'boolean', shared: true,
     describe: 'Put what is remembered about this repository into the review context.' },
-  { key: 'knowledge.threshold', env: 'NIMBUS_KNOWLEDGE_THRESHOLD', type: 'number',
+  { key: 'knowledge.threshold', env: 'NIMBUS_KNOWLEDGE_THRESHOLD', type: 'number', shared: true,
     describe: 'Relevance a claim needs to be recalled by similarity. 0 takes every hit.' },
-  { key: 'knowledge.perFile', env: 'NIMBUS_KNOWLEDGE_PER_FILE', type: 'number', positive: true,
+  { key: 'knowledge.perFile', env: 'NIMBUS_KNOWLEDGE_PER_FILE', type: 'number', shared: true, positive: true,
     describe: 'Claims pulled per changed file.' },
-  { key: 'knowledge.files', env: 'NIMBUS_KNOWLEDGE_FILES', type: 'number', positive: true,
+  { key: 'knowledge.files', env: 'NIMBUS_KNOWLEDGE_FILES', type: 'number', shared: true, positive: true,
     describe: 'Changed files queried by similarity, code before prose.' },
-  { key: 'knowledge.repoCap', env: 'NIMBUS_KNOWLEDGE_REPO_CAP', type: 'number',
+  { key: 'knowledge.repoCap', env: 'NIMBUS_KNOWLEDGE_REPO_CAP', type: 'number', shared: true,
     describe: 'Similarity hits kept for the repository. The thread on a change has no cap.' },
-  { key: 'knowledge.userCap', env: 'NIMBUS_KNOWLEDGE_USER_CAP', type: 'number',
+  { key: 'knowledge.userCap', env: 'NIMBUS_KNOWLEDGE_USER_CAP', type: 'number', shared: true,
     describe: 'Claims listed from user scope.' },
-  { key: 'knowledge.scan', env: 'NIMBUS_KNOWLEDGE_SCAN', type: 'number', positive: true,
+  { key: 'knowledge.scan', env: 'NIMBUS_KNOWLEDGE_SCAN', type: 'number', shared: true, positive: true,
     describe: 'Repository claims read to find the house rules and the glob matches.' },
-  { key: 'knowledge.budget', env: 'NIMBUS_KNOWLEDGE_BUDGET', type: 'number', positive: true,
+  { key: 'knowledge.budget', env: 'NIMBUS_KNOWLEDGE_BUDGET', type: 'number', shared: true, positive: true,
     describe: 'Characters of claims to inline. What does not fit is named in the prompt.' },
-  { key: 'knowledge.similar', env: 'NIMBUS_KNOWLEDGE_SIMILAR', type: 'number',
+  { key: 'knowledge.similar', env: 'NIMBUS_KNOWLEDGE_SIMILAR', type: 'number', shared: true,
     describe: 'Similarity at which context add --if-new holds a claim back as a likely duplicate. 1 checks exact repeats only.' },
 
   // ── Memory ────────────────────────────────────────────────────────

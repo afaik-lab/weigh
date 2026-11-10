@@ -1103,11 +1103,15 @@ directory), so on a branch it is that branch's copy. That is fine for a develope
 their own work with their own quota. CI should bring its own settings as environment
 variables or flags, which outrank the file.
 
-Two kinds of key are refused there, with a warning, and the rest of the file still applies:
-secrets, and settings that belong to one machine or person — `sessionDir`, the home and
-cache directories, and `memory.userId`, which would record everyone's rulings under one
-name. `nimbus config list` marks what the file set as `repo`, and `nimbus config path`
-shows where it was looked for.
+It may set only what a team would recommend for a repository: `model`, `effort`,
+`maxCost`, `maxSteps`, `refute`, `continuation`, `confidenceFloor`, `coverageFloor` and the
+`knowledge.*` settings. Any other key is refused with a warning, and the rest of the file
+still applies. That keeps out secrets; settings that belong to one machine or person, such
+as `sessionDir` or `memory.userId`, which would record everyone's rulings under one name;
+the memory endpoints and `memory.oss.overrides`, since a branch that sets them chooses where
+your Mem0 or Qdrant key is sent and what comes back into the review as claims; and
+`systemPrompt`, the instructions `nimbus -p` obeys. `nimbus config list` marks what the
+file set as `repo`, and `nimbus config path` shows where it was looked for.
 
 ## Layout
 

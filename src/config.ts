@@ -335,7 +335,9 @@ const DEFAULTS: AgentConfig = {
  * CI is where it is not, and CI brings its own configuration — environment
  * and flags, which outrank it.
  *
- * It may not set a secret, or anything `local` to one machine or person.
+ * It may set only the settings marked `shared`: never a secret, anything
+ * `local` to one machine or person, an endpoint credentials are sent to, or
+ * the agent's instructions.
  */
 export type Source = 'default' | 'repo' | 'file' | 'env' | 'flag';
 
@@ -391,10 +393,9 @@ export interface LoadOptions {
 }
 
 /**
- * What a repository's shared file may set: everything but secrets and the
- * settings that belong to one machine or person. The rest is dropped with a
- * warning, as an unknown key is, rather than refusing the file — one stray
- * key should not stop every developer's run.
+ * What a repository's shared file may set: the settings marked `shared`. The
+ * rest is dropped with a warning, as an unknown key is, rather than refusing
+ * the file — one stray key should not stop every developer's run.
  */
 function shareable(data: Record<string, unknown>, origin: string, warnings: string[]): Record<string, unknown> {
   const kept: Record<string, unknown> = {};
@@ -404,6 +405,8 @@ function shareable(data: Record<string, unknown>, origin: string, warnings: stri
       warnings.push(`${origin}: "${key}" is a secret, and a shared file is no place for one — ignored`);
     } else if (setting?.local) {
       warnings.push(`${origin}: "${key}" belongs to one machine or person, so a shared file cannot set it — ignored`);
+    } else if (setting && !setting.shared) {
+      warnings.push(`${origin}: "${key}" is not one a repository may set — ignored`);
     } else {
       kept[key] = value;
     }

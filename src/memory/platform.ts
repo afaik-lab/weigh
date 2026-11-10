@@ -77,9 +77,11 @@ export class PlatformMemoryStore implements MemoryStore {
     for (let page = 1; page <= MAX_PAGES; page++) {
       const response = await this.client.getAll({ filters, page, pageSize: PAGE_SIZE });
       records.push(...(response?.results ?? []).map(toRecord));
-      if (!response?.next) break;
+      if (!response?.next) return records;
     }
-    return records;
+    // Still more after the last page. Returning what was read would be the
+    // same quiet shortfall, so say it cannot be read whole.
+    throw new Error(`more than ${MAX_PAGES * PAGE_SIZE} memories in this scope — too many to list in full`);
   }
 
   async clear(scope: MemoryScope, options: { runId?: string } = {}): Promise<number> {

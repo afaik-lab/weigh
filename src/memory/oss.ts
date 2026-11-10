@@ -178,11 +178,17 @@ export class OssMemoryStore implements MemoryStore {
       // no paging to ask for the rest. So "no limit" is asked for as a ceiling
       // no scope comes near: a list that is quietly short reads as "that is
       // everything", and recall reads a branch's thread through here in full.
+      // One past the ceiling, so a scope that reaches it is told apart from
+      // one that fits, and refused rather than handed back short.
       const result = await memory.getAll({
         filters: scopeFilters(scope, options.runId ?? scope.runId),
-        topK: options.limit ?? EVERYTHING,
+        topK: options.limit ?? EVERYTHING + 1,
       });
-      return (result?.results ?? []).map(toRecord);
+      const records = (result?.results ?? []).map(toRecord);
+      if (options.limit === undefined && records.length > EVERYTHING) {
+        throw new Error(`more than ${EVERYTHING} memories in this scope — too many to list in full`);
+      }
+      return records;
     });
   }
 
