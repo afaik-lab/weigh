@@ -186,10 +186,58 @@ describe("a repository's shared config", () => {
       expect(config.maxSteps).toBeGreaterThan(0);
       expect(config.knowledge.perFile).toBeGreaterThan(0);
       expect(provenance.get('maxSteps')).toBe('default');
-      expect(warnings.filter((w) => w.includes('must be a positive number'))).toHaveLength(2);
+      // Named as the file wrote them, not by their environment variables.
+      expect(warnings.filter((w) => w.includes('must be a positive number'))).toEqual([
+        expect.stringContaining('maxSteps must be a positive number, got: 0 — ignored'),
+        expect.stringContaining('knowledge.perFile must be a positive number, got: -1 — ignored'),
+      ]);
       // The rest of the file still applies.
       expect(config.knowledge.budget).toBe(4000);
     });
+  });
+
+  test('a value it gets wrong is dropped, not fatal to every command in the checkout', () => {
+    withCleanHome(() => {
+      const repoRoot = shared({ maxSteps: 0, refute: true });
+      const config = loadConfig({}, { skipApiKey: true, repoRoot });
+      expect(config.maxSteps).toBeGreaterThan(0);
+      expect(config.refute).toBe(true);
+    });
+  });
+
+  test("the developer's own file still fails hard on the same value", () => {
+    withCleanHome((home) => {
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ maxSteps: 0 }));
+      expect(() => loadConfig({}, { skipApiKey: true })).toThrow('maxSteps must be a positive number, got: 0');
+    });
+  });
+
+  test('a floor above 1 is dropped the same way', () => {
+    // It used to be checked after the layers merged, where nothing knew it
+    // came from the repository, so it stopped every command in the checkout.
+    withCleanHome(() => {
+      const repoRoot = shared({ coverageFloor: 2, confidenceFloor: 1.5 });
+      const { config, warnings } = loadConfigDetailed({}, { skipApiKey: true, repoRoot });
+      expect(config.coverageFloor).toBeLessThanOrEqual(1);
+      expect(config.confidenceFloor).toBeLessThanOrEqual(1);
+      expect(warnings).toEqual([
+        expect.stringContaining('coverageFloor must be between 0 and 1, got: 2 — ignored'),
+        expect.stringContaining('confidenceFloor must be between 0 and 1, got: 1.5 — ignored'),
+      ]);
+      expect(() => loadConfig({}, { skipApiKey: true, repoRoot })).not.toThrow();
+    });
+  });
+
+  test('a floor above 1 from the environment still fails hard', () => {
+    const previous = process.env.NIMBUS_COVERAGE_FLOOR;
+    process.env.NIMBUS_COVERAGE_FLOOR = '2';
+    try {
+      withCleanHome(() => {
+        expect(() => loadConfig({}, { skipApiKey: true })).toThrow('NIMBUS_COVERAGE_FLOOR must be between 0 and 1, got: 2');
+      });
+    } finally {
+      restore('NIMBUS_COVERAGE_FLOOR', previous);
+    }
   });
 
   test("is read only when the command names a repository", () => {

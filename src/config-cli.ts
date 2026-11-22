@@ -66,7 +66,7 @@ export async function runConfigCommand(
     }
     let parsed: unknown;
     try {
-      parsed = coerce(setting, value);
+      parsed = coerce(setting, value, setting.key);
     } catch (err: any) {
       process.stderr.write(`${err.message}\n`);
       return 1;

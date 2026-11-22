@@ -39,6 +39,8 @@ export interface Setting {
   optional?: boolean;
   /** Rejects zero as well as negatives. Some counts legitimately allow zero. */
   positive?: boolean;
+  /** The largest value that means anything, inclusive. Checked by `coerce`, so on every layer. */
+  max?: number;
   describe: string;
 }
 
@@ -71,9 +73,13 @@ export const SETTINGS: readonly Setting[] = [
   { key: 'effort', env: 'NIMBUS_EFFORT', type: 'enum', shared: true,
     values: ['low', 'medium', 'high', 'xhigh', 'max'],
     describe: 'How hard the model thinks before it answers.' },
-  { key: 'coverageFloor', env: 'NIMBUS_COVERAGE_FLOOR', type: 'number', shared: true,
+  // A share above 1 is unreachable rather than merely strict, and would send
+  // every run back twice for nothing.
+  { key: 'coverageFloor', env: 'NIMBUS_COVERAGE_FLOOR', type: 'number', shared: true, max: 1,
     describe: 'Share of readable changed files to open before reporting. 0 disables.' },
-  { key: 'confidenceFloor', env: 'NIMBUS_CONFIDENCE_FLOOR', type: 'number', shared: true,
+  // A floor above 1 is not strictness, it is a review that reports nothing:
+  // the schema caps confidence at 1, so every finding would fall below it.
+  { key: 'confidenceFloor', env: 'NIMBUS_CONFIDENCE_FLOOR', type: 'number', shared: true, max: 1,
     describe: 'Confidence a finding needs to be reported. 0 reports every one.' },
   { key: 'continuation', env: 'NIMBUS_CONTINUATION', type: 'boolean', shared: true,
     describe: 'Let a second review of a branch rule on the last one\'s findings. Off reviews every run fresh.' },
@@ -180,16 +186,26 @@ export function isOwnedEnvKey(key: string): boolean {
   return SETTINGS_BY_ENV.has(key);
 }
 
-export function coerce(setting: Setting, raw: string): unknown {
+/**
+ * A raw value as the setting's type, or an error naming what was wrong.
+ *
+ * `name` is what the reader wrote: the environment variable by default, the
+ * dotted key when the value came from a file, so a refusal of `maxSteps: 0` in
+ * `.nimbus.json` does not send them looking for `NIMBUS_MAX_STEPS`.
+ */
+export function coerce(setting: Setting, raw: string, name = setting.env ?? setting.key): unknown {
   switch (setting.type) {
     case 'number': {
       const n = Number(raw);
-      if (!Number.isFinite(n)) throw new Error(`${setting.env ?? setting.key} must be a number, got: ${raw}`);
+      if (!Number.isFinite(n)) throw new Error(`${name} must be a number, got: ${raw}`);
       if (setting.positive && n <= 0) {
-        throw new Error(`${setting.env ?? setting.key} must be a positive number, got: ${raw}`);
+        throw new Error(`${name} must be a positive number, got: ${raw}`);
       }
       if (!setting.positive && n < 0) {
-        throw new Error(`${setting.env ?? setting.key} must be zero or positive, got: ${raw}`);
+        throw new Error(`${name} must be zero or positive, got: ${raw}`);
+      }
+      if (setting.max !== undefined && n > setting.max) {
+        throw new Error(`${name} must be between 0 and ${setting.max}, got: ${raw}`);
       }
       return n;
     }
@@ -198,7 +214,7 @@ export function coerce(setting: Setting, raw: string): unknown {
     case 'enum':
       if (!setting.values?.includes(raw)) {
         throw new Error(
-          `${setting.env ?? setting.key} must be one of ${setting.values?.join(' | ')}, got: ${raw}`,
+          `${name} must be one of ${setting.values?.join(' | ')}, got: ${raw}`,
         );
       }
       return raw;
@@ -206,7 +222,7 @@ export function coerce(setting: Setting, raw: string): unknown {
       try {
         return JSON.parse(raw);
       } catch {
-        throw new Error(`${setting.env ?? setting.key} must be valid JSON`);
+        throw new Error(`${name} must be valid JSON`);
       }
     default:
       return raw;

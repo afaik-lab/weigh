@@ -377,6 +377,13 @@ export interface LoadResult {
   warnings: string[];
   /** Where each setting's value came from, for `nimbus config list`. */
   provenance: Map<string, Source>;
+  /**
+   * Warnings `loadConfig` does not throw on, even ones that say a value is
+   * wrong: those about a repository's `.nimbus.json`. The file comes from the
+   * checkout, so one bad value in it would otherwise stop every command run
+   * there. The value is dropped instead, as an unknown or secret key is.
+   */
+  advisory: ReadonlySet<string>;
 }
 
 /**
@@ -419,6 +426,7 @@ export function loadConfigDetailed(overrides: Partial<AgentConfig> = {}, opts?: 
 
   const values = new Map<string, Resolved>();
   const warnings: string[] = [];
+  const advisory = new Set<string>();
   const set = (key: string, value: unknown, source: Source) => values.set(key, { key, value, source });
 
   for (const [key, value] of Object.entries(flatten(DEFAULTS))) set(key, value, 'default');
@@ -435,9 +443,15 @@ export function loadConfigDetailed(overrides: Partial<AgentConfig> = {}, opts?: 
       // just as `NIMBUS_MAX_STEPS=0` is, whichever layer it arrives through.
       const checked = typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : raw;
       try {
-        set(key, typeof checked === 'string' ? coerce(setting, checked) : checked, source);
+        set(key, typeof checked === 'string' ? coerce(setting, checked, key) : checked, source);
       } catch (err: any) {
-        warnings.push(`${origin}: ${err.message}`);
+        if (source === 'repo') {
+          const warning = `${origin}: ${err.message} — ignored`;
+          warnings.push(warning);
+          advisory.add(warning);
+        } else {
+          warnings.push(`${origin}: ${err.message}`);
+        }
       }
     }
   };
@@ -499,18 +513,6 @@ export function loadConfigDetailed(overrides: Partial<AgentConfig> = {}, opts?: 
     warnings.push(err.message);
   }
 
-  // `coerce` already rejects a negative. A share above 1 is unreachable rather
-  // than merely strict, and would send every run back twice for nothing.
-  if (config.coverageFloor > 1) {
-    warnings.push(`NIMBUS_COVERAGE_FLOOR must be between 0 and 1, got: ${config.coverageFloor}`);
-  }
-
-  // A floor above 1 is not strictness, it is a review that reports nothing:
-  // the schema caps confidence at 1, so every finding would fall below it.
-  if (config.confidenceFloor > 1) {
-    warnings.push(`NIMBUS_CONFIDENCE_FLOOR must be between 0 and 1, got: ${config.confidenceFloor}`);
-  }
-
   const embedder = EMBEDDER_DEFAULTS[config.memory.oss.embeddingProvider];
   if (!config.memory.oss.embeddingModel) config.memory.oss.embeddingModel = embedder.model;
   if (!config.memory.oss.embeddingDims) config.memory.oss.embeddingDims = embedder.dims;
@@ -534,13 +536,15 @@ export function loadConfigDetailed(overrides: Partial<AgentConfig> = {}, opts?: 
   }
 
   const provenance = new Map([...values.values()].map((r) => [r.key, r.source]));
-  return { config, warnings, provenance };
+  return { config, warnings, provenance, advisory };
 }
 
 /** Throws on the first validation problem, so callers need not inspect warnings. */
 export function loadConfig(overrides: Partial<AgentConfig> = {}, opts?: LoadOptions): AgentConfig {
-  const { config, warnings } = loadConfigDetailed(overrides, opts);
-  const fatal = warnings.find((w) => w.includes('must be') || w.startsWith('Unknown model:'));
+  const { config, warnings, advisory } = loadConfigDetailed(overrides, opts);
+  const fatal = warnings.find(
+    (w) => !advisory.has(w) && (w.includes('must be') || w.startsWith('Unknown model:')),
+  );
   if (fatal) throw new Error(fatal);
   return config;
 }
