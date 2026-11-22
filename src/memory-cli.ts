@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import type { AgentConfig } from './config.js';
 import { createMemoryStore, resolveScope } from './memory/index.js';
 import type { MemoryRecord } from './memory/index.js';

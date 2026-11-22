@@ -5,6 +5,7 @@
   "author": {
     "name": "Ricardo Lopes"
   },
+  "license": "MPL-2.0",
   "keywords": ["code-review", "nimbus"],
   "userConfig": {
     "repo": {

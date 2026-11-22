@@ -46,6 +46,7 @@ Ships as an npm package and runs on **node 22+**. Developed with bun.
   - [A shared config for the repository](#a-shared-config-for-the-repository)
 - [Layout](#layout)
 - [Development](#development)
+- [License](#license)
 
 ## Setup
 
@@ -1262,3 +1263,9 @@ either way. They use a deterministic fake embedder and `infer: false`, so they n
 model and never spend anything.
 
 To rename the agent, update `name` and `bin` in `package.json`, then `bun unlink && bun link`.
+
+## License
+
+[MPL-2.0](LICENSE). Changes to the source files stay open; you can use the package in closed
+software. See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute, [SECURITY.md](SECURITY.md) to
+report a vulnerability, and [TRADEMARKS.md](TRADEMARKS.md) for the use of the name.

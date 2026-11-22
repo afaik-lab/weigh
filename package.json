@@ -4,6 +4,7 @@
   "type": "module",
   "private": true,
   "description": "Headless code-review agent built on the Claude Agent SDK",
+  "license": "MPL-2.0",
   "bin": {
     "nimbus": "dist/cli.js"
   },

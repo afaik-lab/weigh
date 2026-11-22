@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Named, not default: mem0ai's exports map points the `import` condition at its
 // CJS declarations, where the default export resolves to a namespace rather
 // than a constructable class.
