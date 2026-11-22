@@ -430,8 +430,12 @@ export function loadConfigDetailed(overrides: Partial<AgentConfig> = {}, opts?: 
         warnings.push(`${origin}: unknown setting "${key}" — ignored`);
         continue;
       }
+      // A JSON layer hands over real numbers and booleans. They go through
+      // `coerce` as text too, so `maxSteps: 0` in `.nimbus.json` is refused
+      // just as `NIMBUS_MAX_STEPS=0` is, whichever layer it arrives through.
+      const checked = typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : raw;
       try {
-        set(key, typeof raw === 'string' ? coerce(setting, raw) : raw, source);
+        set(key, typeof checked === 'string' ? coerce(setting, checked) : checked, source);
       } catch (err: any) {
         warnings.push(`${origin}: ${err.message}`);
       }

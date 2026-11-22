@@ -118,16 +118,18 @@ export class ReviewStore {
    * review of *some* branch would be the wrong one silently, so it is refused
    * and naming the review is the way through. `answer` and `show` both ask
    * this, and one rule is what lets a number read off one land on the same
-   * finding in the other.
+   * finding in the other. They name a review differently (`show` takes it as a
+   * positional, `answer` as `--review <id>`), so `how` is the caller's own
+   * phrase for it, and a refusal tells the user what to type.
    */
-  pick(target: string, branch: string | null, ref?: string): StoredReview {
+  pick(target: string, branch: string | null, ref?: string, how = 'by its id'): StoredReview {
     if (ref) return this.load(ref, target);
 
     if (!branch) {
-      throw new Error('HEAD is detached, so there is no branch whose last review this is about. Name one by its id.');
+      throw new Error(`HEAD is detached, so there is no branch whose last review this is about. Name one ${how}.`);
     }
     const latest = this.latest(target, branch);
-    if (!latest) throw new Error(`No stored review of ${branch}. Run a review first, or name one by its id.`);
+    if (!latest) throw new Error(`No stored review of ${branch}. Run a review first, or name one ${how}.`);
     return latest;
   }
 

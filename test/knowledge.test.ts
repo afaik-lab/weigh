@@ -54,7 +54,7 @@ describe('a claim', () => {
     expect(Claim.parse(claim).commit).toBeUndefined();
   });
 
-    test('cites its files without their line ranges', () => {
+  test('cites its files without their line ranges', () => {
     const parsed = Claim.parse({ ...claim, evidence: ['src/a.ts:1-40', 'src/a.ts:50', 'src/b.ts'] });
     expect(parsed.cites).toEqual(['src/a.ts', 'src/b.ts']);
   });
@@ -72,7 +72,7 @@ describe('a claim', () => {
     expect(back.toJSON()).toMatchObject({ verified: { commit: 'bbb222' } });
   });
 
-    test('refuses one that cites nothing', () => {
+  test('refuses one that cites nothing', () => {
     // The guard the whole design rests on: context goes stale silently, and a
     // claim nobody can check is worse than no context at all.
     expect(() => Claim.parse({ ...claim, evidence: [] })).toThrow(/context claim/);
@@ -428,7 +428,7 @@ describe('taking a claim back', () => {
     expect(updated).toEqual([]);
   });
 
-    test('an id named twice is removed once', async () => {
+  test('an id named twice is removed once', async () => {
     const { knowledge, deleted } = store([stored('c1')]);
     await knowledge.remove(['c1', 'c1'], here);
     expect(deleted).toEqual(['c1']);

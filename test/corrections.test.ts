@@ -653,7 +653,7 @@ describe('answering a review', () => {
     const root = repo();
     const home = tempDir();
     storedReview(root, 'main', home);
-    await expect(followUp('#1 is intentional, house style', root, home)).rejects.toThrow(/No stored review of feat\/total/);
+    await expect(followUp('#1 is intentional, house style', root, home)).rejects.toThrow(/No stored review of feat\/total.*--review <id>/);
   });
 
   test('a review can be named rather than inferred', async () => {

@@ -178,6 +178,20 @@ describe("a repository's shared config", () => {
     });
   });
 
+  test('a number is held to the same range as the environment holds it to', () => {
+    // JSON hands over real numbers, which used to skip `coerce` and its checks.
+    withCleanHome(() => {
+      const repoRoot = shared({ maxSteps: 0, knowledge: { perFile: -1, budget: 4000 } });
+      const { config, provenance, warnings } = loadConfigDetailed({}, { skipApiKey: true, repoRoot });
+      expect(config.maxSteps).toBeGreaterThan(0);
+      expect(config.knowledge.perFile).toBeGreaterThan(0);
+      expect(provenance.get('maxSteps')).toBe('default');
+      expect(warnings.filter((w) => w.includes('must be a positive number'))).toHaveLength(2);
+      // The rest of the file still applies.
+      expect(config.knowledge.budget).toBe(4000);
+    });
+  });
+
   test("is read only when the command names a repository", () => {
     withCleanHome(() => {
       shared({ refute: true });

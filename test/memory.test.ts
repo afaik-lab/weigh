@@ -312,7 +312,7 @@ describe('platform adapter wire format', () => {
     await expect(store.list(SCOPE)).rejects.toThrow('too many to list in full');
   });
 
-    test('clear always passes a scope, since deleteAll refuses an unfiltered call', async () => {
+  test('clear always passes a scope, since deleteAll refuses an unfiltered call', async () => {
     const { store, calls } = storeWithFakeClient();
     await store.clear(SCOPE);
 

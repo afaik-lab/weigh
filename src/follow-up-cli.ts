@@ -161,7 +161,7 @@ export class FollowUpCommand {
 
   /** The review the numbers in the message belong to. See `ReviewStore.pick`. */
   private _review(root: string, branch: string | null): StoredReview {
-    return new ReviewStore().pick(root, branch, this._options.review);
+    return new ReviewStore().pick(root, branch, this._options.review, 'with --review <id>');
   }
 
   /** `#3`, or a fingerprint, as a finding of that review. */
