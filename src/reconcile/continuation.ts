@@ -55,6 +55,25 @@ export class Continuation {
     return new Continuation(prior, prior.findings());
   }
 
+  /**
+   * The continuation of the newest review that can be one, or nothing.
+   *
+   * Walks back past the reviews `from` refuses instead of stopping at the
+   * first. Taking only the newest, one `--uncommitted` run made the next
+   * review start from scratch, and when that one stopped on its cost ceiling
+   * the next did too — each refusal sending every later run over the whole
+   * branch, while a complete review of an earlier commit sat one slot older.
+   * The refused ones are no baseline, but they do not make an older one wrong:
+   * it still names a commit that was read in full, against the same base.
+   */
+  static latest(priors: Iterable<StoredReview>, context: ReviewContext): Continuation | undefined {
+    for (const prior of priors) {
+      const continuation = Continuation.from(prior, context);
+      if (continuation) return continuation;
+    }
+    return undefined;
+  }
+
   /** The findings this review has to rule on. */
   get findings(): readonly Finding[] {
     return this._findings;

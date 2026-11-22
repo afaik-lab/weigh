@@ -99,9 +99,10 @@ function stored(
   findings: Finding[],
   repo: Partial<ReviewContext['repo']> = {},
   over: Partial<ReviewResult> = {},
+  id = 'run-1',
 ): StoredReview {
   const record = new ReviewRecord(
-    'run-1',
+    id,
     context(repo),
     result(new FindingSet(findings), over),
     new Date('2026-10-18T09:00:00.000Z'),
@@ -154,6 +155,38 @@ describe('what makes a review a continuation', () => {
     const it = Continuation.from(stored([]), context());
     expect(it).toBeDefined();
     expect(it!.rulesOn).toBe(false);
+  });
+});
+
+describe('which earlier review a run continues', () => {
+  const stopped = { stopped: { reason: 'cost' as const, detail: 'It hit the ceiling.' } };
+
+  test('the newest one, when it can be a baseline', () => {
+    const it = Continuation.latest([stored([finding()], {}, {}, 'run-2'), stored([], {}, {}, 'run-1')], context());
+    expect(it!.prior.id).toBe('run-2');
+  });
+
+  test('walks back past the ones that cannot, to the newest that can', () => {
+    // The chain that sent every review of a branch over all of it: an
+    // --uncommitted run, then a fresh one that stopped on its ceiling, with a
+    // complete review of an earlier commit behind both.
+    const it = Continuation.latest(
+      [
+        stored([], {}, stopped, 'run-3'),
+        stored([finding()], { uncommitted: true }, {}, 'run-2'),
+        stored([finding()], {}, {}, 'run-1'),
+      ],
+      context(),
+    );
+    expect(it!.prior.id).toBe('run-1');
+    expect(it!.findings.map((f) => f.id)).toEqual([finding().id]);
+  });
+
+  test('none that can be a baseline is a fresh review', () => {
+    expect(Continuation.latest([], context())).toBeUndefined();
+    expect(
+      Continuation.latest([stored([], {}, stopped, 'run-2'), stored([], { base: 'develop' }, {}, 'run-1')], context()),
+    ).toBeUndefined();
   });
 });
 

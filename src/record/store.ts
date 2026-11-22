@@ -73,6 +73,17 @@ export class ReviewStore {
    * throwing would hide a usable record one slot older behind it.
    */
   latest(target: string, branch?: string): StoredReview | undefined {
+    for (const review of this.history(target, branch)) return review;
+    return undefined;
+  }
+
+  /**
+   * Every review of a repository, or of one branch of it, newest first.
+   *
+   * Lazy, so a caller that stops at the first one it can use reads only up to
+   * it. Unreadable records are skipped, as `latest` skips them.
+   */
+  *history(target: string, branch?: string): Generator<StoredReview> {
     const dir = this.dirFor(target);
     for (const id of this.ids(target).reverse()) {
       let review: StoredReview;
@@ -81,9 +92,8 @@ export class ReviewStore {
       } catch {
         continue;
       }
-      if (branch === undefined || review.repo.branch === branch) return review;
+      if (branch === undefined || review.repo.branch === branch) yield review;
     }
-    return undefined;
   }
 
   /**

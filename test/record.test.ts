@@ -268,6 +268,21 @@ describe('the store', () => {
     expect(store.latest('/code/app')!.id).toBe('2026-10-18T09-00-00-000Z');
   });
 
+  test('the history of a branch is newest first, and leaves out other branches', () => {
+    const store = new ReviewStore(tempDir());
+    store.save(record({}, '2026-10-18T09-00-00-000Z'));
+    store.save(record({}, '2026-10-19T12-00-00-000Z'));
+    store.save(record({}, '2026-10-20T08-00-00-000Z'));
+    writeFileSync(join(store.dirFor('/code/app'), '2026-10-21T08-00-00-000Z.json'), '{"truncat');
+    const branch = store.latest('/code/app')!.repo.branch!;
+    expect([...store.history('/code/app', branch)].map((r) => r.id)).toEqual([
+      '2026-10-20T08-00-00-000Z',
+      '2026-10-19T12-00-00-000Z',
+      '2026-10-18T09-00-00-000Z',
+    ]);
+    expect([...store.history('/code/app', 'some/other-branch')]).toEqual([]);
+  });
+
   test('a repository with no reviews has none, rather than failing', () => {
     const store = new ReviewStore(tempDir());
     expect(store.ids('/code/app')).toEqual([]);

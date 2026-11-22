@@ -8,7 +8,7 @@ import { CorrectionSet, Corrections } from './corrections/index.js';
 import { Knowledge, Recall, type Recalled } from './knowledge/index.js';
 import { createMemoryStore } from './memory/index.js';
 import { readProfile } from './profile.js';
-import { ReviewRecord, ReviewStore, type StoredReview } from './record/index.js';
+import { ReviewRecord, ReviewStore } from './record/index.js';
 import { Continuation } from './reconcile/index.js';
 import { Reviewer, type ReviewResult } from './reviewer.js';
 import { Refuter } from './refute.js';
@@ -486,27 +486,16 @@ export class ReviewCommand {
    */
   private _continuation(context: ReviewContext, config: AgentConfig): Continuation | undefined {
     // Read before the review runs, and necessarily before this one is saved:
-    // `latest` would otherwise hand back the record we are about to write.
+    // the store would otherwise hand back the record we are about to write.
     if (this._options.fresh || !config.continuation) return undefined;
-    return Continuation.from(this._prior(context), context);
-  }
-
-  /**
-   * The last review of this branch, when there is one.
-   *
-   * Keyed to the branch rather than to the repository: another branch's
-   * findings are about a different change. Whether it is usable as a baseline
-   * is `Continuation.from`'s judgement, not this method's — all this does is
-   * find the most recent candidate.
-   *
-   * Reading is not writing, so `--no-session` does not suppress it. That flag
-   * says to keep no record of *this* run.
-   */
-  private _prior(context: ReviewContext): StoredReview | undefined {
+    // Keyed to the branch rather than to the repository: another branch's
+    // findings are about a different change. A detached HEAD has none.
     const branch = context.repo.branch;
     if (!branch) return undefined;
+    // Reading is not writing, so `--no-session` does not suppress this. That
+    // flag says to keep no record of *this* run.
     try {
-      return new ReviewStore().latest(context.repo.target, branch);
+      return Continuation.latest(new ReviewStore().history(context.repo.target, branch), context);
     } catch (err: any) {
       // A record that cannot be read costs this run its comparison, not its
       // review.
