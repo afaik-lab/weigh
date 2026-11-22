@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // nimbus runs against *other* people's repositories, so it must not take
 // configuration from the directory it is pointed at. Node never auto-loads a
 // `.env`, which is the main reason the published artifact targets node rather

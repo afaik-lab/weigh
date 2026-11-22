@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import type { ReviewContext } from '../context.js';
 import type { Finding } from '../findings.js';
 import type { StoredReview } from '../record/index.js';

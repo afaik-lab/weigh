@@ -1,0 +1,50 @@
+name: Bug report
+description: Something weigh did wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran and what it printed. Remove any secrets first.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest repository or diff that shows the problem helps most.
+  - type: input
+    id: version
+    attributes:
+      label: weigh version
+      description: From `npm ls -g @afaik-lab/weigh`, or the plugin version in Claude Code.
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version and OS
+      placeholder: node 22.11, macOS 15
+  - type: dropdown
+    id: memory
+    attributes:
+      label: Memory backend
+      options:
+        - none
+        - platform (hosted Mem0)
+        - oss (Qdrant + Ollama)
+  - type: dropdown
+    id: surface
+    attributes:
+      label: How you ran it
+      options:
+        - CLI
+        - Claude Code plugin
+        - Library
