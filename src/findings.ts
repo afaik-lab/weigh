@@ -180,7 +180,7 @@ export type RefuteOutput = z.infer<typeof refuteOutputSchema>;
  * OpenAI rejects a json_schema whose `required` omits any property —
  * measured, every `openai/*` model answers `invalid_json_schema` for a schema
  * with an optional key, while Anthropic and Google accept it. So the request
- * lists every key as required, and a key nimbus does not insist on is nullable
+ * lists every key as required, and a key Weigh does not insist on is nullable
  * instead: the model must mention it, and `null` is a permitted answer.
  *
  * Strict mode asks for two things of every object, and this sets both rather

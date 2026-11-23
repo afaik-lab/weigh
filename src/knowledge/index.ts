@@ -3,12 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * What nimbus knows about a repository, as opposed to about a change.
+ * What Weigh knows about a repository, as opposed to about a change.
  *
  * A review reads code and reports on it. What it cannot read off a diff is what
  * the repository is *like* — which service owns the tokens, which patterns are
  * deliberate, which file everything breaks in. That is written down here, by a
- * priming agent before any review and by nimbus afterwards, and recalled into
+ * priming agent before any review and by Weigh afterwards, and recalled into
  * the review context so a finding about a house convention is never born.
  *
  * One class each: `Claim` is one thing that is true, `Knowledge` is the typed

@@ -10,7 +10,7 @@ import { tmpdir, homedir } from 'os';
 import { join, isAbsolute } from 'path';
 import { paths } from '../src/paths.js';
 
-import { loadConfig, loadConfigDetailed, loadNimbusEnv } from '../src/config.js';
+import { loadConfig, loadConfigDetailed, loadWeighEnv } from '../src/config.js';
 import { SETTINGS_BY_KEY } from '../src/settings.js';
 import { READ_ONLY_TOOLS, WITHHELD_TOOLS, ToolGuard } from '../src/tools/index.js';
 import { describeArgs } from '../src/tools/root.js';
@@ -30,7 +30,7 @@ import { resolveTarget } from '../src/target.js';
 
 const temps: string[] = [];
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nimbus-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'weigh-test-'));
   temps.push(dir);
   return dir;
 }
@@ -40,19 +40,19 @@ afterEach(() => {
 });
 
 /**
- * Runs `fn` against an empty NIMBUS_HOME.
+ * Runs `fn` against an empty WEIGH_HOME.
  *
- * loadConfig reads ~/.nimbus/.env, so without this a developer who has stored
+ * loadConfig reads ~/.weigh/.env, so without this a developer who has stored
  * credentials gets different results from one who has not — the suite passed on
  * a clean machine and failed the moment that file appeared.
  */
 function withCleanHome<T>(fn: (home: string) => T): T {
-  const previous = process.env.NIMBUS_HOME;
-  process.env.NIMBUS_HOME = tempDir();
+  const previous = process.env.WEIGH_HOME;
+  process.env.WEIGH_HOME = tempDir();
   try {
-    return fn(process.env.NIMBUS_HOME!);
+    return fn(process.env.WEIGH_HOME!);
   } finally {
-    restore('NIMBUS_HOME', previous);
+    restore('WEIGH_HOME', previous);
   }
 }
 
@@ -70,8 +70,8 @@ describe('config', () => {
     // Against an empty home: a model set in the developer's own config.json
     // is a working setup, not a broken default.
     withCleanHome(() => {
-      const previous = process.env.NIMBUS_MODEL;
-      delete process.env.NIMBUS_MODEL;
+      const previous = process.env.WEIGH_MODEL;
+      delete process.env.WEIGH_MODEL;
       try {
         const config = loadConfig({ apiKey: 'test-key', maxSteps: 5 });
         expect(config.apiKey).toBe('test-key');
@@ -80,7 +80,7 @@ describe('config', () => {
         expect(config.model).toBe('claude-sonnet-5');
         expect(config.systemPrompt).toContain('{repoRoot}');
       } finally {
-        restore('NIMBUS_MODEL', previous);
+        restore('WEIGH_MODEL', previous);
       }
     });
   });
@@ -89,7 +89,7 @@ describe('config', () => {
     // The Agent SDK authenticates through the Claude Code binary, which
     // resolves a subscription login the shell knows nothing about. Refusing to
     // start without ANTHROPIC_API_KEY would reject a working machine — so the
-    // absence is reported by `nimbus doctor`, not thrown at load.
+    // absence is reported by `weigh doctor`, not thrown at load.
     withCleanHome(() => {
       const previous = process.env.ANTHROPIC_API_KEY;
       delete process.env.ANTHROPIC_API_KEY;
@@ -102,11 +102,11 @@ describe('config', () => {
   });
 
   test('rejects an effort level that does not exist', () => {
-    process.env.NIMBUS_EFFORT = 'maximum';
+    process.env.WEIGH_EFFORT = 'maximum';
     try {
-      expect(() => loadConfig({ apiKey: 'k' })).toThrow('NIMBUS_EFFORT must be one of');
+      expect(() => loadConfig({ apiKey: 'k' })).toThrow('WEIGH_EFFORT must be one of');
     } finally {
-      delete process.env.NIMBUS_EFFORT;
+      delete process.env.WEIGH_EFFORT;
     }
   });
 
@@ -122,18 +122,18 @@ describe('config', () => {
     expect(options.effort).toBe('max');
   });
 
-  test('rejects a non-numeric NIMBUS_MAX_STEPS', () => {
-    process.env.NIMBUS_MAX_STEPS = 'lots';
+  test('rejects a non-numeric WEIGH_MAX_STEPS', () => {
+    process.env.WEIGH_MAX_STEPS = 'lots';
     try {
-      expect(() => loadConfig({ apiKey: 'k' })).toThrow('NIMBUS_MAX_STEPS must be a number');
+      expect(() => loadConfig({ apiKey: 'k' })).toThrow('WEIGH_MAX_STEPS must be a number');
     } finally {
-      delete process.env.NIMBUS_MAX_STEPS;
+      delete process.env.WEIGH_MAX_STEPS;
     }
   });
 
   test('every field in the config has a schema entry', () => {
     // Completeness is the invariant the registry exists to hold: an unregistered
-    // field cannot be set from a file, validated, or shown by `nimbus config`.
+    // field cannot be set from a file, validated, or shown by `weigh config`.
     const flatten = (obj: any, prefix = '', out: string[] = []): string[] => {
       for (const [k, v] of Object.entries(obj ?? {})) {
         const key = prefix ? `${prefix}.${k}` : k;
@@ -164,10 +164,10 @@ describe('config', () => {
 });
 
 describe("a repository's shared config", () => {
-  /** A repository root holding `.nimbus.json` with `data`. */
+  /** A repository root holding `.weigh.json` with `data`. */
   function shared(data: unknown): string {
     const root = tempDir();
-    writeFileSync(join(root, '.nimbus.json'), JSON.stringify(data));
+    writeFileSync(join(root, '.weigh.json'), JSON.stringify(data));
     return root;
   }
 
@@ -233,14 +233,14 @@ describe("a repository's shared config", () => {
   });
 
   test('a floor above 1 from the environment still fails hard', () => {
-    const previous = process.env.NIMBUS_COVERAGE_FLOOR;
-    process.env.NIMBUS_COVERAGE_FLOOR = '2';
+    const previous = process.env.WEIGH_COVERAGE_FLOOR;
+    process.env.WEIGH_COVERAGE_FLOOR = '2';
     try {
       withCleanHome(() => {
-        expect(() => loadConfig({}, { skipApiKey: true })).toThrow('NIMBUS_COVERAGE_FLOOR must be between 0 and 1, got: 2');
+        expect(() => loadConfig({}, { skipApiKey: true })).toThrow('WEIGH_COVERAGE_FLOOR must be between 0 and 1, got: 2');
       });
     } finally {
-      restore('NIMBUS_COVERAGE_FLOOR', previous);
+      restore('WEIGH_COVERAGE_FLOOR', previous);
     }
   });
 
@@ -255,8 +255,8 @@ describe("a repository's shared config", () => {
     withCleanHome((home) => {
       const repoRoot = shared({ refute: true, confidenceFloor: 0.4, effort: 'low' });
       writeFileSync(join(home, 'config.json'), JSON.stringify({ refute: false }));
-      const previous = process.env.NIMBUS_CONFIDENCE_FLOOR;
-      process.env.NIMBUS_CONFIDENCE_FLOOR = '0.7';
+      const previous = process.env.WEIGH_CONFIDENCE_FLOOR;
+      process.env.WEIGH_CONFIDENCE_FLOOR = '0.7';
       try {
         const { config, provenance } = loadConfigDetailed({ effort: 'max' }, { skipApiKey: true, repoRoot });
         expect(config.refute).toBe(false);
@@ -264,7 +264,7 @@ describe("a repository's shared config", () => {
         expect(config.confidenceFloor).toBe(0.7);
         expect(config.effort).toBe('max');
       } finally {
-        restore('NIMBUS_CONFIDENCE_FLOOR', previous);
+        restore('WEIGH_CONFIDENCE_FLOOR', previous);
       }
     });
   });
@@ -323,10 +323,10 @@ describe("a repository's shared config", () => {
   test('a file that is not JSON warns and changes nothing', () => {
     withCleanHome(() => {
       const repoRoot = tempDir();
-      writeFileSync(join(repoRoot, '.nimbus.json'), '{ refute: true');
+      writeFileSync(join(repoRoot, '.weigh.json'), '{ refute: true');
       const { config, warnings } = loadConfigDetailed({}, { skipApiKey: true, repoRoot });
       expect(config.refute).toBe(false);
-      expect(warnings.join(' ')).toContain('.nimbus.json');
+      expect(warnings.join(' ')).toContain('.weigh.json');
     });
   });
 });
@@ -361,7 +361,7 @@ describe('naming a model', () => {
 
   test('a provider-prefixed id is a model, not a typo', () => {
     // Bedrock and Vertex spell the same model differently. A startsWith check
-    // refused every Bedrock id and made nimbus unusable there.
+    // refused every Bedrock id and made Weigh unusable there.
     const none = ModelCatalogue.empty();
     expect(resolveModel('anthropic.claude-opus-5', none)).toBe('anthropic.claude-opus-5');
     expect(resolveModel('claude-opus-4-5@20251101', none)).toBe('claude-opus-4-5@20251101');
@@ -667,7 +667,7 @@ describe('path confinement', () => {
   });
 
   test('relative paths resolve against the repository, not the process', async () => {
-    // process.cwd() is the nimbus checkout, where src/a.ts holds different code.
+    // process.cwd() is the Weigh checkout, where src/a.ts holds different code.
     const { root } = fixture();
     const opened: string[] = [];
     const guard = new ToolGuard(root, { recorder: { record: (p) => opened.push(p) } });
@@ -696,7 +696,7 @@ describe('target resolution', () => {
   });
 
   test('a missing directory is rejected before git is consulted', () => {
-    expect(() => resolveTarget({ repo: '/nonexistent-nimbus-target' })).toThrow('No such directory');
+    expect(() => resolveTarget({ repo: '/nonexistent-weigh-target' })).toThrow('No such directory');
   });
 });
 
@@ -724,73 +724,73 @@ describe('session persistence', () => {
 
 describe('state location', () => {
   test('nothing is written into the repository under review', () => {
-    const saved = process.env.NIMBUS_HOME;
-    delete process.env.NIMBUS_HOME;
+    const saved = process.env.WEIGH_HOME;
+    delete process.env.WEIGH_HOME;
     try {
       const config = loadConfig({ apiKey: 'k' });
       // The reviewer runs inside other people's repos; a relative sessionDir
       // would drop transcripts into their working tree on every run.
       expect(isAbsolute(config.sessionDir)).toBe(true);
       expect(config.sessionDir.startsWith(process.cwd())).toBe(false);
-      expect(config.sessionDir).toBe(join(homedir(), '.nimbus', 'sessions'));
+      expect(config.sessionDir).toBe(join(homedir(), '.weigh', 'sessions'));
     } finally {
-      if (saved === undefined) delete process.env.NIMBUS_HOME;
-      else process.env.NIMBUS_HOME = saved;
+      if (saved === undefined) delete process.env.WEIGH_HOME;
+      else process.env.WEIGH_HOME = saved;
     }
   });
 
-  test('NIMBUS_HOME relocates every path together', () => {
-    const saved = process.env.NIMBUS_HOME;
-    process.env.NIMBUS_HOME = '/tmp/nimbus-test-home';
+  test('WEIGH_HOME relocates every path together', () => {
+    const saved = process.env.WEIGH_HOME;
+    process.env.WEIGH_HOME = '/tmp/weigh-test-home';
     try {
-      expect(paths.sessions()).toBe('/tmp/nimbus-test-home/sessions');
+      expect(paths.sessions()).toBe('/tmp/weigh-test-home/sessions');
       // Worktrees and clones are cache: separable, disposable, safe to delete.
-      expect(paths.workspaces()).toBe('/tmp/nimbus-test-home/cache/workspaces');
-      expect(paths.config()).toBe('/tmp/nimbus-test-home/config.json');
-      expect(loadConfig({ apiKey: 'k' }).sessionDir).toBe('/tmp/nimbus-test-home/sessions');
+      expect(paths.workspaces()).toBe('/tmp/weigh-test-home/cache/workspaces');
+      expect(paths.config()).toBe('/tmp/weigh-test-home/config.json');
+      expect(loadConfig({ apiKey: 'k' }).sessionDir).toBe('/tmp/weigh-test-home/sessions');
     } finally {
-      if (saved === undefined) delete process.env.NIMBUS_HOME;
-      else process.env.NIMBUS_HOME = saved;
+      if (saved === undefined) delete process.env.WEIGH_HOME;
+      else process.env.WEIGH_HOME = saved;
     }
   });
 
-  test('a relative NIMBUS_HOME is ignored rather than honoured', () => {
-    const saved = process.env.NIMBUS_HOME;
-    process.env.NIMBUS_HOME = 'sessions-here';
+  test('a relative WEIGH_HOME is ignored rather than honoured', () => {
+    const saved = process.env.WEIGH_HOME;
+    process.env.WEIGH_HOME = 'sessions-here';
     try {
       // Honouring it would reintroduce exactly the bug this module prevents.
-      expect(paths.home()).toBe(join(homedir(), '.nimbus'));
+      expect(paths.home()).toBe(join(homedir(), '.weigh'));
     } finally {
-      if (saved === undefined) delete process.env.NIMBUS_HOME;
-      else process.env.NIMBUS_HOME = saved;
+      if (saved === undefined) delete process.env.WEIGH_HOME;
+      else process.env.WEIGH_HOME = saved;
     }
   });
 });
 
 describe('session retention', () => {
-  test('NIMBUS_SESSIONS=0 disables sessions; NIMBUS_SESSION_DIR relocates them', () => {
-    const saved = { on: process.env.NIMBUS_SESSIONS, dir: process.env.NIMBUS_SESSION_DIR };
-    process.env.NIMBUS_SESSIONS = '0';
-    process.env.NIMBUS_SESSION_DIR = '/tmp/nimbus-sessions';
+  test('WEIGH_SESSIONS=0 disables sessions; WEIGH_SESSION_DIR relocates them', () => {
+    const saved = { on: process.env.WEIGH_SESSIONS, dir: process.env.WEIGH_SESSION_DIR };
+    process.env.WEIGH_SESSIONS = '0';
+    process.env.WEIGH_SESSION_DIR = '/tmp/weigh-sessions';
     try {
       const config = loadConfig({ apiKey: 'k' });
       expect(config.sessionEnabled).toBe(false);
-      expect(config.sessionDir).toBe('/tmp/nimbus-sessions');
+      expect(config.sessionDir).toBe('/tmp/weigh-sessions');
     } finally {
-      if (saved.on === undefined) delete process.env.NIMBUS_SESSIONS;
-      else process.env.NIMBUS_SESSIONS = saved.on;
-      if (saved.dir === undefined) delete process.env.NIMBUS_SESSION_DIR;
-      else process.env.NIMBUS_SESSION_DIR = saved.dir;
+      if (saved.on === undefined) delete process.env.WEIGH_SESSIONS;
+      else process.env.WEIGH_SESSIONS = saved.on;
+      if (saved.dir === undefined) delete process.env.WEIGH_SESSION_DIR;
+      else process.env.WEIGH_SESSION_DIR = saved.dir;
     }
   });
 
   test('retention defaults to unlimited and rejects a negative value', () => {
     expect(loadConfig({ apiKey: 'k' }).sessionRetention).toBe(0);
-    process.env.NIMBUS_SESSION_RETENTION = '-2';
+    process.env.WEIGH_SESSION_RETENTION = '-2';
     try {
-      expect(() => loadConfig({ apiKey: 'k' })).toThrow('NIMBUS_SESSION_RETENTION');
+      expect(() => loadConfig({ apiKey: 'k' })).toThrow('WEIGH_SESSION_RETENTION');
     } finally {
-      delete process.env.NIMBUS_SESSION_RETENTION;
+      delete process.env.WEIGH_SESSION_RETENTION;
     }
   });
 
@@ -830,50 +830,50 @@ describe('session retention', () => {
   });
 });
 describe('credential isolation', () => {
-  test('nimbus own env file fills a gap', () => {
+  test('weigh own env file fills a gap', () => {
     const home = tempDir();
-    Bun.write(join(home, '.env'), 'OPENROUTER_API_KEY=from-nimbus-home\n');
+    Bun.write(join(home, '.env'), 'OPENROUTER_API_KEY=from-weigh-home\n');
 
-    const saved = { home: process.env.NIMBUS_HOME, key: process.env.OPENROUTER_API_KEY };
-    process.env.NIMBUS_HOME = home;
+    const saved = { home: process.env.WEIGH_HOME, key: process.env.OPENROUTER_API_KEY };
+    process.env.WEIGH_HOME = home;
     delete process.env.OPENROUTER_API_KEY;
     try {
-      expect(loadNimbusEnv().loaded).toContain('OPENROUTER_API_KEY');
-      expect(readEnv('OPENROUTER_API_KEY')).toBe('from-nimbus-home');
+      expect(loadWeighEnv().loaded).toContain('OPENROUTER_API_KEY');
+      expect(readEnv('OPENROUTER_API_KEY')).toBe('from-weigh-home');
     } finally {
-      restore('NIMBUS_HOME', saved.home);
+      restore('WEIGH_HOME', saved.home);
       restore('OPENROUTER_API_KEY', saved.key);
     }
   });
 
   test('a value already in the environment wins over the file', () => {
     const home = tempDir();
-    Bun.write(join(home, '.env'), 'OPENROUTER_API_KEY=from-nimbus-home\n');
+    Bun.write(join(home, '.env'), 'OPENROUTER_API_KEY=from-weigh-home\n');
 
-    const saved = { home: process.env.NIMBUS_HOME, key: process.env.OPENROUTER_API_KEY };
-    process.env.NIMBUS_HOME = home;
+    const saved = { home: process.env.WEIGH_HOME, key: process.env.OPENROUTER_API_KEY };
+    process.env.WEIGH_HOME = home;
     process.env.OPENROUTER_API_KEY = 'exported-for-this-run';
     try {
       // The file persists credentials; it does not outrank them. CI sets the
       // real thing and ships no such file.
-      expect(loadNimbusEnv().loaded).toEqual([]);
+      expect(loadWeighEnv().loaded).toEqual([]);
       expect(process.env.OPENROUTER_API_KEY).toBe('exported-for-this-run');
     } finally {
-      restore('NIMBUS_HOME', saved.home);
+      restore('WEIGH_HOME', saved.home);
       restore('OPENROUTER_API_KEY', saved.key);
     }
   });
 
-  test('variables nimbus does not own are left alone', () => {
+  test('variables Weigh does not own are left alone', () => {
     const home = tempDir();
-    Bun.write(join(home, '.env'), 'DATABASE_URL=postgres://nimbus-should-not-touch\n');
-    const saved = process.env.NIMBUS_HOME;
-    process.env.NIMBUS_HOME = home;
+    Bun.write(join(home, '.env'), 'DATABASE_URL=postgres://weigh-should-not-touch\n');
+    const saved = process.env.WEIGH_HOME;
+    process.env.WEIGH_HOME = home;
     try {
-      expect(loadNimbusEnv().loaded).toEqual([]);
+      expect(loadWeighEnv().loaded).toEqual([]);
       expect(process.env.DATABASE_URL).toBeUndefined();
     } finally {
-      restore('NIMBUS_HOME', saved);
+      restore('WEIGH_HOME', saved);
     }
   });
 
@@ -883,7 +883,7 @@ describe('credential isolation', () => {
   test('a reviewed repo cannot inject settings through its own .env', async () => {
     const repo = tempDir();
     const home = tempDir();
-    await Bun.write(join(repo, '.env'), 'NIMBUS_MODEL=planted/by-the-repo\n');
+    await Bun.write(join(repo, '.env'), 'WEIGH_MODEL=planted/by-the-repo\n');
 
     const cli = join(import.meta.dir, '..', 'dist', 'cli.js');
     if (!existsSync(cli)) {
@@ -894,7 +894,7 @@ describe('credential isolation', () => {
 
     const proc = spawnSync('node', [cli, 'config', 'get', 'model'], {
       cwd: repo,
-      env: { ...process.env, NIMBUS_HOME: home },
+      env: { ...process.env, WEIGH_HOME: home },
       encoding: 'utf-8',
     });
     const out = (proc.stdout ?? '').trim();

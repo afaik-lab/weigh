@@ -65,7 +65,7 @@ afterAll(async () => {
 });
 
 function storeFor(suffix: string) {
-  const collectionName = `nimbus-test-${suffix}`;
+  const collectionName = `weigh-test-${suffix}`;
   collections.push(collectionName);
   return new OssMemoryStore({
     collectionName,
@@ -82,7 +82,7 @@ function storeFor(suffix: string) {
   });
 }
 
-const ada: MemoryScope = { userId: 'ada', agentId: 'nimbus', runId: 'session-a' };
+const ada: MemoryScope = { userId: 'ada', agentId: 'weigh', runId: 'session-a' };
 
 /** bun:test has no runtime skip, so each case guards on the probe. */
 const ifQdrant = (name: string, fn: () => Promise<void>) =>
@@ -104,7 +104,7 @@ describe('oss adapter round-trip (requires Qdrant)', () => {
 
   ifQdrant('memories are scoped to their user', async () => {
     const store = storeFor('scoping');
-    const grace: MemoryScope = { userId: 'grace', agentId: 'nimbus' };
+    const grace: MemoryScope = { userId: 'grace', agentId: 'weigh' };
 
     await store.add([{ role: 'assistant', content: 'ada deploys on fridays' }], ada, { infer: false });
     await store.add([{ role: 'assistant', content: 'grace deploys on mondays' }], grace, { infer: false });
@@ -115,14 +115,14 @@ describe('oss adapter round-trip (requires Qdrant)', () => {
 
   ifQdrant('list narrows to a single session when given a run id', async () => {
     const store = storeFor('sessions');
-    const first: MemoryScope = { userId: 'ada', agentId: 'nimbus', runId: 'run-1' };
-    const second: MemoryScope = { userId: 'ada', agentId: 'nimbus', runId: 'run-2' };
+    const first: MemoryScope = { userId: 'ada', agentId: 'weigh', runId: 'run-1' };
+    const second: MemoryScope = { userId: 'ada', agentId: 'weigh', runId: 'run-2' };
 
     await store.add([{ role: 'assistant', content: 'from the first session' }], first, { infer: false });
     await store.add([{ role: 'assistant', content: 'from the second session' }], second, { infer: false });
 
     // Unscoped: the user's whole history across both sessions.
-    expect(await store.list({ userId: 'ada', agentId: 'nimbus' })).toHaveLength(2);
+    expect(await store.list({ userId: 'ada', agentId: 'weigh' })).toHaveLength(2);
     // Scoped: just the one run.
     expect((await store.list(first, { runId: 'run-1' })).map((m) => m.memory)).toEqual(['from the first session']);
   });
@@ -134,7 +134,7 @@ describe('oss adapter round-trip (requires Qdrant)', () => {
     // all — and a read at user scope, which filters on nothing narrower, could
     // not tell the two apart.
     const store = storeFor('scope-echo');
-    const everyone: MemoryScope = { userId: 'ada', agentId: 'nimbus' };
+    const everyone: MemoryScope = { userId: 'ada', agentId: 'weigh' };
     const scoped: MemoryScope = { ...everyone, runId: 'repo:app-1234' };
 
     await store.add([{ role: 'assistant', content: 'one class per file' }], scoped, { infer: false });
@@ -147,7 +147,7 @@ describe('oss adapter round-trip (requires Qdrant)', () => {
 
   ifQdrant('one agent cannot see another agent memories', async () => {
     const store = storeFor('agents');
-    await store.add([{ role: 'assistant', content: 'written by nimbus' }], ada, { infer: false });
+    await store.add([{ role: 'assistant', content: 'written by Weigh' }], ada, { infer: false });
     expect(await store.list({ userId: 'ada', agentId: 'other-agent' })).toHaveLength(0);
   });
 
@@ -168,7 +168,7 @@ describe('oss adapter round-trip (requires Qdrant)', () => {
     const [written] = await store.add([{ role: 'assistant', content: 'one class per file' }], scoped, { infer: false });
 
     const found = await store.get(written!.id);
-    expect(found).toMatchObject({ id: written!.id, memory: 'one class per file', userId: 'ada', agentId: 'nimbus', runId: 'repo:app-1234' });
+    expect(found).toMatchObject({ id: written!.id, memory: 'one class per file', userId: 'ada', agentId: 'weigh', runId: 'repo:app-1234' });
   });
 
   ifQdrant('get answers nothing for an id that is not there, or could not be', async () => {
@@ -205,10 +205,10 @@ describe('oss adapter round-trip (requires Qdrant)', () => {
     const scoped: MemoryScope = { ...ada, runId: 'repo:app-1234' };
     const [written] = await store.add([{ role: 'assistant', content: 'one class per file' }], scoped, {
       infer: false,
-      metadata: { nimbus: 'claim', kind: 'convention' },
+      metadata: { weigh: 'claim', kind: 'convention' },
     });
 
-    await store.update(written!.id, { nimbus: 'claim', kind: 'convention', verified: { commit: 'abc', at: 'now' } });
+    await store.update(written!.id, { weigh: 'claim', kind: 'convention', verified: { commit: 'abc', at: 'now' } });
     const back = await store.get(written!.id);
     expect(back).toMatchObject({ id: written!.id, memory: 'one class per file', runId: 'repo:app-1234', userId: 'ada' });
     expect(back!.metadata).toMatchObject({ kind: 'convention', verified: { commit: 'abc', at: 'now' } });

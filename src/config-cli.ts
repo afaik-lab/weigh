@@ -24,7 +24,7 @@ function read(key: string, config: any): unknown {
 }
 
 /**
- * `nimbus config <verb>` — the answer to "why isn't my setting applied?".
+ * `weigh config <verb>` — the answer to "why isn't my setting applied?".
  *
  * Provenance is the point: a value is never shown without where it came from,
  * because with this many layers the interesting question is not what a setting is
@@ -61,11 +61,11 @@ export async function runConfigCommand(
     const value = rest.join(' ');
     const setting = key ? SETTINGS_BY_KEY.get(key) : undefined;
     if (!setting) {
-      process.stderr.write(`Unknown setting: ${key ?? '(none)'}\nTry: nimbus config list\n`);
+      process.stderr.write(`Unknown setting: ${key ?? '(none)'}\nTry: weigh config list\n`);
       return 1;
     }
     if (!value) {
-      process.stderr.write(`Usage: nimbus config set ${key} <value>\n`);
+      process.stderr.write(`Usage: weigh config set ${key} <value>\n`);
       return 1;
     }
     let parsed: unknown;

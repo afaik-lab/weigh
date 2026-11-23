@@ -21,7 +21,7 @@ export interface ContextCommandOptions {
   /** Which repository the claims are about. Default: the working directory. */
   repo?: string;
   limit?: number;
-  /** For `recall`: the ref to compare against, as `nimbus review` takes it. */
+  /** For `recall`: the ref to compare against, as `weigh review` takes it. */
   base?: string;
   /** For `recall`: recall against the working tree rather than against HEAD. */
   uncommitted?: boolean;
@@ -37,7 +37,7 @@ export interface ContextCommandOptions {
 }
 
 /**
- * `nimbus context <verb>` — what nimbus knows about a repository.
+ * `weigh context <verb>` — what Weigh knows about a repository.
  *
  * The seam between two agents. A priming skill explores an unfamiliar
  * repository and writes what it finds through this command rather than into the
@@ -74,7 +74,7 @@ export async function runContextCommand(
     case 'add': {
       const text = (options.input ?? '').trim();
       if (!text) {
-        return fail('nimbus context add reads JSON on stdin — one claim, or an array of them.');
+        return fail('weigh context add reads JSON on stdin — one claim, or an array of them.');
       }
       let data: unknown;
       try {
@@ -173,7 +173,7 @@ export async function runContextCommand(
 
     case 'search': {
       const query = args.join(' ').trim();
-      if (!query) return fail('nimbus context search needs a query.');
+      if (!query) return fail('weigh context search needs a query.');
       const claims = await knowledge.search(query, scope, {
         ...(options.limit !== undefined && { topK: options.limit }),
       });
@@ -225,7 +225,7 @@ export async function runContextCommand(
     // undone.
     case 'remove': {
       if (args.length === 0) {
-        return fail('nimbus context remove needs the id of a claim. nimbus context list prints them.');
+        return fail('weigh context remove needs the id of a claim. weigh context list prints them.');
       }
       let removed: Claim[];
       try {
@@ -245,7 +245,7 @@ export async function runContextCommand(
     // batches would be handed the same claims every time.
     case 'confirm': {
       if (args.length === 0) {
-        return fail('nimbus context confirm needs the id of a claim. nimbus context list --stale prints them.');
+        return fail('weigh context confirm needs the id of a claim. weigh context list --stale prints them.');
       }
       if (!target.head) return fail('This repository has no commits, so there is nothing to confirm a claim against.');
       // A stamp names a commit. A claim whose files have uncommitted edits was
@@ -275,8 +275,8 @@ export async function runContextCommand(
       // including anything the prompt path wrote under the same scope.
       if (!options.yes) {
         process.stderr.write(
-          `Refusing to clear what nimbus knows about ${scope} without --yes.\n` +
-            `Read it first with: nimbus context list${options.repo ? ` --repo ${options.repo}` : ''}\n`,
+          `Refusing to clear what weigh knows about ${scope} without --yes.\n` +
+            `Read it first with: weigh context list${options.repo ? ` --repo ${options.repo}` : ''}\n`,
         );
         return 1;
       }

@@ -30,7 +30,7 @@ const FILE = ['export function total(items: Item[]): number {', '  let sum = 0;'
 
 const temps: string[] = [];
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nimbus-corrections-'));
+  const dir = mkdtempSync(join(tmpdir(), 'weigh-corrections-'));
   temps.push(dir);
   return dir;
 }
@@ -131,12 +131,12 @@ function repo(branch = 'feat/total'): string {
   return root;
 }
 
-/** Runs a follow-up against an isolated ~/.nimbus, returning what it printed. */
+/** Runs a follow-up against an isolated ~/.weigh, returning what it printed. */
 async function followUp(message: string, root: string, home: string, over: { review?: string } = {}) {
-  const previous = process.env.NIMBUS_HOME;
+  const previous = process.env.WEIGH_HOME;
   const written: string[] = [];
   const original = process.stdout.write.bind(process.stdout);
-  process.env.NIMBUS_HOME = home;
+  process.env.WEIGH_HOME = home;
   (process.stdout as any).write = (text: string, cb?: any) => {
     written.push(String(text));
     if (typeof cb === 'function') cb();
@@ -159,8 +159,8 @@ async function followUp(message: string, root: string, home: string, over: { rev
     return { code, out: written.join('') };
   } finally {
     (process.stdout as any).write = original;
-    if (previous === undefined) delete process.env.NIMBUS_HOME;
-    else process.env.NIMBUS_HOME = previous;
+    if (previous === undefined) delete process.env.WEIGH_HOME;
+    else process.env.WEIGH_HOME = previous;
   }
 }
 

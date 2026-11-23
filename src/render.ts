@@ -42,7 +42,7 @@ export class Palette {
    * Colour when a human is watching and has not asked us not to.
    *
    * NO_COLOR is honoured whatever its value, per the convention; FORCE_COLOR
-   * wins over a non-TTY so `nimbus review | less -R` still has colour when
+   * wins over a non-TTY so `weigh review | less -R` still has colour when
    * asked for.
    */
   static for(stream: { isTTY?: boolean }, env: NodeJS.ProcessEnv = process.env): Palette {
@@ -655,7 +655,7 @@ export class ReviewRenderer {
       ['saved', f.saved ?? ''],
     ].filter(([, value]) => value !== '') as Array<[string, string]>;
     // Wrapped with a hanging indent like everything else: the run line is the
-    // longest thing nimbus prints, and a terminal narrower than it would fold
+    // longest thing Weigh prints, and a terminal narrower than it would fold
     // it mid-number where the label column gives no clue what it belongs to.
     const gutter = 11;
     return rows.flatMap(([label, value]) => {

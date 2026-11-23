@@ -58,10 +58,10 @@ function latestUserText(input: string | ChatMessage[]): string {
  *
  * The SDK takes either one prompt or an async iterable of user messages, and
  * has no notion of a replayed assistant turn — it keeps its own transcript.
- * A resumed nimbus session therefore arrives as the history rendered into a
+ * A resumed Weigh session therefore arrives as the history rendered into a
  * single opening message rather than as alternating turns. Lossier than
- * `resume`, and deliberate: nimbus's transcripts are its own, readable without
- * the SDK, and are what `nimbus sessions` operates on.
+ * `resume`, and deliberate: Weigh's transcripts are its own, readable without
+ * the SDK, and are what `weigh sessions` operates on.
  */
 function asPrompt(input: string | ChatMessage[]): string {
   if (typeof input === 'string') return input;

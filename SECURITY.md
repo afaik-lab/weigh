@@ -17,12 +17,12 @@ Fixes go into the latest release only. Upgrade to it before you report a problem
 
 ## What counts
 
-weigh reviews code that other people wrote, so it treats the repository it reads as untrusted.
+Weigh reviews code that other people wrote, so it treats the repository it reads as untrusted.
 These are in scope:
 
-- Any way to make a review write files, run commands or reach the network. weigh is read-only
+- Any way to make a review write files, run commands or reach the network. Weigh is read-only
   by construction, so this is always a bug.
-- A repository's own files changing weigh's configuration in ways the README says they cannot,
+- A repository's own files changing Weigh's configuration in ways the README says they cannot,
   such as repointing memory endpoints.
 - Secrets from the environment or the reviewed repository ending up in memory, in stored
   reviews or in output where they should not be.

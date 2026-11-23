@@ -378,7 +378,7 @@ describe('the schema as a provider must receive it', () => {
     expect(props.title.minLength).toBe(1);
   });
 
-  test('what nimbus does not insist on is nullable, not absent', () => {
+  test('what Weigh does not insist on is nullable, not absent', () => {
     expect(json.properties.findings.items.properties.suggestion.type).toEqual(['string', 'null']);
     expect(json.properties.verdict.anyOf).toContainEqual({ type: 'null' });
   });

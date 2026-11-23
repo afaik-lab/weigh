@@ -1,4 +1,4 @@
-# nimbus
+# Weigh
 
 A headless code review agent built on the
 [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk). Point it at a branch and it judges
@@ -7,7 +7,7 @@ CLI, or imported as a library.
 
 **It is read-only by construction.** `Write`, `Edit`, `Bash`, `Task`, `WebFetch` and `WebSearch`
 are withheld from the request rather than denied at call time, so the model never sees a tool it
-could be talked into using. nimbus reads, greps and globs. It proposes patches; it never applies
+could be talked into using. Weigh reads, greps and globs. It proposes patches; it never applies
 one, runs anything, or reaches the network.
 
 Ships as an npm package and runs on **node 22+**. Developed with bun.
@@ -51,27 +51,34 @@ Ships as an npm package and runs on **node 22+**. Developed with bun.
 ## Setup
 
 ```bash
-npx nimbus doctor          # or bunx nimbus — says what is still missing
+npm install -g @afaik-lab/weigh    # or: bun add -g @afaik-lab/weigh
+weigh doctor                       # says what is still missing
 ```
 
-There are two ways to be authenticated, and nimbus needs neither of them written down:
+To try it without installing, `npx @afaik-lab/weigh doctor` runs it once; it does not put
+`weigh` on your PATH.
+
+Installing does not create `~/.weigh`. Weigh creates it the first time it needs it: for
+settings (`weigh config set`), sessions, stored reviews and your rulings.
+
+Weigh authenticates with an Anthropic API key:
 
 ```bash
-claude setup-token              # a Claude subscription — no key, no per-token bill
-export ANTHROPIC_API_KEY=sk-ant-...   # or a key, from platform.claude.com
+export ANTHROPIC_API_KEY=sk-ant-...   # from platform.claude.com
 ```
 
-The SDK calls Claude through the Claude Code binary, which resolves a login of its own. If you
-already use Claude Code, nimbus is already authenticated. Anything you do want persisted goes in
-`~/.nimbus/.env` (see [`.env.example`](.env.example)).
+The SDK calls Claude through the Claude Code binary, which resolves a login of its own, so on
+your own machine a Claude Code login (`claude setup-token`) works too. To keep a key without
+exporting it in every shell, put it in `~/.weigh/.env`, which you create yourself (see
+[`.env.example`](.env.example)).
 
 > **On redistributing this.** Authenticating with your own subscription for your own work is the
-> intended use. Shipping nimbus so *other people* run it against *their* claude.ai subscriptions is
+> intended use. Shipping Weigh so *other people* run it against *their* claude.ai subscriptions is
 > not: Anthropic requires prior approval for third-party products that offer claude.ai login. The
 > published package therefore documents the API key first and treats subscription auth as the
 > development path.
 
-Working on nimbus itself:
+Working on Weigh itself:
 
 ```bash
 bun install
@@ -80,7 +87,7 @@ bun test
 bun run build      # emit dist/ — what npm publishes
 ```
 
-nimbus runs against *other* people's repositories, so it never reads a `.env` from the
+Weigh runs against *other* people's repositories, so it never reads a `.env` from the
 directory it is pointed at — including this one. Exporting the variables yourself works
 too, and is what CI does.
 
@@ -89,25 +96,25 @@ conversations in it, and a review reads what it holds about the repository — s
 [repository context](#repository-context). The fastest path:
 
 ```bash
-echo 'MEM0_API_KEY=m0-...' >> ~/.nimbus/.env   # hosted Mem0, nothing else to run
+echo 'MEM0_API_KEY=m0-...' >> ~/.weigh/.env   # hosted Mem0, nothing else to run
 ```
 
 ## CLI
 
 ```bash
-nimbus review --base main                     # review the branch
-nimbus review --uncommitted                   # review the working tree as it stands
-nimbus review --base main --refute            # put the findings to a second call
-nimbus review --base main --fresh             # ignore the last review of this branch
-nimbus review --base main --confidence-floor 0.5   # withhold what the model is unsure of
-nimbus review --base main --json | jq .findings
-nimbus review --base main --dry-run           # what a review would be handed, no model call
-nimbus review --base main --dry-run --json | jq .estimate
-nimbus show --json | jq '.findings[].title'  # read the last review back, no re-run
-nimbus answer "#3 is intentional, we validate at the edge"    # rule on the last review
+weigh review --base main                     # review the branch
+weigh review --uncommitted                   # review the working tree as it stands
+weigh review --base main --refute            # put the findings to a second call
+weigh review --base main --fresh             # ignore the last review of this branch
+weigh review --base main --confidence-floor 0.5   # withhold what the model is unsure of
+weigh review --base main --json | jq .findings
+weigh review --base main --dry-run           # what a review would be handed, no model call
+weigh review --base main --dry-run --json | jq .estimate
+weigh show --json | jq '.findings[].title'  # read the last review back, no re-run
+weigh answer "#3 is intentional, we validate at the edge"    # rule on the last review
 ```
 
-`nimbus review` assembles the context a review runs on — repository profile, the full list
+`weigh review` assembles the context a review runs on — repository profile, the full list
 of changed files, and as much of the diff as fits a budget — and `--dry-run` prints it
 without calling a model, so the size of the job is visible before it is run.
 
@@ -117,13 +124,13 @@ A bare prompt runs the same read-only reviewer against the same repository, aske
 rather than handed a diff:
 
 ```bash
-nimbus "Where is the diff budget enforced?"   # positional prompt
-nimbus --prompt "List every TODO"             # flag
-echo "Summarize README.md" | nimbus           # piped stdin
-nimbus --json "Find dead code" | jq .         # NDJSON event stream
-nimbus -m claude-opus-5 --max-cost 0.25 -p "What does src/agent.ts do?"
-nimbus --resume ~/.nimbus/sessions/<file>.jsonl -p "And the tests?"
-nimbus --repo ~/code/other-project "What changed on this branch?"
+weigh "Where is the diff budget enforced?"   # positional prompt
+weigh --prompt "List every TODO"             # flag
+echo "Summarize README.md" | weigh           # piped stdin
+weigh --json "Find dead code" | jq .         # NDJSON event stream
+weigh -m claude-opus-5 --max-cost 0.25 -p "What does src/agent.ts do?"
+weigh --resume ~/.weigh/sessions/<file>.jsonl -p "And the tests?"
+weigh --repo ~/code/other-project "What changed on this branch?"
 ```
 
 It reads, searches and answers. It cannot change a file, run a command or fetch a URL, so
@@ -135,7 +142,7 @@ review is told is under [repository context](#repository-context).
 What it is doing goes to stderr while it does it, and stops when the answer starts:
 
 ```
-[0:00]  ask    claude-sonnet-5 · high effort · ~/code/nimbus
+[0:00]  ask    claude-sonnet-5 · high effort · ~/code/weigh
 [0:03]  grep   severity  in .
 [0:10]  read   src/findings.ts
 
@@ -145,16 +152,16 @@ Found it in `src/findings.ts:15` …
 ### Models
 
 ```bash
-nimbus models          # what this install can actually run, fetched live
-nimbus review -m opus  # short names work
+weigh models          # what this install can actually run, fetched live
+weigh review -m opus  # short names work
 ```
 
-Names resolve against the **Claude Code install**, not a list baked into nimbus. That
+Names resolve against the **Claude Code install**, not a list baked into Weigh. That
 matters for one reason: a static table makes `opus` keep meaning the Opus that existed
 when the table was written — silently, long after a newer one ships. The catalogue is
-cached at `~/.nimbus/cache/models.json` and refreshed in the background by any run that
+cached at `~/.weigh/cache/models.json` and refreshed in the background by any run that
 was already spawning a subprocess, so it costs nothing and tracks releases on its own.
-`nimbus doctor` reports its age.
+`weigh doctor` reports its age.
 
 Two kinds of short name, and the difference is deliberate:
 
@@ -166,13 +173,13 @@ Two kinds of short name, and the difference is deliberate:
 Anything that reads as a Claude model id is passed through untouched, including
 provider-prefixed ones — `anthropic.claude-opus-5` on Bedrock,
 `claude-opus-4-5@20251101` on Vertex. The catalogue is a *picker*, not a whitelist:
-`claude-opus-5` runs fine while appearing nowhere in it, so nimbus never refuses a model
+`claude-opus-5` runs fine while appearing nowhere in it, so Weigh never refuses a model
 on its say-so. A name that matches nothing and looks nothing like a model id is a typo,
 and fails before a subprocess starts, with the list.
 
 ### Reasoning depth
 
-`--effort` (or `NIMBUS_EFFORT`) sets how hard the model thinks before answering:
+`--effort` (or `WEIGH_EFFORT`) sets how hard the model thinks before answering:
 `low`, `medium`, `high`, `xhigh`, `max`. The default is `high`.
 
 Review is the case effort exists for — the work is judging whether code is correct, which
@@ -213,7 +220,7 @@ findings support. The exit code is `1`.
 
 A review that reports on code it never opened is a guess, and nothing in the model's
 incentives stops it: left alone, a measured run read 4 files of a 55-file diff and filled
-in the schema. So a run that has not opened `NIMBUS_COVERAGE_FLOOR` of the changed files
+in the schema. So a run that has not opened `WEIGH_COVERAGE_FLOOR` of the changed files
 is refused when it tries to report, told which files it skipped, and sent back. It is
 refused at most twice — a run that ignores two nudges spends the budget that should have
 paid for the review, so the third attempt is allowed through and the footer says it was
@@ -236,7 +243,7 @@ reported   via the review schema · sent back once for coverage
 ### The confidence floor
 
 Every finding carries the model's own estimate that it is real. `--confidence-floor`
-(or `NIMBUS_CONFIDENCE_FLOOR`) sets how sure it has to be before the finding is reported.
+(or `WEIGH_CONFIDENCE_FLOOR`) sets how sure it has to be before the finding is reported.
 
 It withholds rather than deletes. What falls below the floor is listed in the same
 suppressed section a refuted finding lands in, with the number it was rated and the number
@@ -257,7 +264,7 @@ That is the point of it. The floor is a number you guessed at, and the only way 
 whether you guessed well is to see what fell below it — a floor that silently deleted
 findings would hide the evidence you need to set it.
 
-**The default is `0`, which reports everything.** Every other default in nimbus is a
+**The default is `0`, which reports everything.** Every other default in Weigh is a
 judgement it is entitled to make; this one is not. Which of a model's doubts are worth
 acting on depends on the repository, so run a few reviews, read what comes back at 0.4 and
 0.5, and then set it.
@@ -270,7 +277,7 @@ also too uncertain to block a merge.
 `--refute` puts the findings a review produced to a second model call, told to kill them
 rather than defend them — a reviewer grading its own homework is how false positives ship.
 It is off by default because it roughly doubles the calls a review makes. To have every
-review refuted, set `refute` (`nimbus config set refute true`, or `NIMBUS_REFUTE=1`), and
+review refuted, set `refute` (`weigh config set refute true`, or `WEIGH_REFUTE=1`), and
 pass `--no-refute` to skip the pass for one run.
 
 The second call rules on findings and does nothing else. It cannot add one, reword one or
@@ -301,7 +308,7 @@ lowered and says what it was lowered from; a `block` the reviewer chose for itse
 because a pass that never saw the change cannot overturn one — and must never be able to
 manufacture an approval.
 
-`--repo` names the repository to review; without it, nimbus resolves the one containing
+`--repo` names the repository to review; without it, Weigh resolves the one containing
 the working directory (a subdirectory resolves to its root, and a linked worktree to that
 worktree). Every tool is rooted there and confined to it: paths the model asks for are
 relative to the repository, and traversal, absolute paths, and symlinks pointing out of
@@ -311,9 +318,9 @@ files from the machine running the review.
 
 Run it in-place with `bun run src/cli.ts …` if you'd rather not use the linked binary.
 
-> **`nimbus: command not found`?** `bun link` puts the binary in `~/.bun/bin`, which is
+> **`weigh: command not found`?** `bun link` puts the binary in `~/.bun/bin`, which is
 > only added to `PATH` by bun's own installer — a Homebrew bun leaves it out, so `bun`
-> works and `nimbus` does not. Add it:
+> works and `weigh` does not. Add it:
 >
 > ```bash
 > echo 'export PATH="$HOME/.bun/bin:$PATH"' >> ~/.zshrc && exec zsh
@@ -330,7 +337,7 @@ Run it in-place with `bun run src/cli.ts …` if you'd rather not use the linked
 ## Library
 
 ```typescript
-import { loadConfig, runAgent } from 'nimbus';
+import { loadConfig, runAgent } from '@afaik-lab/weigh';
 
 const config = loadConfig({ maxSteps: 10, maxCost: 0.5 });
 
@@ -353,7 +360,7 @@ first attempt already read.
 
 ## Sessions
 
-A prompt run appends a verbatim transcript to `~/.nimbus/sessions/<timestamp>.jsonl` — one JSON
+A prompt run appends a verbatim transcript to `~/.weigh/sessions/<timestamp>.jsonl` — one JSON
 object per message. A review writes no transcript; it writes a [stored review](#stored-reviews)
 instead, and `--no-session` suppresses that. This is separate from memory and serves a different
 purpose:
@@ -366,49 +373,49 @@ purpose:
 | Feeds | `--resume` | automatic recall |
 
 The two are linked: the session id becomes the memory `runId`, so every memory can be traced
-back to the transcript that produced it (`nimbus memory list --session <id>`).
+back to the transcript that produced it (`weigh memory list --session <id>`).
 
 ```bash
-nimbus sessions list --limit 10        # newest first, with a preview of each opening prompt
-nimbus sessions prune --keep 50 --yes  # delete all but the newest 50
-nimbus --resume ~/.nimbus/sessions/<id>.jsonl -p "and the tests?"
-nimbus --no-session "one-off"          # write no transcript for this run
+weigh sessions list --limit 10        # newest first, with a preview of each opening prompt
+weigh sessions prune --keep 50 --yes  # delete all but the newest 50
+weigh --resume ~/.weigh/sessions/<id>.jsonl -p "and the tests?"
+weigh --no-session "one-off"          # write no transcript for this run
 ```
 
 Transcripts accumulate indefinitely unless you set a retention:
 
 ```bash
-export NIMBUS_SESSION_RETENTION=200     # keep the newest 200, pruned on each run
+export WEIGH_SESSION_RETENTION=200     # keep the newest 200, pruned on each run
 ```
 
 `0` (the default) keeps everything — silently deleting the only local record of a run is
-something to opt into, not inherit. `nimbus sessions prune` likewise refuses to act without
+something to opt into, not inherit. `weigh sessions prune` likewise refuses to act without
 `--keep` (or a configured retention) *and* `--yes`.
 
 > **`--no-session` has a memory side effect.** With no transcript there is no session id, so
 > memories from that run are still written and still recalled, but carry no `runId` — they
 > cannot be traced back to a conversation, and `memory list --session` will never surface them.
-> Use `NIMBUS_MEMORY=0` if what you actually want is to skip memory.
+> Use `WEIGH_MEMORY=0` if what you actually want is to skip memory.
 
 In `--json` mode the first line announces the session, which is otherwise unknowable from the
 outside:
 
 ```json
-{"type":"session","id":"2026-09-12T13-46-26-039Z","path":"~/.nimbus/sessions/2026-09-12T13-46-26-039Z.jsonl"}
+{"type":"session","id":"2026-09-12T13-46-26-039Z","path":"~/.weigh/sessions/2026-09-12T13-46-26-039Z.jsonl"}
 ```
 
 ## Stored reviews
 
-Every review is written to `~/.nimbus/reviews/<repo>/<id>.json`, where `<id>` is the run's own
+Every review is written to `~/.weigh/reviews/<repo>/<id>.json`, where `<id>` is the run's own
 name and `<repo>` is the repository it was about. The file is exactly what `--json` prints, plus
 that id and a timestamp — one shape, because two serialisations of one review would drift and
 nothing would notice until something read the wrong one.
 
 ```bash
-nimbus review --base main              # … and the footer says where it was saved
-nimbus review --base main --no-session # run it, keep no record
-NIMBUS_SESSIONS=0 nimbus review        # the same, for every run
-nimbus config path                     # reviews  ~/.nimbus/reviews
+weigh review --base main              # … and the footer says where it was saved
+weigh review --base main --no-session # run it, keep no record
+WEIGH_SESSIONS=0 weigh review        # the same, for every run
+weigh config path                     # reviews  ~/.weigh/reviews
 ```
 
 Three things need a review that outlives its run. One is built — handing the next review of this
@@ -417,7 +424,7 @@ already read, and refuting one without re-running it. Each is keyed to the findi
 which is a function of the code the finding points at, so a stored finding is the same finding by
 name. That is what the record exists to preserve.
 
-It lives under `~/.nimbus` rather than the cache beside the worktrees. A clone can be deleted
+It lives under `~/.weigh` rather than the cache beside the worktrees. A clone can be deleted
 and fetched again; a review is the only copy of what a run found.
 
 The id is minted when the run starts and does not come from the file, so a review has a name
@@ -428,15 +435,15 @@ silently deleting the thing a later run reconciles against is not a default anyo
 ### Reading one back
 
 ```bash
-nimbus show --json                                  # the last review of this branch
-nimbus show 2026-10-20T11-01-55-419Z-b315 --json    # one review, by the id its footer printed
-nimbus show ~/.nimbus/reviews/…/<id>.json --json    # or by its path
+weigh show --json                                  # the last review of this branch
+weigh show 2026-10-20T11-01-55-419Z-b315 --json    # one review, by the id its footer printed
+weigh show ~/.weigh/reviews/…/<id>.json --json    # or by its path
 ```
 
-`nimbus show` prints a stored review without running anything. It prints the record as stored,
+`weigh show` prints a stored review without running anything. It prints the record as stored,
 which is the JSON `review --json` printed when the run ended, so `#3` is `findings[2]` in both
 and a reader written against one reads the other. With no review named it picks the review
-`nimbus answer` would rule on: the last one of this branch, refused on a detached HEAD. An id
+`weigh answer` would rule on: the last one of this branch, refused on a detached HEAD. An id
 is looked up across every repository unless `--repo` narrows it, because the id is what you
 were handed and should be enough to find the review.
 
@@ -508,12 +515,12 @@ If the working tree has changes the run left out, it also says to pass `--uncomm
 the ones it carried from the last review are left as they were.
 
 `--fresh` forces that fresh review even where a usable record exists, and `continuation` (or
-`NIMBUS_CONTINUATION=0`) does the same for every run. Both only stop a record being *read* — the
+`WEIGH_CONTINUATION=0`) does the same for every run. Both only stop a record being *read* — the
 review is still written, so the next run can continue from it:
 
 ```bash
-nimbus review --base main --fresh      # judge this branch on its own, once
-NIMBUS_CONTINUATION=0 nimbus review    # judge every branch on its own, always
+weigh review --base main --fresh      # judge this branch on its own, once
+WEIGH_CONTINUATION=0 weigh review    # judge every branch on its own, always
 ```
 
 Worth having while the prompt is being tuned, where two runs of the same branch have to be
@@ -524,25 +531,25 @@ config switch is narrower — it only stops the prior review being read.
 
 ## Answering a review
 
-A review that is read and forgotten is a linter with opinions. The cycle this is for: nimbus
+A review that is read and forgotten is a linter with opinions. The cycle this is for: Weigh
 reports, you answer — by fixing it, or by saying why you will not — and your answer changes the
-next review. `nimbus answer` is that answer:
+next review. `weigh answer` is that answer:
 
 ```bash
-nimbus answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
-nimbus answer "#1 is incorrect, the guard is at src/cart.ts:40"
-nimbus answer "#2 is out of scope. #4 wont fix"
-nimbus answer "#1 is confirmed" --review 2026-10-20T11-01-55-419Z-b315
-nimbus corrections list [--all]
-nimbus corrections promote [--dry-run]
+weigh answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
+weigh answer "#1 is incorrect, the guard is at src/cart.ts:40"
+weigh answer "#2 is out of scope. #4 wont fix"
+weigh answer "#1 is confirmed" --review 2026-10-20T11-01-55-419Z-b315
+weigh corrections list [--all]
+weigh corrections promote [--dry-run]
 ```
 
 Quote the message. A shell reads an unquoted `#3` as the start of a comment, so
-`nimbus answer #3 is intentional` arrives as a bare `nimbus answer` — which refuses, costing
+`weigh answer #3 is intentional` arrives as a bare `weigh answer` — which refuses, costing
 nothing, because the verb carries the intent and the text only carries the ruling.
 
 Nothing is re-reviewed and no model is called. `#3` means the finding the last review of this
-branch printed third, read back out of `~/.nimbus/reviews`, and the ruling is recorded against
+branch printed third, read back out of `~/.weigh/reviews`, and the ruling is recorded against
 that finding's fingerprint — the content anchor, so it still means the same finding after the
 code around it moves. What it hit is echoed back, because a number is only as good as the finding
 it lands on.
@@ -594,7 +601,7 @@ It goes in verbatim. A model asked to phrase it better is a model paraphrasing a
 a claim in your own words is one you recognise when a later review quotes it back.
 
 ```
-$ nimbus answer "#1 is intentional, new formatting helpers here are named in snake_case"
+$ weigh answer "#1 is intentional, new formatting helpers here are named in snake_case"
 Recorded 1 correction against review 2026-10-28T09-14-02-311Z-7c41.
 …
 Promoted to what this repository is like — 1 claim(s):
@@ -619,16 +626,16 @@ failure nobody ever finds out about.
 
 Promotion happens as the ruling is recorded, and it cannot cost you the ruling: the ledger is
 written first, and anything the store refuses becomes a warning on stderr. With no backend
-configured that warning names `nimbus corrections promote`, which is the repair path for every
+configured that warning names `weigh corrections promote`, which is the repair path for every
 ruling made before a backend existed — it reads the ledger, skips what the store has already
-learned, and is safe to run twice. `nimbus corrections promote --dry-run` needs no backend at all
+learned, and is safe to run twice. `weigh corrections promote --dry-run` needs no backend at all
 and prints what each ruling would teach. `--no-promote` records a ruling and teaches nothing
 from it, for a reason that is true of this branch only.
 
 The split is the point. Feeding corrections into refutation is the most direct way to teach a
 reviewer to suppress real bugs, so the two labels that concede the defect is real can never
 become grounds for killing a finding, and they teach nothing either: a `wont-fix` accepted as a
-refutation ground would teach nimbus to stop mentioning known defects, which is the one failure
+refutation ground would teach Weigh to stop mentioning known defects, which is the one failure
 here nobody ever finds out about. The defect is real, the review should go on finding it, and
 only the report stays quiet.
 
@@ -638,7 +645,7 @@ this" is answerable only by pointing at what the code says, and a cited path tha
 repository is refused. `intentional` needs the convention in words. The three that concede the
 finding is real need neither, because they take nothing away from a later review.
 
-Rulings are kept in `~/.nimbus/corrections/<repo>.jsonl`, one line each, appended. Not in the
+Rulings are kept in `~/.weigh/corrections/<repo>.jsonl`, one line each, appended. Not in the
 memory store: a correction has to be recordable on a machine with no backend configured, and a
 refuter asking "did a human rule on this" needs a definite no rather than the silence of a store
 that is down. The general truth goes to the store instead — promotion writes the reason out as a
@@ -656,39 +663,39 @@ force, and `--all` shows everything ever said.
 
 ## Driving it from Claude Code
 
-This repository is also a Claude Code plugin, and its own marketplace. The plugin's `nimbus`
+This repository is also a Claude Code plugin, and its own marketplace. The plugin's `weigh`
 skill runs a review, shows you the findings, and turns what you say about one into a
-`nimbus answer`, so a conversation like this needs no command typed by hand:
+`weigh answer`, so a conversation like this needs no command typed by hand:
 
 > review this branch, then tell it #2 is intentional, we validate at the edge
 
-A review you ran yourself in a terminal works too. The skill reads it back with `nimbus show`
+A review you ran yourself in a terminal works too. The skill reads it back with `weigh show`
 and tells you which finding your `#2` is before it records anything, so nothing is re-run.
 
 ```bash
-claude plugin marketplace add /path/to/nimbus-agent    # a checkout; a git remote works too
-claude plugin install nimbus@nimbus-agent
+claude plugin marketplace add /path/to/weigh    # a checkout; a git remote works too
+claude plugin install weigh@afaik-lab
 ```
 
-The skill is `/nimbus` (in full, `/nimbus:nimbus`), and Claude also picks it up when you ask for
-a nimbus review. It does not install nimbus: the CLI stays a separate install (`bun link` from a checkout),
-and the skill opens with `nimbus doctor --json`, refusing a CLI older than itself. The two
+The skill is `/weigh` (in full, `/weigh:weigh`), and Claude also picks it up when you ask for
+a Weigh review. It does not install Weigh: the CLI stays a separate install (`npm install -g @afaik-lab/weigh`),
+and the skill opens with `weigh doctor --json`, refusing a CLI older than itself. The two
 live in one repository so they move in one commit — which is why `plugin.json` carries the
 package's version, and a test holds them equal. A release that adds a command a skill names
 has to bump that version, or the check cannot see the gap.
 
 ### Priming a repository
 
-The plugin's second skill, `/nimbus:prime`, writes what nimbus should know about a repository
+The plugin's second skill, `/weigh:prime`, writes what Weigh should know about a repository
 before it reviews a change there. It explores the repository read-only — docs, manifests,
 lint and CI config, typical modules, and `git log` for where the churn and the fixes are —
 and drafts 10 to 25 [claims](#repository-context), each citing the lines it read. It shows
-you the draft and writes only what you agree to, through `nimbus context add`. Then it runs
-`nimbus context recall` so you can see which claims reach the current branch.
+you the draft and writes only what you agree to, through `weigh context add`. Then it runs
+`weigh context recall` so you can see which claims reach the current branch.
 
 ```text
-/nimbus:prime                    # the whole repository
-/nimbus:prime the api package    # one part of it
+/weigh:prime                    # the whole repository
+/weigh:prime the api package    # one part of it
 ```
 
 Three things keep a wrong claim from spreading:
@@ -697,49 +704,49 @@ Three things keep a wrong claim from spreading:
   outlasts the conversation.
 - It never makes a rule of the house (`applies: ["*"]`, read by every review) on its own
   evidence. It proposes those separately, and only your yes makes one.
-- A claim you disagree with later is one `nimbus context remove <id>` away, and the skill
+- A claim you disagree with later is one `weigh context remove <id>` away, and the skill
   does that when you tell it which.
 
 Run it again later to improve what it wrote. A second run checks the claims already held
-before it explores, but only the ones worth reading again: `nimbus context list --stale`
+before it explores, but only the ones worth reading again: `weigh context list --stale`
 ([below](#keeping-claims-current)) names the claims whose cited files changed, at most 30 a
 run. It sorts each into *holds*, *moved* (still true, new evidence), *wrong* or *duplicate*,
 and shows the changes beside any new claims. Nothing is written, removed or confirmed until
 you agree. It writes replacements before removing the old claims, so a failure never leaves
 the repository knowing less, and confirms the ones that hold so the next run skips them. It
-never rewords a claim a person wrote through `nimbus answer`; it can only propose removing
+never rewords a claim a person wrote through `weigh answer`; it can only propose removing
 one.
 
-It needs nimbus 0.5.0 or newer and working memory; it checks both with `nimbus doctor` first.
+It needs Weigh 0.5.0 or newer and working memory; it checks both with `weigh doctor` first.
 
 ### Adding one claim
 
-For a single fact, priming is too much. `/nimbus:claim` writes one claim:
+For a single fact, priming is too much. `/weigh:claim` writes one claim:
 
 ```text
-/nimbus:claim refunds never call Stripe directly, they go through RefundService
+/weigh:claim refunds never call Stripe directly, they go through RefundService
 ```
 
 Your sentence is not the evidence. The skill finds where it is true in the code, counting the
 counter-examples before it calls something a convention, and says so if the code disagrees.
-It searches the claims already held, so a fact nimbus knows is not written twice, and shows
+It searches the claims already held, so a fact Weigh knows is not written twice, and shows
 you the one claim it drafted — statement, the lines it cites, the files it applies to. It
-writes only on your yes, and gives you the id that `nimbus context remove` takes back.
+writes only on your yes, and gives you the id that `weigh context remove` takes back.
 
 Unlike priming, Claude may start this one itself. When the conversation turns up a fact a
 reviewer reading only a diff would get wrong — you explain why odd-looking code is deliberate,
 or correct which module owns something — Claude offers it as a claim at a natural pause, and
-asks before writing. A ruling on a finding is not this: `nimbus answer` already turns its
-reason into a claim, so `/nimbus` handles those.
+asks before writing. A ruling on a finding is not this: `weigh answer` already turns its
+reason into a claim, so `/weigh` handles those.
 
 ### Plugin settings
 
 On enable the plugin asks for three optional settings — a default repository, your `-u`
 identity, and a memory backend — so no skill carries a path from anyone's machine.
-`claude plugin configure nimbus` changes them later.
+`claude plugin configure weigh` changes them later.
 
-Every skill talks to nimbus only through the CLI: never `~/.nimbus`, the ledger, or the store.
-Anything a skill needs that the CLI cannot do is a change to nimbus, not a workaround in the skill.
+Every skill talks to Weigh only through the CLI: never `~/.weigh`, the ledger, or the store.
+Anything a skill needs that the CLI cannot do is a change to Weigh, not a workaround in the skill.
 
 ## Memory
 
@@ -748,19 +755,19 @@ user are searched and injected into the system prompt; after it, the exchange is
 [Mem0](https://mem0.ai), which extracts whatever durable facts it contains. Both happen around
 the run; the model is not given tools to search or write memory itself.
 
-**`nimbus review` reads the store and writes nothing to it.** Neither half above happens around
+**`weigh review` reads the store and writes nothing to it.** Neither half above happens around
 a review: there is no exchange to extract durable facts from, because a review is not a
 conversation. What it reads is the typed half — the claims under
 [repository context](#repository-context), through this same backend and these same scopes. What
-a review learns is written by `nimbus answer`, from what you rule.
+a review learns is written by `weigh answer`, from what you rule.
 
 Memories are keyed on three axes:
 
 | Axis | What it is | Why |
 |---|---|---|
 | `userId` | who the agent works for (default `$USER`) | the long-term axis — crosses every session |
-| `agentId` | which agent wrote it (default `nimbus`) | several agents can share a user without bleeding into each other |
-| `runId` | what the memory is *about* — a scope id (`repo:<repo>`, `local:<repo>@<branch>`), or a `~/.nimbus/sessions/*.jsonl` filename on a prompt | a convention learned in one repository is not recalled in another |
+| `agentId` | which agent wrote it (default `weigh`) | several agents can share a user without bleeding into each other |
+| `runId` | what the memory is *about* — a scope id (`repo:<repo>`, `local:<repo>@<branch>`), or a `~/.weigh/sessions/*.jsonl` filename on a prompt | a convention learned in one repository is not recalled in another |
 
 Every read is filtered by the scope it is given, `runId` included, and so is every delete. A
 caller that wants everything known about a user asks at user scope rather than passing a scope
@@ -770,20 +777,20 @@ Memory never takes a run down. A backend that is unreachable or unconfigured war
 stderr and the agent carries on without it.
 
 ```bash
-nimbus memory status                      # backend, identity, settings
-nimbus memory list --limit 20             # everything remembered about you
-nimbus memory list --session <id>         # just what one session produced
-nimbus memory search "deploy preferences"
-nimbus memory clear --session <id> --yes  # --yes is required; this is irreversible
-nimbus --no-memory "one-off question"     # skip recall and capture for a run
-nimbus --user alice "..."                 # act for a different identity
+weigh memory status                      # backend, identity, settings
+weigh memory list --limit 20             # everything remembered about you
+weigh memory list --session <id>         # just what one session produced
+weigh memory search "deploy preferences"
+weigh memory clear --session <id> --yes  # --yes is required; this is irreversible
+weigh --no-memory "one-off question"     # skip recall and capture for a run
+weigh --user alice "..."                 # act for a different identity
 ```
 
 ### Backends
 
 Both implement the same `MemoryStore` interface, so nothing above changes when you switch.
 The backend is auto-detected — hosted when `MEM0_API_KEY` is set, self-hosted otherwise — and
-`NIMBUS_MEMORY_BACKEND` or `--memory-backend` overrides that.
+`WEIGH_MEMORY_BACKEND` or `--memory-backend` overrides that.
 
 **`platform` — hosted Mem0.** One key, no infrastructure. Conversation content is sent to
 api.mem0.ai for extraction and storage.
@@ -793,7 +800,7 @@ export MEM0_API_KEY=m0-...      # https://app.mem0.ai
 ```
 
 **`oss` — self-hosted.** Vectors live in a Qdrant you run, embeddings run in a local Ollama, and
-only fact extraction leaves the machine — through OpenRouter, which is the one thing in nimbus that
+only fact extraction leaves the machine — through OpenRouter, which is the one thing in Weigh that
 still uses `OPENROUTER_API_KEY`. The agent itself no longer does.
 
 ```bash
@@ -817,11 +824,11 @@ Ollama app (smaller, GPU-accelerated), point the agent at it and skip the contai
 To use OpenAI embeddings instead:
 
 ```bash
-export NIMBUS_EMBEDDER=openai OPENAI_API_KEY=sk-...
+export WEIGH_EMBEDDER=openai OPENAI_API_KEY=sk-...
 ```
 
 Each provider brings its own model and dimensions (`nomic-embed-text`/768, `text-embedding-3-small`/1536);
-override either with `NIMBUS_EMBEDDING_MODEL` / `NIMBUS_EMBEDDING_DIMS`. **Dimensions must match the
+override either with `WEIGH_EMBEDDING_MODEL` / `WEIGH_EMBEDDING_DIMS`. **Dimensions must match the
 model.** Qdrant fixes vector size when it creates a collection, so changing embedding model means
 a new `collectionName` or a dropped collection — not a config tweak.
 
@@ -840,22 +847,22 @@ a new `collectionName` or a dropped collection — not a config tweak.
 
 What a review cannot read off a diff is what the repository is *like* — which service owns the
 tokens, which patterns are deliberate, which file everything breaks in. That is written down
-separately, and `nimbus context` is the only way in:
+separately, and `weigh context` is the only way in:
 
 ```bash
-nimbus context add --repo ~/code/app <<'JSON'
+weigh context add --repo ~/code/app <<'JSON'
 { "kind": "invariant",
   "statement": "All Volvo API calls go through VolvoAuthService; nothing else holds tokens",
   "evidence": ["apps/api/src/auth/volvo-auth.service.ts:1-40"],
   "confidence": 0.9 }
 JSON
 
-nimbus context add --if-new < claims.json # write only what is not held already
-nimbus context list                      # what is remembered about this repository
-nimbus context search "how is auth done?"
-nimbus context remove <id>               # take back one claim, by the id list prints
-nimbus context list --stale              # claims whose cited files changed since they held
-nimbus context clear --yes               # forget this repository, and only this one
+weigh context add --if-new < claims.json # write only what is not held already
+weigh context list                      # what is remembered about this repository
+weigh context search "how is auth done?"
+weigh context remove <id>               # take back one claim, by the id list prints
+weigh context list --stale              # claims whose cited files changed since they held
+weigh context clear --yes               # forget this repository, and only this one
 ```
 
 One claim or an array of them, on stdin. Five kinds — `architecture`, `convention`,
@@ -879,7 +886,7 @@ can check is refused rather than stored.
 Claims are stored verbatim — `infer: false` — rather than handed to the backend's own extractor.
 A paraphrase of an invariant is not the invariant, and nothing downstream could check it. For
 the same reason the prompt path's blanket capture is now **off** by default
-(`NIMBUS_MEMORY_CAPTURE=1` brings it back): an untyped extraction of a conversation is not
+(`WEIGH_MEMORY_CAPTURE=1` brings it back): an untyped extraction of a conversation is not
 something a review can read or verify.
 
 This is also the seam the priming skill is written against — an agent that explores an
@@ -900,7 +907,7 @@ paid for twice in every review it reaches. `--if-new` checks each claim first:
   `--if-new` if it is a different fact.
 
 ```text
-$ nimbus context add --if-new < claims.json
+$ weigh context add --if-new < claims.json
 Remembered 1 claim about repo:app-1f2e3d4c.
 Skipped 2:
 • Each file holds a single class named after it
@@ -919,7 +926,7 @@ match above the floor is held back for a decision rather than dropped. Closeness
 similarity alone, not mem0's search score, which blends in keyword matches and is scaled by
 what else the search found — the same pair scored 0.92 in one store and 0.49 in another.
 
-`/nimbus:prime` and `/nimbus:claim` write new claims with `--if-new`, and replacements without
+`/weigh:prime` and `/weigh:claim` write new claims with `--if-new`, and replacements without
 it, since a replacement reads like the claim it replaces on purpose.
 
 ### Keeping claims current
@@ -928,10 +935,10 @@ A claim cites code, and code moves. Each claim records the commit it was written
 `context list` can narrow to the claims worth reading again:
 
 ```bash
-nimbus context list --stale                      # cited files changed since the claim last held
-nimbus context list --path apps/api              # claims about one part of the repository
-nimbus context list --stale --path apps/api --limit 30
-nimbus context confirm <id> [<id>…]              # read again, still holds: stamp it at HEAD
+weigh context list --stale                      # cited files changed since the claim last held
+weigh context list --path apps/api              # claims about one part of the repository
+weigh context list --stale --path apps/api --limit 30
+weigh context confirm <id> [<id>…]              # read again, still holds: stamp it at HEAD
 ```
 
 `--stale` asks git which files changed between each claim's commit and HEAD, one diff per
@@ -959,7 +966,7 @@ writer that got one wrong can take it back at once. Before this the only way bac
 `context clear`, which forgets every right claim along with the wrong one.
 
 Each id is checked before anything is deleted. It must be a repository claim, not one of the general
-notes nimbus keeps about you from `nimbus -p` sessions, and it must be about this repository: a claim about another one is refused, and the
+notes Weigh keeps about you from `weigh -p` sessions, and it must be about this repository: a claim about another one is refused, and the
 error says which repository it is about. One bad id refuses the whole command, so a typo never
 leaves half a retraction done.
 
@@ -972,7 +979,7 @@ whole, and `--json` prints it in the shape `context add` reads, so undoing a rem
 pipe:
 
 ```bash
-nimbus context remove <id> --json | jq '.removed' | nimbus context add
+weigh context remove <id> --json | jq '.removed' | weigh context add
 ```
 
 The claim comes back with a new id and its original provenance.
@@ -1003,7 +1010,7 @@ that service whatever package it lives in. The thread on a change is listed rath
 searched, because a correction that is the eleventh most relevant and therefore absent is the
 silent failure this whole loop exists to prevent.
 
-Only `NIMBUS_KNOWLEDGE_FILES` of the changed files are queried, and which ones is code before
+Only `WEIGH_KNOWLEDGE_FILES` of the changed files are queried, and which ones is code before
 prose, biggest change first within each. Generated files and binaries are skipped outright, but
 size alone would still be the wrong order: a README rewritten in one sitting is four hundred
 lines that no claim is phrased in, and it would take the slot of the six-line change to the
@@ -1012,17 +1019,17 @@ service the claims are actually about.
 See what a review will be told, without spending a model call:
 
 ```bash
-nimbus context recall                    # against HEAD, as the review would
-nimbus context recall --uncommitted      # against the working tree
+weigh context recall                    # against HEAD, as the review would
+weigh context recall --uncommitted      # against the working tree
 ```
 
 It prints each claim with the mechanism that found it and its score, then the block as the
 model will read it. Every number the retrieval is tuned by is a setting
-(`NIMBUS_KNOWLEDGE_*`), because they are numbers nobody can pick honestly from a design
+(`WEIGH_KNOWLEDGE_*`), because they are numbers nobody can pick honestly from a design
 document — this command is how they get picked against real claims and a real change.
 
 Measured on a three-claim fixture: with the claims, `APPROVE · nothing to fix` in 21s and
-$0.10, the summary naming the conventions it judged against. With `NIMBUS_KNOWLEDGE=0`, the
+$0.10, the summary naming the conventions it judged against. With `WEIGH_KNOWLEDGE=0`, the
 same change, the same model: a nit about a cast the glossary claim explains, 80s and $0.14.
 
 ## Configuration
@@ -1030,65 +1037,65 @@ same change, the same model: a nit about a cast the glossary claim explains, 80s
 Four layers, last wins:
 
 ```
-defaults  <  <repo>/.nimbus.json  <  ~/.nimbus/config.json  <  environment   ( --flags override, explicitly )
+defaults  <  <repo>/.weigh.json  <  ~/.weigh/config.json  <  environment   ( --flags override, explicitly )
 ```
 
-`~/.nimbus/.env` is not a fifth layer — it is how you persist environment variables
+`~/.weigh/.env` is not a fifth layer — it is how you persist environment variables
 locally, so a value already exported wins over it and CI needs no such file at all.
 
-Apart from `.nimbus.json` ([below](#a-shared-config-for-the-repository)), nothing in the
+Apart from `.weigh.json` ([below](#a-shared-config-for-the-repository)), nothing in the
 repository under review takes part. Its `.claude/` settings, `CLAUDE.md` and hooks are not
 loaded, and its `.env` is not read: node does not auto-load one, which is the main
 reason the published artifact targets node rather than bun. Running from source with `bun`
 would read it, so the `dev` and `start` scripts pass `--env-file=/dev/null`.
 
 ```
-nimbus config list     every setting, its value, and which layer set it
-nimbus config path     where config, credentials, sessions and cache live — and the shared file
-nimbus doctor          checks credentials, Qdrant, Ollama, gh and git, with fixes
+weigh config list     every setting, its value, and which layer set it
+weigh config path     where config, credentials, sessions and cache live — and the shared file
+weigh doctor          checks credentials, Qdrant, Ollama, gh and git, with fixes
 ```
 
 | Env var | Default |
 |---|---|
 | `ANTHROPIC_API_KEY` | *(optional — falls back to the Claude Code login)* |
-| `NIMBUS_MODEL` | `claude-sonnet-5` |
-| `NIMBUS_MAX_STEPS` | `60` |
-| `NIMBUS_MAX_COST` | `1.0` |
-| `NIMBUS_EFFORT` | `high` — `low`, `medium`, `high`, `xhigh`, `max` |
-| `NIMBUS_COVERAGE_FLOOR` | `0.6` — share of readable changed files a review must open; `0` disables |
-| `NIMBUS_CONFIDENCE_FLOOR` | `0` — confidence a finding needs to be reported; what falls below is shown as suppressed |
-| `NIMBUS_KNOWLEDGE` | `1` — set `0` to review without what is remembered about the repository |
-| `NIMBUS_KNOWLEDGE_THRESHOLD` | `0.45` — relevance a claim needs to be recalled by similarity |
-| `NIMBUS_KNOWLEDGE_PER_FILE` | `3` — claims pulled per changed file |
-| `NIMBUS_KNOWLEDGE_FILES` | `12` — changed files queried, code before prose, biggest change first |
-| `NIMBUS_KNOWLEDGE_REPO_CAP` | `10` — similarity hits kept for the repository |
-| `NIMBUS_KNOWLEDGE_USER_CAP` | `5` — claims listed from user scope |
-| `NIMBUS_KNOWLEDGE_SCAN` | `200` — repository claims read to find house rules and glob matches |
-| `NIMBUS_KNOWLEDGE_BUDGET` | `8000` — characters of claims to inline |
-| `NIMBUS_KNOWLEDGE_SIMILAR` | `0.75` — similarity at which `context add --if-new` holds a claim back as a likely duplicate; `1` checks exact repeats only |
-| `NIMBUS_CONTINUATION` | `1` — set `0` to review every run fresh, carrying no findings from the last one |
-| `NIMBUS_REFUTE` | `0` — set `1` to put every review's findings to a refute pass; `--no-refute` skips it for one run |
-| `NIMBUS_SESSIONS` | `1` — set `0` to stop writing transcripts |
-| `NIMBUS_SESSION_DIR` | `~/.nimbus/sessions` |
-| `NIMBUS_SESSION_RETENTION` | `0` — keep every transcript |
-| `NIMBUS_MEMORY` | `1` — set `0` to disable memory |
-| `NIMBUS_MEMORY_BACKEND` | auto (`platform` when `MEM0_API_KEY` is set, else `oss`) |
+| `WEIGH_MODEL` | `claude-sonnet-5` |
+| `WEIGH_MAX_STEPS` | `60` |
+| `WEIGH_MAX_COST` | `1.0` |
+| `WEIGH_EFFORT` | `high` — `low`, `medium`, `high`, `xhigh`, `max` |
+| `WEIGH_COVERAGE_FLOOR` | `0.6` — share of readable changed files a review must open; `0` disables |
+| `WEIGH_CONFIDENCE_FLOOR` | `0` — confidence a finding needs to be reported; what falls below is shown as suppressed |
+| `WEIGH_KNOWLEDGE` | `1` — set `0` to review without what is remembered about the repository |
+| `WEIGH_KNOWLEDGE_THRESHOLD` | `0.45` — relevance a claim needs to be recalled by similarity |
+| `WEIGH_KNOWLEDGE_PER_FILE` | `3` — claims pulled per changed file |
+| `WEIGH_KNOWLEDGE_FILES` | `12` — changed files queried, code before prose, biggest change first |
+| `WEIGH_KNOWLEDGE_REPO_CAP` | `10` — similarity hits kept for the repository |
+| `WEIGH_KNOWLEDGE_USER_CAP` | `5` — claims listed from user scope |
+| `WEIGH_KNOWLEDGE_SCAN` | `200` — repository claims read to find house rules and glob matches |
+| `WEIGH_KNOWLEDGE_BUDGET` | `8000` — characters of claims to inline |
+| `WEIGH_KNOWLEDGE_SIMILAR` | `0.75` — similarity at which `context add --if-new` holds a claim back as a likely duplicate; `1` checks exact repeats only |
+| `WEIGH_CONTINUATION` | `1` — set `0` to review every run fresh, carrying no findings from the last one |
+| `WEIGH_REFUTE` | `0` — set `1` to put every review's findings to a refute pass; `--no-refute` skips it for one run |
+| `WEIGH_SESSIONS` | `1` — set `0` to stop writing transcripts |
+| `WEIGH_SESSION_DIR` | `~/.weigh/sessions` |
+| `WEIGH_SESSION_RETENTION` | `0` — keep every transcript |
+| `WEIGH_MEMORY` | `1` — set `0` to disable memory |
+| `WEIGH_MEMORY_BACKEND` | auto (`platform` when `MEM0_API_KEY` is set, else `oss`) |
 | `MEM0_API_KEY` | *(hosted backend)* |
-| `NIMBUS_USER_ID` | `$USER` |
-| `NIMBUS_AGENT_ID` | `nimbus` |
-| `NIMBUS_MEMORY_TOP_K` | `8` |
+| `WEIGH_USER_ID` | `$USER` |
+| `WEIGH_AGENT_ID` | `weigh` |
+| `WEIGH_MEMORY_TOP_K` | `8` |
 | `QDRANT_URL` | `http://localhost:6333` *(oss backend)* |
 | `OPENAI_API_KEY` | *(oss backend — embeddings only)* |
 | `OPENROUTER_API_KEY` | *(oss backend — Mem0 fact extraction only)* |
 | `GH_TOKEN` | *(falls back to the `gh` CLI keyring)* |
 | `LINEAR_API_KEY` | *(spec assessment is skipped without it)* |
-| `NIMBUS_HOME` | `~/.nimbus` — config, credentials, sessions, stored reviews |
-| `NIMBUS_CACHE_DIR` | `~/.nimbus/cache` — worktrees, clones, model catalogue; safe to delete |
+| `WEIGH_HOME` | `~/.weigh` — config, credentials, sessions, stored reviews |
+| `WEIGH_CACHE_DIR` | `~/.weigh/cache` — worktrees, clones, model catalogue; safe to delete |
 
 ### A shared config for the repository
 
-`.nimbus.json` at a repository's root is the team's recommendation, committed beside the
-code. It takes the same keys as `~/.nimbus/config.json`:
+`.weigh.json` at a repository's root is the team's recommendation, committed beside the
+code. It takes the same keys as `~/.weigh/config.json`:
 
 ```json
 {
@@ -1111,8 +1118,8 @@ still applies. That keeps out secrets; settings that belong to one machine or pe
 as `sessionDir` or `memory.userId`, which would record everyone's rulings under one name;
 the memory endpoints and `memory.oss.overrides`, since a branch that sets them chooses where
 your Mem0 or Qdrant key is sent and what comes back into the review as claims; and
-`systemPrompt`, the instructions `nimbus -p` obeys. `nimbus config list` marks what the
-file set as `repo`, and `nimbus config path` shows where it was looked for.
+`systemPrompt`, the instructions `weigh -p` obeys. `weigh config list` marks what the
+file set as `repo`, and `weigh config path` shows where it was looked for.
 
 ## Layout
 
@@ -1133,36 +1140,36 @@ src/
   ceilings.ts     reading a budget or turn ceiling back out of a run that hit one
   usage.ts        what a run spent, and how two calls become one account
   events.ts       what a run tells its watcher while it runs
-  review-cli.ts   `nimbus review`
+  review-cli.ts   `weigh review`
   render.ts       how a finished review reads on a terminal
   progress.ts     what the run is doing, while it does it, on stderr
   stdout.ts       writes that survive a pipe
   paths.ts        where config, credentials, sessions, reviews and cache live
   config.ts       layering, credentials, derived defaults
   settings.ts     the settings table every other part is derived from
-  config-cli.ts   `nimbus config <verb>`
-  doctor.ts       `nimbus doctor`
+  config-cli.ts   `weigh config <verb>`
+  doctor.ts       `weigh doctor`
   version.ts      the version doctor reports, read from package.json
   session.ts      JSONL conversation log, summaries, pruning
   models.ts       the model catalogue, cached from the Claude Code install
-  models-cli.ts   `nimbus models`
-  memory-cli.ts   `nimbus memory <verb>`
-  session-cli.ts  `nimbus sessions <verb>`
+  models-cli.ts   `weigh models`
+  memory-cli.ts   `weigh memory <verb>`
+  session-cli.ts  `weigh sessions <verb>`
   quiet.ts        silences a dependency banner that corrupts stdout
   record/         a review after its run — written down, and found again
     schema.ts     the shape a stored review has on disk
     review-record.ts  one review, on its way to disk or to --json
     stored-review.ts  one read back: its findings, by the numbers the report used
     store.ts      where reviews live, and how one is found by id
-    index.ts      what the rest of nimbus imports
+    index.ts      what the rest of weigh imports
   reconcile/      this review against the last one
     schema.ts     what the model may rule, and how a record carries it
     continuation.ts  whether this run continues one, and what it is handed
     outcome-set.ts   joining rulings back to findings, and carrying the rest
     outcome.ts    one prior finding, and what a later review found of it
     reconciliation.ts  the whole comparison: outcomes, what is new, counts
-    index.ts      what the rest of nimbus imports
-  knowledge/      what nimbus knows about a repository, as opposed to a change
+    index.ts      what the rest of weigh imports
+  knowledge/      what weigh knows about a repository, as opposed to a change
     schema.ts     the contract every writer of a claim is held to
     claim.ts      one thing that is true, how it is stored, and what it governs
     store.ts      the typed way in and out of the memory backend
@@ -1171,8 +1178,8 @@ src/
     recalled-claim.ts  one claim, and the mechanism that found it
     recalled.ts   the whole of it: budgeted, rendered, explained
     staleness.ts  which claims cite code that changed since they last held
-    index.ts      what the rest of nimbus imports
-  context-cli.ts  `nimbus context <verb>`
+    index.ts      what the rest of weigh imports
+  context-cli.ts  `weigh context <verb>`
   corrections/    what a human said about a finding
     schema.ts     the five labels, and what each one is allowed to do
     correction.ts one ruling: what it rests on, where it holds, what it will do
@@ -1180,10 +1187,10 @@ src/
     ledger.ts     where rulings live, and which are in force
     correction-set.ts  the rulings in force over one review, and what they do to it
     promotion.ts  what a ruling teaches, as a claim the next review is told
-    index.ts      what the rest of nimbus imports
-  follow-up-cli.ts  `nimbus answer "#3 is intentional"`
-  show-cli.ts     `nimbus show <review>`, a stored review read back
-  corrections-cli.ts  `nimbus corrections list`, `nimbus corrections promote`
+    index.ts      what the rest of weigh imports
+  follow-up-cli.ts  `weigh answer "#3 is intentional"`
+  show-cli.ts     `weigh show <review>`, a stored review read back
+  corrections-cli.ts  `weigh corrections list`, `weigh corrections promote`
   memory/
     types.ts      backend-neutral MemoryStore contract
     scope.ts      the three scopes, as ids the store filters on
@@ -1196,7 +1203,7 @@ src/
                   root.ts resolves a model-supplied path against the repository
                   and refuses anything that lands outside it.
 .claude-plugin/       the Claude Code plugin manifest, and the marketplace that lists it
-skills/nimbus/        the skill that runs a review and records rulings on it
+skills/weigh/        the skill that runs a review and records rulings on it
 skills/prime/         the skill that explores a repository and writes claims about it
 skills/claim/         the skill that checks one fact against the code and writes it as a claim
 dist/                 built output — the published artifact, `bun run build`
@@ -1226,7 +1233,7 @@ test/
   version.test.ts     the version doctor reports, and that the plugin agrees
 ```
 
-nimbus does not implement tools any more — the SDK ships them, and `src/tools/index.ts`
+Weigh does not implement tools any more — the SDK ships them, and `src/tools/index.ts`
 decides which of them exist. Read-only is stated twice, because the halves fail
 differently: `READ_ONLY_TOOLS` is what the reviewer may use, and `WITHHELD_TOOLS` is
 removed from the request entirely, so Claude never sees a write tool to attempt. That
@@ -1244,9 +1251,9 @@ Measured: a `SessionStart` hook in a reviewed repository executes on the machine
 the review, before the model is called. `src/harness.ts` closes it with
 `settingSources: []` and a custom system prompt, and the test suite pins both.
 
-Sessions are appended to `~/.nimbus/sessions/*.jsonl` (one JSON entry per line) — never
+Sessions are appended to `~/.weigh/sessions/*.jsonl` (one JSON entry per line) — never
 into the repository under review. Disable per-run with `--no-session`, which applies to the
-prompt path; `nimbus review` writes no transcript either way.
+prompt path; `weigh review` writes no transcript either way.
 
 ## Development
 

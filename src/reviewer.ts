@@ -303,7 +303,7 @@ export interface ReviewResult {
 export interface ReviewRunOptions {
   signal?: AbortSignal;
   /**
-   * What nimbus knows about this repository that bears on this change.
+   * What Weigh knows about this repository that bears on this change.
    *
    * Found by the caller, because retrieval is a read against a store and this
    * class takes no I/O of its own beyond the model call. Absent is a review

@@ -32,7 +32,7 @@ interface Resolved {
 }
 
 /**
- * `nimbus answer "#3 is intentional"` — a human ruling, recorded.
+ * `weigh answer "#3 is intentional"` — a human ruling, recorded.
  *
  * No re-review, and no model call. The message is about findings a review
  * already printed, so the work is resolving `#3` to the finding that was
@@ -142,7 +142,7 @@ export class FollowUpCommand {
     const knowledge = new Knowledge(createMemoryStore(this._config.memory), this._config);
     const promotion = new Promotion(knowledge, (message) => this._warn(message));
     // What the store has already learned is not written again — the same
-    // check `nimbus corrections promote` makes. Skipped when memory is off,
+    // check `weigh corrections promote` makes. Skipped when memory is off,
     // where `of` says so itself; a store that cannot be searched costs this
     // answer its promotion, never the ruling, which is already in the ledger.
     let unlearned = corrections;
@@ -212,13 +212,13 @@ export class FollowUpCommand {
     if (rule.needs !== 'nothing' && !attribution.reason) {
       throw new Error(
         `"${attribution.label}" needs ${rule.needs} — it is a ruling a refute pass may kill a finding on.\n` +
-          `  nimbus answer "#1 is ${attribution.label}, <why>"`,
+          `  weigh answer "#1 is ${attribution.label}, <why>"`,
       );
     }
     if (rule.needs === 'a reason and a citation' && attribution.citations.length === 0) {
       throw new Error(
         `"${attribution.label}" says the review misread ${about}, so it needs the code that says otherwise.\n` +
-          `  nimbus answer "#1 is incorrect, the guard is at ${finding.path}:${finding.line}"`,
+          `  weigh answer "#1 is incorrect, the guard is at ${finding.path}:${finding.line}"`,
       );
     }
 

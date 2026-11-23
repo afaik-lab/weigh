@@ -87,7 +87,7 @@ interface Prepared {
 }
 
 /**
- * `nimbus review` — assemble the context, then either show it or act on it.
+ * `weigh review` — assemble the context, then either show it or act on it.
  *
  * The assembly is the same either way. `--dry-run` stops before the model call
  * so the bundle and its cost can be inspected before anything is spent; without
@@ -270,7 +270,7 @@ export class ReviewCommand {
     return config;
   }
 
-  /** Where the shared `.nimbus.json` is read from: the repository under review. */
+  /** Where the shared `.weigh.json` is read from: the repository under review. */
   private _repoRoot(): { repoRoot?: string } {
     const repoRoot = repoRootOf(this._options.repo);
     return repoRoot ? { repoRoot } : {};
@@ -287,7 +287,7 @@ export class ReviewCommand {
     if (this._options.quiet) return 0;
     // Recalled here too, and at the cost of the same reads a review would
     // make. A dry run is what anyone inspects before spending money on a
-    // call, and one that showed the diff while leaving out what nimbus is
+    // call, and one that showed the diff while leaving out what Weigh is
     // about to say about the repository would be a preview of something else.
     const recalled = await this._recall(context, diff, config);
     const knowledge = recalled && !recalled.isEmpty ? recalled : undefined;
@@ -447,7 +447,7 @@ export class ReviewCommand {
   }
 
   /**
-   * What nimbus knows about this repository that bears on this change.
+   * What Weigh knows about this repository that bears on this change.
    *
    * Nothing here may cost the run its review. A store that is down, a claim
    * that cannot be read, a query that fails — each of those costs this review
@@ -464,7 +464,7 @@ export class ReviewCommand {
     const knowledge = new Knowledge(createMemoryStore(config.memory), config);
     // Not the same no as the one above. That one is a choice — review this
     // change without being told anything — and this one is an absence, which
-    // `nimbus doctor` already reports. Both stop here rather than carrying on
+    // `weigh doctor` already reports. Both stop here rather than carrying on
     // to an empty block: the caller cannot tell the difference, since it drops
     // an empty recall anyway, but a disabled store would be read fifteen times
     // to be told nothing.

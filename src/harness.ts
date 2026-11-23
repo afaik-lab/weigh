@@ -5,7 +5,7 @@
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 
 /**
- * The tool `outputFormat` submits through. Not a tool nimbus declares, and not
+ * The tool `outputFormat` submits through. Not a tool Weigh declares, and not
  * named in either list — it is how the SDK returns a schema-constrained
  * answer, so it must never be denied wholesale.
  */
@@ -39,7 +39,7 @@ export interface HarnessRequest {
 }
 
 /**
- * The options every nimbus run is made of.
+ * The options every Weigh run is made of.
  *
  * One builder rather than two call sites, because the interesting part is not
  * the model or the ceilings — it is the isolation, and isolation that is
@@ -58,7 +58,7 @@ export interface HarnessRequest {
  *
  * - `settingSources: []` loads no settings file from anywhere, so neither the
  *   reviewed repository nor the user's own `~/.claude` can reconfigure a
- *   review. nimbus already has three config layers; it does not need a fourth
+ *   review. Weigh already has three config layers; it does not need a fourth
  *   that arrives with the code under review.
  * - a `custom` system prompt rather than `{ type: 'preset', preset:
  *   'claude_code' }`, because the preset pulls in CLAUDE.md — which, again, is

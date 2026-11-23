@@ -102,7 +102,7 @@ export function createMemoryStore(settings: MemorySettings): MemoryStore {
 /**
  * Recall for the automatic pre-run injection. Memory is an enhancement, so a
  * backend that is down warns and returns nothing rather than failing the run.
- * Callers that need to know a search failed — `nimbus memory search`, which is
+ * Callers that need to know a search failed — `weigh memory search`, which is
  * about the store itself — go to the store directly.
  */
 export async function recall(

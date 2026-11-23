@@ -8,9 +8,9 @@ import { confine, describeArgs, display, type ToolHooks } from './root.js';
 /**
  * The reviewer's entire tool surface.
  *
- * nimbus no longer implements these. The Agent SDK ships them, and they are
+ * Weigh no longer implements these. The Agent SDK ships them, and they are
  * better than the four this file used to build: `Read` handles ranges and
- * binary detection, `Grep` is ripgrep rather than a directory walk. What nimbus
+ * binary detection, `Grep` is ripgrep rather than a directory walk. What Weigh
  * keeps is the part that was never about reading files — deciding which tools
  * exist at all, and where they are allowed to point.
  *
@@ -59,10 +59,10 @@ export const WITHHELD_TOOLS: readonly string[] = [
  * Confinement and coverage, on every call the run makes.
  *
  * Both used to live inside the tool implementations, which was the only place
- * they could live when nimbus wrote the tools. A `PreToolUse` hook is a better
+ * they could live when Weigh wrote the tools. A `PreToolUse` hook is a better
  * home than that was: it runs ahead of the permission rules rather than inside
  * an implementation those rules decide whether to invoke, and it sees calls to
- * tools nimbus did not write — which, now that the tools come from the SDK, is
+ * tools Weigh did not write — which, now that the tools come from the SDK, is
  * all of them.
  *
  * The model is acting on the contents of someone else's branch, so this is the

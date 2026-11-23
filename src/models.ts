@@ -89,7 +89,7 @@ for (const model of MODELS) {
  * `claude-opus-5` on the first-party API, `anthropic.claude-opus-5` on
  * Bedrock, `claude-opus-4-5@20251101` on Vertex. An earlier version of this
  * checked `startsWith('claude-')`, which refused every Bedrock id and made
- * nimbus unusable there — the point is to tell a deliberate id from a typo,
+ * Weigh unusable there — the point is to tell a deliberate id from a typo,
  * and a prefix test was answering a different question.
  */
 function looksLikeModelId(name: string): boolean {
@@ -211,7 +211,7 @@ export class ModelCatalogue {
     return row?.supportedEffortLevels;
   }
 
-  /** One line per option, for `nimbus models`, `--help` and the error below. */
+  /** One line per option, for `weigh models`, `--help` and the error below. */
   describe(): string {
     if (this.empty) {
       const width = Math.max(...MODELS.map((m) => m.id.length));
@@ -249,7 +249,7 @@ export function resolveModel(name: string, catalogue: ModelCatalogue = ModelCata
   throw new Error(
     `Unknown model: ${name}\n\nAvailable models:\n${catalogue.describe()}\n\n` +
       'Any Claude model id is accepted in full, including provider-prefixed ones.\n' +
-      'Run `nimbus models` to refresh this list from your Claude Code install.',
+      'Run `weigh models` to refresh this list from your Claude Code install.',
   );
 }
 

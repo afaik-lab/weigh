@@ -6,7 +6,7 @@ import type { Claim } from './claim.js';
 import { RecalledClaim, type Mechanism } from './recalled-claim.js';
 
 /**
- * One labelled block of what nimbus knows, and the claims in it.
+ * One labelled block of what Weigh knows, and the claims in it.
  *
  * The blocks exist because the facts are different in kind. What a repository
  * is like, what has been said about this change, and how a particular person

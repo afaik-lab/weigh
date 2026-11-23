@@ -62,10 +62,10 @@ export interface MemorySettings {
 }
 
 /**
- * What reaches a review out of what nimbus knows, and how it is found.
+ * What reaches a review out of what Weigh knows, and how it is found.
  *
  * Every number here is provisional and every one is a setting, because a
- * retrieval design is only as good as its measurements: `nimbus context recall`
+ * retrieval design is only as good as its measurements: `weigh context recall`
  * prints exactly what these let through for the change in front of you, which
  * is how they get picked against real claims rather than from a design.
  */
@@ -75,7 +75,7 @@ export interface KnowledgeSettings {
    *
    * Separate from `memory.enabled`, which turns the store off entirely. This
    * says whether a review is told what the repository is like — off, memory
-   * still works and `nimbus context` still reads and writes it.
+   * still works and `weigh context` still reads and writes it.
    */
   enabled: boolean;
   /** Relevance a proximity hit needs before it is worth the context it costs. */
@@ -165,17 +165,17 @@ export function parseEnvFile(text: string): Record<string, string> {
 }
 
 /**
- * Loads `~/.nimbus/.env` into the environment, filling gaps only.
+ * Loads `~/.weigh/.env` into the environment, filling gaps only.
  *
  * This is not a separate precedence layer — it is how you persist environment
  * variables locally, so CI, which sets them for real, needs no such file. A
  * value already in the environment therefore wins.
  *
  * It writes into `process.env` rather than staying private so that anything
- * nimbus spawns (`git`, `gh`) inherits the same credentials, and it only sets
- * variables nimbus owns: this file configures nimbus, not the whole process.
+ * Weigh spawns (`git`, `gh`) inherits the same credentials, and it only sets
+ * variables Weigh owns: this file configures Weigh, not the whole process.
  */
-export function loadNimbusEnv(): { loaded: string[]; from: string | null } {
+export function loadWeighEnv(): { loaded: string[]; from: string | null } {
   const file = paths.envFile();
   if (!existsSync(file)) return { loaded: [], from: null };
 
@@ -202,8 +202,8 @@ function defaultUserId(): string {
 const DEFAULTS: AgentConfig = {
   apiKey: '',
   model: 'claude-sonnet-5',
-  name: 'nimbus',
-  // The chat path's instructions. `nimbus review` has its own, in Reviewer —
+  name: 'weigh',
+  // The chat path's instructions. `weigh review` has its own, in Reviewer —
   // this one only has to describe a read-only agent honestly, since a prompt
   // promising file edits to an agent that cannot edit produces confident
   // claims about work it never did.
@@ -239,7 +239,7 @@ const DEFAULTS: AgentConfig = {
   // every branch. Deleted, binary and generated files are excluded from the
   // denominator, so this is a share of what could actually inform the review.
   coverageFloor: 0.6,
-  // Off. Every other default here is a judgement nimbus is entitled to make;
+  // Off. Every other default here is a judgement Weigh is entitled to make;
   // this one is not. A confidence floor says which of the model's own doubts
   // are worth acting on, and that threshold has to be set against findings
   // from the repository it will run on — a number picked here would be a
@@ -252,7 +252,7 @@ const DEFAULTS: AgentConfig = {
   // Off, for the reason the flag is: it roughly doubles what a review costs,
   // and a review is useful without it.
   refute: false,
-  // Resolved lazily below — the default must follow NIMBUS_HOME, and a literal
+  // Resolved lazily below — the default must follow WEIGH_HOME, and a literal
   // here would write transcripts into whatever repo you happened to run in.
   sessionDir: '',
   sessionEnabled: true,
@@ -262,7 +262,7 @@ const DEFAULTS: AgentConfig = {
   outputMode: 'text',
   // Provisional, every one of them, and said out loud rather than presented as
   // judgement: these are the numbers the 3.4 design refused to pick from a
-  // document. They are a starting point for `nimbus context recall` to be read
+  // document. They are a starting point for `weigh context recall` to be read
   // against, not a calibration. What is known so far: an unrelated glossary
   // claim came back at 0.406 against a hunk it had nothing to do with, which is
   // the one measurement the threshold below rests on.
@@ -290,18 +290,18 @@ const DEFAULTS: AgentConfig = {
     // otherwise the self-hosted store.
     backend: 'platform',
     userId: '',
-    agentId: 'nimbus',
+    agentId: 'weigh',
     topK: 8,
     // Off. What this captured was an LLM's extraction of a whole conversation,
     // stored untyped and unverifiable — nothing downstream can read it, and a
     // review cannot check a claim with no evidence attached. Knowledge about a
-    // repository is written deliberately now, through `nimbus context`, which
+    // repository is written deliberately now, through `weigh context`, which
     // validates a shape and demands a citation. The setting stays for anyone
     // who wants the prompt path to keep a loose memory of its own.
     autoCapture: false,
     platform: { apiKey: '' },
     oss: {
-      collectionName: 'nimbus',
+      collectionName: 'weigh',
       qdrantUrl: 'http://localhost:6333',
       // The one thing still reached through OpenRouter, and only because Mem0's
       // extractor wants a chat model of its own. Unset now leaves the oss
@@ -327,11 +327,11 @@ const DEFAULTS: AgentConfig = {
 /**
  * Lowest to highest precedence.
  *
- *   default  <  <repo>/.nimbus.json  <  ~/.nimbus/config.json  <  environment  <  flag
+ *   default  <  <repo>/.weigh.json  <  ~/.weigh/config.json  <  environment  <  flag
  *
  * The repository's file is the team's recommendation, committed beside the
  * code: the confidence floor, refute, effort — choices that belong to a
- * repository rather than to nimbus. It sits under everything personal, so a
+ * repository rather than to Weigh. It sits under everything personal, so a
  * developer's own file, environment and flags still have the last word.
  *
  * It is read from the checkout being reviewed, so on a branch it is that
@@ -346,7 +346,7 @@ const DEFAULTS: AgentConfig = {
 export type Source = 'default' | 'repo' | 'file' | 'env' | 'flag';
 
 /** The shared file's name, at the repository root. */
-export const REPO_CONFIG_FILE = '.nimbus.json';
+export const REPO_CONFIG_FILE = '.weigh.json';
 
 export interface Resolved {
   key: string;
@@ -379,11 +379,11 @@ function toNested(values: Map<string, Resolved>): Record<string, any> {
 export interface LoadResult {
   config: AgentConfig;
   warnings: string[];
-  /** Where each setting's value came from, for `nimbus config list`. */
+  /** Where each setting's value came from, for `weigh config list`. */
   provenance: Map<string, Source>;
   /**
    * Warnings `loadConfig` does not throw on, even ones that say a value is
-   * wrong: those about a repository's `.nimbus.json`. The file comes from the
+   * wrong: those about a repository's `.weigh.json`. The file comes from the
    * checkout, so one bad value in it would otherwise stop every command run
    * there. The value is dropped instead, as an unknown or secret key is.
    */
@@ -399,7 +399,7 @@ export interface LoadResult {
  */
 export interface LoadOptions {
   skipApiKey?: boolean;
-  /** The repository whose `.nimbus.json` to read. Absent outside one. */
+  /** The repository whose `.weigh.json` to read. Absent outside one. */
   repoRoot?: string;
 }
 
@@ -426,7 +426,7 @@ function shareable(data: Record<string, unknown>, origin: string, warnings: stri
 }
 
 export function loadConfigDetailed(overrides: Partial<AgentConfig> = {}, opts?: LoadOptions): LoadResult {
-  loadNimbusEnv();
+  loadWeighEnv();
 
   const values = new Map<string, Resolved>();
   const warnings: string[] = [];
@@ -443,8 +443,8 @@ export function loadConfigDetailed(overrides: Partial<AgentConfig> = {}, opts?: 
         continue;
       }
       // A JSON layer hands over real numbers and booleans. They go through
-      // `coerce` as text too, so `maxSteps: 0` in `.nimbus.json` is refused
-      // just as `NIMBUS_MAX_STEPS=0` is, whichever layer it arrives through.
+      // `coerce` as text too, so `maxSteps: 0` in `.weigh.json` is refused
+      // just as `WEIGH_MAX_STEPS=0` is, whichever layer it arrives through.
       const checked = typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : raw;
       try {
         set(key, typeof checked === 'string' ? coerce(setting, checked, key) : checked, source);
@@ -509,7 +509,7 @@ export function loadConfigDetailed(overrides: Partial<AgentConfig> = {}, opts?: 
   if (!backendPinned && !config.memory.platform.apiKey) config.memory.backend = 'oss';
 
   // Short names reach a model here rather than at the call site, so `-m opus`,
-  // NIMBUS_MODEL and config.json all behave the same way — and a typo is
+  // WEIGH_MODEL and config.json all behave the same way — and a typo is
   // refused before a subprocess starts.
   try {
     config.model = resolveModel(config.model);
@@ -529,9 +529,9 @@ export function loadConfigDetailed(overrides: Partial<AgentConfig> = {}, opts?: 
   void opts;
 
   // Exported, because the SDK reads the environment and nothing hands it
-  // `config.apiKey`. `~/.nimbus/.env` reaches it by the same route, through
-  // loadNimbusEnv above; the config file had no such side effect, so
-  // `nimbus config set apiKey …` wrote a value that was inert while doctor
+  // `config.apiKey`. `~/.weigh/.env` reaches it by the same route, through
+  // loadWeighEnv above; the config file had no such side effect, so
+  // `weigh config set apiKey …` wrote a value that was inert while doctor
   // reported the machine as authenticated. Assigned only when nothing is
   // already exported, so the env layer still wins — the same precedence the
   // layering table states everywhere else.

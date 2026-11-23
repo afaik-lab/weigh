@@ -1,5 +1,5 @@
 name: Bug report
-description: Something weigh did wrong.
+description: Something Weigh did wrong.
 labels: [bug]
 body:
   - type: textarea
@@ -23,7 +23,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: weigh version
+      label: Weigh version
       description: From `npm ls -g @afaik-lab/weigh`, or the plugin version in Claude Code.
     validations:
       required: true

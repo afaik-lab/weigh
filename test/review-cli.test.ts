@@ -21,7 +21,7 @@ import { createWorkspace } from '../src/workspace.js';
 
 const temps: string[] = [];
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nimbus-review-cli-'));
+  const dir = mkdtempSync(join(tmpdir(), 'weigh-review-cli-'));
   temps.push(dir);
   return dir;
 }
@@ -96,8 +96,8 @@ let written: string[];
 let stdout: ReturnType<typeof spyOn>;
 
 beforeEach(() => {
-  home = process.env.NIMBUS_HOME;
-  process.env.NIMBUS_HOME = tempDir();
+  home = process.env.WEIGH_HOME;
+  process.env.WEIGH_HOME = tempDir();
   written = [];
   stdout = spyOn(process.stdout, 'write').mockImplementation(((text: string, done?: (err?: Error) => void) => {
     written.push(String(text));
@@ -108,8 +108,8 @@ beforeEach(() => {
 
 afterEach(() => {
   stdout.mockRestore();
-  if (home === undefined) delete process.env.NIMBUS_HOME;
-  else process.env.NIMBUS_HOME = home;
+  if (home === undefined) delete process.env.WEIGH_HOME;
+  else process.env.WEIGH_HOME = home;
   while (temps.length) rmSync(temps.pop()!, { recursive: true, force: true });
 });
 
@@ -239,9 +239,9 @@ describe('whether a review is refuted', () => {
   }
 
   async function refuted(over: Partial<ReviewOptions>, env?: string): Promise<boolean> {
-    const previous = process.env.NIMBUS_REFUTE;
-    if (env === undefined) delete process.env.NIMBUS_REFUTE;
-    else process.env.NIMBUS_REFUTE = env;
+    const previous = process.env.WEIGH_REFUTE;
+    if (env === undefined) delete process.env.WEIGH_REFUTE;
+    else process.env.WEIGH_REFUTE = env;
     const restore = stubbed();
     try {
       await review(repo(), { json: true, ...over });
@@ -251,8 +251,8 @@ describe('whether a review is refuted', () => {
       throw err;
     } finally {
       restore();
-      if (previous === undefined) delete process.env.NIMBUS_REFUTE;
-      else process.env.NIMBUS_REFUTE = previous;
+      if (previous === undefined) delete process.env.WEIGH_REFUTE;
+      else process.env.WEIGH_REFUTE = previous;
     }
   }
 
@@ -278,7 +278,7 @@ describe('the refute flags', () => {
     const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
     const proc = spawnSync('bun', ['--env-file=/dev/null', cli, 'review', '--refute', '--no-refute', '--json'], {
       encoding: 'utf-8',
-      env: { ...process.env, NIMBUS_HOME: tempDir(), NIMBUS_MEMORY: '0' },
+      env: { ...process.env, WEIGH_HOME: tempDir(), WEIGH_MEMORY: '0' },
       timeout: 20_000,
     });
     expect(proc.status).toBe(1);

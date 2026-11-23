@@ -14,11 +14,11 @@ export interface ShowOptions {
 }
 
 /**
- * `nimbus show <review> --json` — a stored review, read back.
+ * `weigh show <review> --json` — a stored review, read back.
  *
  * Until this, a review could be read only by the run that wrote it: `answer
  * --review <id>` could target one and nothing could print one. So anything
- * driving nimbus from outside had to run a review to see one, and running a
+ * driving Weigh from outside had to run a review to see one, and running a
  * review renumbers the findings under the person who is reading them.
  *
  * It prints the record exactly as stored, which is the shape `review --json`
@@ -36,7 +36,7 @@ export class ShowCommand {
 
   async run(): Promise<number> {
     if (!this._options.json) {
-      throw new Error('nimbus show prints a stored review as JSON, and has no text form yet. Pass --json.');
+      throw new Error('weigh show prints a stored review as JSON, and has no text form yet. Pass --json.');
     }
     await writeOut(JSON.stringify(this._review().toJSON()) + '\n');
     return 0;

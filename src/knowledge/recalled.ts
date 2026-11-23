@@ -10,7 +10,7 @@ import type { KnowledgeBlock } from './block.js';
  * The point of this is a finding that is never born. A convention has to be in
  * the context before the model forms a view of the change, or the finding is
  * produced every run and killed at refute — which costs a call, reads as noise,
- * and teaches nobody anything. So what nimbus knows about the repository goes
+ * and teaches nobody anything. So what Weigh knows about the repository goes
  * in with the diff.
  *
  * The blocks arrive already filled; this owns the budget over them. What does
@@ -96,7 +96,7 @@ export class Recalled {
   instructions(): string {
     return [
       '',
-      'Before the change you will find what nimbus already knows about this repository, in',
+      'Before the change you will find what Weigh already knows about this repository, in',
       'labelled blocks, each claim with where it can be checked.',
       '',
       '- Judge the change against them. Code that follows a convention recorded there is not a',
@@ -116,7 +116,7 @@ export class Recalled {
     const blocks = this.blocks.filter((block) => block.kept.length > 0 || block.dropped > 0);
     if (blocks.length === 0) return '';
 
-    const out = ['# What nimbus knows'];
+    const out = ['# What Weigh knows'];
     for (const block of blocks) {
       out.push('', `## ${block.label}`, block.note, '');
       for (const entry of block.kept) out.push(...entry.describe());

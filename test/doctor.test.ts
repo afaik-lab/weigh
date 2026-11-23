@@ -6,9 +6,9 @@ import { describe, expect, test } from 'bun:test';
 import { versionCheck } from '../src/doctor.js';
 import { UNKNOWN_VERSION } from '../src/version.js';
 
-describe('the nimbus version check', () => {
+describe('the Weigh version check', () => {
   test('passes a version it read', () => {
-    expect(versionCheck('0.1.0')).toEqual({ name: 'nimbus', status: 'ok', detail: '0.1.0' });
+    expect(versionCheck('0.1.0')).toEqual({ name: 'weigh', status: 'ok', detail: '0.1.0' });
   });
 
   // A skill cannot compare "unknown" against the version it needs, so the

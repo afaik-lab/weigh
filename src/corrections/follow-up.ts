@@ -93,7 +93,7 @@ const FILLER = /^(?:is|are|was|were|it|this|that|that's|it's|looks|seems|but|and
 /**
  * A message answering a review.
  *
- * `nimbus answer "#3 is intentional, we validate at the edge"` — and `#3` only
+ * `weigh answer "#3 is intentional, we validate at the edge"` — and `#3` only
  * means something beside the review that printed it, which is why the number is
  * carried as a reference to be resolved rather than as an index into anything
  * this class can see.

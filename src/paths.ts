@@ -7,12 +7,12 @@ import { join, isAbsolute } from 'path';
 import { mkdirSync } from 'fs';
 
 /**
- * Everything nimbus owns lives here — never inside the repository under review.
+ * Everything Weigh owns lives here — never inside the repository under review.
  *
  * Config and credentials are separated from the cache because they have
- * different lifetimes: `~/.nimbus` is yours to keep, while worktrees and repo
+ * different lifetimes: `~/.weigh` is yours to keep, while worktrees and repo
  * clones can reach gigabytes and must be safe to delete, and worth caching in
- * CI. `NIMBUS_CACHE_DIR` moves the heavy half somewhere disposable.
+ * CI. `WEIGH_CACHE_DIR` moves the heavy half somewhere disposable.
  *
  * Functions rather than constants: the environment changes between calls, and
  * resolving once at import time would freeze whatever the first importer saw.
@@ -24,23 +24,23 @@ function absoluteEnv(name: string): string | null {
   return value && isAbsolute(value) ? value : null;
 }
 
-export function nimbusHome(): string {
-  return absoluteEnv('NIMBUS_HOME') ?? join(homedir(), '.nimbus');
+export function weighHome(): string {
+  return absoluteEnv('WEIGH_HOME') ?? join(homedir(), '.weigh');
 }
 
-export function nimbusCache(): string {
-  return absoluteEnv('NIMBUS_CACHE_DIR') ?? join(nimbusHome(), 'cache');
+export function weighCache(): string {
+  return absoluteEnv('WEIGH_CACHE_DIR') ?? join(weighHome(), 'cache');
 }
 
 export const paths = {
-  home: nimbusHome,
-  cache: nimbusCache,
-  /** Global settings. Repo-level overrides live in `<repo>/.nimbus.json`. */
-  config: () => join(nimbusHome(), 'config.json'),
-  /** Credentials. Authoritative for the variables nimbus owns. */
-  envFile: () => join(nimbusHome(), '.env'),
+  home: weighHome,
+  cache: weighCache,
+  /** Global settings. Repo-level overrides live in `<repo>/.weigh.json`. */
+  config: () => join(weighHome(), 'config.json'),
+  /** Credentials. Authoritative for the variables Weigh owns. */
+  envFile: () => join(weighHome(), '.env'),
   /** JSONL transcripts, one per invocation. */
-  sessions: () => join(nimbusHome(), 'sessions'),
+  sessions: () => join(weighHome(), 'sessions'),
   /**
    * Stored reviews, as JSON, one directory per repository.
    *
@@ -48,7 +48,7 @@ export const paths = {
    * rebuilt from the repository; a review is the only copy of what a run found,
    * and corrections are keyed to the findings in it.
    */
-  reviews: () => join(nimbusHome(), 'reviews'),
+  reviews: () => join(weighHome(), 'reviews'),
   /**
    * Human rulings on findings, one JSON-lines file per repository.
    *
@@ -57,11 +57,11 @@ export const paths = {
    * worth fixing, and nothing can rebuild it. It is also the one input that
    * works with no memory backend configured.
    */
-  corrections: () => join(nimbusHome(), 'corrections'),
+  corrections: () => join(weighHome(), 'corrections'),
   /** Disposable checkouts of the code under review. */
-  workspaces: () => join(nimbusCache(), 'workspaces'),
+  workspaces: () => join(weighCache(), 'workspaces'),
   /** Clones of repositories we have no local copy of. */
-  repos: () => join(nimbusCache(), 'repos'),
+  repos: () => join(weighCache(), 'repos'),
 };
 
 export function ensureDir(dir: string): string {

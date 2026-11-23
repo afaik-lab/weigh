@@ -16,7 +16,7 @@ import type { Knowledge } from './store.js';
  *
  * All of them provisional, and all of them settings, because this is a
  * retrieval design and a retrieval design is only as good as its measurements.
- * `nimbus context recall` prints what each one lets through.
+ * `weigh context recall` prints what each one lets through.
  */
 export interface RecallLimits {
   /** Relevance a proximity hit needs. Below this it is noise with a score. */
@@ -60,7 +60,7 @@ const PROSE_OR_DATA =
   /\.(md|mdx|markdown|rst|adoc|txt|json|jsonc|ya?ml|toml|ini|csv|tsv|svg)$|(^|\/)(LICENSE|NOTICE|CHANGELOG|AUTHORS|CODEOWNERS)$/i;
 
 /**
- * Finds what nimbus knows that bears on one change.
+ * Finds what Weigh knows that bears on one change.
  *
  * Four mechanisms, each matched to what it is good at:
  *
@@ -130,7 +130,7 @@ export class Recall {
     // guaranteeing less than was asked for.
     if (known.length >= this._limits.scan) {
       this._onWarn?.(
-        `read the first ${this._limits.scan} claims about this repository; there may be more (NIMBUS_KNOWLEDGE_SCAN)`,
+        `read the first ${this._limits.scan} claims about this repository; there may be more (WEIGH_KNOWLEDGE_SCAN)`,
       );
     }
 
@@ -185,7 +185,7 @@ export class Recall {
         // The floor is applied here as well as passed to the backend. One of
         // the two adapters forwards it to a vector store and the other hands
         // it to a hosted API, and a floor that is only a request is not a
-        // floor — this is the number `nimbus context recall` is calibrated
+        // floor — this is the number `weigh context recall` is calibrated
         // against, so it has to mean the same thing on both. A hit with no
         // score at all is kept: that is a backend reporting nothing, not a
         // claim scoring zero.
@@ -234,7 +234,7 @@ export class Recall {
     const mine = everything.filter((claim) => !claim.scope);
     if (everything.length >= this._limits.scan && mine.length < this._limits.userCap) {
       this._onWarn?.(
-        `read the first ${this._limits.scan} memories looking for what holds everywhere; there may be more (NIMBUS_KNOWLEDGE_SCAN)`,
+        `read the first ${this._limits.scan} memories looking for what holds everywhere; there may be more (WEIGH_KNOWLEDGE_SCAN)`,
       );
     }
     for (const claim of mine.slice(0, this._limits.userCap)) block.add(claim, 'listed');

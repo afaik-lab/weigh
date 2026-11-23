@@ -63,7 +63,7 @@ describe('what a run looks like while it runs', () => {
     expect(stream.lines[0]).toStartWith('[6:09]');
   });
 
-  test('a tool nimbus does not name still gets a line', () => {
+  test('a tool Weigh does not name still gets a line', () => {
     // Better an unfamiliar verb than a call the watcher never sees.
     const clock = { t: 0 };
     const { stream, progress } = reporter(clock);

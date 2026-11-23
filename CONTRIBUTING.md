@@ -1,4 +1,4 @@
-# Contributing to weigh
+# Contributing to Weigh
 
 Thanks for helping. Bug reports, fixes and new ideas are all welcome.
 
@@ -36,7 +36,7 @@ The Qdrant tests skip themselves when nothing listens on :6333, so the suite pas
   // file, You can obtain one at https://mozilla.org/MPL/2.0/.
   ```
 
-- weigh is read-only by construction. A change must not give the model a tool that writes
+- Weigh is read-only by construction. A change must not give the model a tool that writes
   files, runs commands or reaches the network.
 - Add or update tests for what you change, and keep `bun test` and `bun run typecheck` green.
 
@@ -48,7 +48,7 @@ The Qdrant tests skip themselves when nothing listens on :6333, so the suite pas
 
 ## Sign-off (DCO)
 
-weigh uses the [Developer Certificate of Origin](https://developercertificate.org) instead of a
+Weigh uses the [Developer Certificate of Origin](https://developercertificate.org) instead of a
 contributor license agreement. By signing off a commit, you state that you wrote the change, or
 otherwise have the right to submit it under the project's license.
 
@@ -74,5 +74,5 @@ git push --force-with-lease
 
 ## License
 
-weigh is licensed under the [Mozilla Public License 2.0](LICENSE). Your contributions are
+Weigh is licensed under the [Mozilla Public License 2.0](LICENSE). Your contributions are
 licensed under the same terms.

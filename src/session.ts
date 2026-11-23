@@ -88,7 +88,7 @@ export async function summarizeSessions(dir: string): Promise<SessionSummary[]> 
  * Delete all but the newest `keep` sessions. Returns the ids removed.
  *
  * Transcripts are the only local record of a run, so this never runs on its own
- * — either `sessionRetention` is configured, or `nimbus sessions prune --yes`.
+ * — either `sessionRetention` is configured, or `weigh sessions prune --yes`.
  * A non-positive `keep` is treated as "unlimited" and removes nothing, so a
  * misread config can't wipe the directory.
  */
