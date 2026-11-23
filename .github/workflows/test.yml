@@ -1,0 +1,60 @@
+# Typechecks, tests and builds every pull request and every push to main, then checks the
+# built CLI starts under the oldest node the package supports (engines: node >= 22).
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      # The live Qdrant tests skip themselves when nothing listens on :6333, so without this
+      # service they would pass by not running.
+      qdrant:
+        image: qdrant/qdrant:v1.19.1
+        ports:
+          - 6333:6333
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - run: bun install --frozen-lockfile
+
+      - run: bun run typecheck
+
+      - name: Wait for Qdrant
+        run: |
+          for _ in $(seq 30); do
+            curl -sf http://localhost:6333/readyz && exit 0
+            sleep 1
+          done
+          echo "::error::Qdrant did not become ready"
+          exit 1
+
+      - run: bun test
+
+      - run: bun run build
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The built CLI starts under node 22
+        run: node dist/cli.js --help
+
+      - name: The package holds what it should
+        run: npm pack --dry-run
