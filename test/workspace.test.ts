@@ -12,7 +12,7 @@ import { createWorkspace } from '../src/workspace.js';
 
 const temps: string[] = [];
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nimbus-ws-'));
+  const dir = mkdtempSync(join(tmpdir(), 'weigh-ws-'));
   temps.push(dir);
   return dir;
 }
@@ -45,14 +45,14 @@ function repo(opts?: { submodule?: boolean }): string {
 
 const homes: string[] = [];
 function withHome<T>(fn: () => T): T {
-  const previous = process.env.NIMBUS_HOME;
+  const previous = process.env.WEIGH_HOME;
   const home = tempDir();
   homes.push(home);
-  process.env.NIMBUS_HOME = home;
+  process.env.WEIGH_HOME = home;
   try {
     return fn();
   } finally {
-    restore('NIMBUS_HOME', previous);
+    restore('WEIGH_HOME', previous);
   }
 }
 
@@ -187,7 +187,7 @@ describe('submodules', () => {
       const target = resolveTarget({ repo: repo({ submodule: true }) });
       const ws = createWorkspace({ target });
       // Initialising them would mean network access and arbitrary checkout
-      // hooks for code nimbus only intends to read.
+      // hooks for code Weigh only intends to read.
       expect(ws.submodules).toEqual(['vendor/lib']);
       expect(existsSync(join(ws.root, 'vendor', 'lib', '.git'))).toBe(false);
       ws.cleanup();

@@ -37,7 +37,7 @@ describe('the three scopes', () => {
 
   test('a scope carries the configured identity with it', () => {
     const resolved = Scope.repo('/code/app').for(loadConfig({ model: 'claude-sonnet-5' }));
-    expect(resolved.agentId).toBe('nimbus');
+    expect(resolved.agentId).toBe('weigh');
     expect(resolved.runId).toStartWith('repo:app-');
   });
 });
@@ -123,6 +123,17 @@ describe('a claim', () => {
     const { statement, ...rest } = Claim.parse(claim).metadata();
     const read = Claim.fromRecord({ id: 'm1', memory: `invariant: ${claim.statement}`, metadata: rest })!;
     expect(read.statement).toBe(claim.statement);
+  });
+
+  test('a claim marked before the rename to Weigh still reads back', () => {
+    const { weigh, ...rest } = Claim.parse(claim).metadata();
+    const read = Claim.fromRecord({ id: 'm1', memory: 'x', metadata: { ...rest, nimbus: 'claim' } })!;
+    expect(read.statement).toBe(claim.statement);
+    expect(read.metadata()).toMatchObject({ weigh: 'claim' });
+    expect(read.metadata()).not.toHaveProperty('nimbus');
+    // Only the old claim marker is carried over. A `nimbus` key with any other
+    // value was not a claim, and renaming it blindly would read it as one.
+    expect(Claim.fromRecord({ id: 'm2', memory: 'x', metadata: { ...rest, nimbus: 'other' } })).toBeUndefined();
   });
 
   test('a memory that is not a claim is left alone', () => {
@@ -254,7 +265,7 @@ describe('the typed way in and out of the store', () => {
     const [messages, options] = calls[0]!.args as [MemoryMessage[], { infer: boolean; metadata: unknown }];
     expect(messages[0]!.content).toStartWith(`invariant: ${claim.statement}`);
     expect(options.infer).toBe(false);
-    expect(options.metadata).toMatchObject({ nimbus: 'claim', kind: 'invariant' });
+    expect(options.metadata).toMatchObject({ weigh: 'claim', kind: 'invariant' });
   });
 
   test('every call carries the scope it is about', async () => {
@@ -409,7 +420,7 @@ describe('taking a claim back', () => {
     expect(updated).toHaveLength(1);
     expect(updated[0]!.id).toBe('c1');
     expect(updated[0]!.metadata).toMatchObject({
-      nimbus: 'claim',
+      weigh: 'claim',
       statement: claim.statement,
       verified: { commit: 'abc123', at: '2026-11-05T00:00:00.000Z' },
     });

@@ -6,7 +6,7 @@
  * What a human said about a finding.
  *
  * A review that is read and forgotten is a linter with opinions. The cycle
- * this subsystem exists for is: nimbus reports, a person answers — by fixing
+ * this subsystem exists for is: Weigh reports, a person answers — by fixing
  * it, or by saying why they will not — and that answer changes the next review.
  * This is the half that records the answer. Two things consume it: a refute
  * pass that may stand on a ruling, and promotion, which turns the reason

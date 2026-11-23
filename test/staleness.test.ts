@@ -22,7 +22,7 @@ function git(cwd: string, args: string[]): string {
 
 /** A repository with two files, one commit, and that commit's sha. */
 function repo(): { root: string; first: string } {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'nimbus-stale-')));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'weigh-stale-')));
   temps.push(root);
   git(root, ['init', '-q', '-b', 'main']);
   git(root, ['config', 'user.email', 'test@example.com']);

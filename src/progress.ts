@@ -14,7 +14,7 @@
  * the signal 2.4 tunes the prompt against, and today that choice is invisible
  * until the run ends and the coverage line reports the total.
  *
- * Everything here goes to stderr, so `nimbus review --json | jq` keeps working
+ * Everything here goes to stderr, so `weigh review --json | jq` keeps working
  * untouched.
  */
 import { Palette } from './render.js';

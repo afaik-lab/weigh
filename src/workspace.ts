@@ -76,7 +76,7 @@ function workspacePath(target: Target, sha: string): string {
 /**
  * Submodules are declared in the tree but not populated by `worktree add`.
  *
- * Nimbus does not initialise them: that means network access and arbitrary
+ * Weigh does not initialise them: that means network access and arbitrary
  * checkout hooks for code it only intends to read. They are reported instead,
  * so a diff that reaches inside one is explained rather than silently reviewed
  * against an empty directory.

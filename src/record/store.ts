@@ -12,7 +12,7 @@ import { StoredReview } from './stored-review.js';
 /**
  * Where reviews are kept, and how one is found again.
  *
- * Under `~/.nimbus` and deliberately not under the cache. `paths.repos()` and
+ * Under `~/.weigh` and deliberately not under the cache. `paths.repos()` and
  * the workspaces beside it are documented as safe to delete at any time —
  * which is true of a clone and false of the record a correction is keyed to.
  */

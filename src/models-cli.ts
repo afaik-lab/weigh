@@ -6,7 +6,7 @@ import { FLOATING, ModelCatalogue, MODELS, resolveModel } from './models.js';
 import { writeOut } from './stdout.js';
 
 /**
- * `nimbus models` — what this account can actually run, from the source.
+ * `weigh models` — what this account can actually run, from the source.
  *
  * Always a fresh fetch rather than a cache read. The command exists to answer
  * "what can I type here", and answering it from a cache that might predate the

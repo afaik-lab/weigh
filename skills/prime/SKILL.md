@@ -1,37 +1,37 @@
 ---
 name: prime
-description: Explore a repository and write down what nimbus should know about it before it reviews a change there — its architecture, its conventions, the invariants that must hold, the files that keep breaking — as claims with cited evidence, through `nimbus context add`. Run again later, it rechecks the claims already held against today's code and proposes fixes. Only when the user asks to prime nimbus on a repository.
+description: Explore a repository and write down what Weigh should know about it before it reviews a change there — its architecture, its conventions, the invariants that must hold, the files that keep breaking — as claims with cited evidence, through `weigh context add`. Run again later, it rechecks the claims already held against today's code and proposes fixes. Only when the user asks to prime Weigh on a repository.
 argument-hint: "[what to focus on, e.g. \"the api package\"]"
 disable-model-invocation: true
-allowed-tools: Bash(nimbus *), Bash(git log *), Bash(git ls-files *), Bash(sort *), Bash(uniq *), Bash(head *), Read, Grep, Glob
+allowed-tools: Bash(weigh *), Bash(git log *), Bash(git ls-files *), Bash(sort *), Bash(uniq *), Bash(head *), Read, Grep, Glob
 ---
 
-# Priming nimbus
+# Priming Weigh
 
-nimbus reviews a change by reading its diff. What it cannot read off a diff is what the
+Weigh reviews a change by reading its diff. What it cannot read off a diff is what the
 repository is *like*: which service owns the tokens, which pattern is deliberate, which
 file everything breaks in. Without that, a review flags a house convention as a defect, or
 misses a broken invariant because nothing said there was one.
 
 This skill explores the repository once and writes those facts down as **claims**. Every
 later review of the repository recalls the claims that bear on its change. You are the
-explorer; nimbus keeps the claims.
+explorer; Weigh keeps the claims.
 
 **What a wrong claim costs.** A claim is durable, and it is shown to every later review of
 the files it matches. A confident claim about code that was refactored away is worse than
 no claim at all. So: fewer claims, each one checked, beats many. When unsure, leave it out.
 
 **The one rule.** Read the repository with Read, Grep, Glob, `git log` and `git ls-files`.
-Talk to nimbus only through the `nimbus` command. Never read or write anything under
-`~/.nimbus` or its memory store. If something you need cannot be done with a nimbus
+Talk to Weigh only through the `weigh` command. Never read or write anything under
+`~/.weigh` or its memory store. If something you need cannot be done with a Weigh
 command, stop and tell the user what is missing.
 
-**Read every reply.** Never redirect, discard or truncate a `nimbus` command's output. Its
+**Read every reply.** Never redirect, discard or truncate a `weigh` command's output. Its
 reply is how you know what was written or removed, and a refusal you did not read is a
 change you will report wrongly.
 
-**Not this skill's job.** Running reviews and recording rulings belong to `/nimbus`. Never
-run `nimbus review`, `nimbus answer`, `context clear`, `memory clear`, or anything with
+**Not this skill's job.** Running reviews and recording rulings belong to `/weigh`. Never
+run `weigh review`, `weigh answer`, `context clear`, `memory clear`, or anything with
 `--yes`. Never edit a file in the repository.
 
 ## Settings
@@ -40,33 +40,34 @@ These come from the plugin's settings. An empty value, or one that still reads l
 `${user_config.…}`, means "not set": leave that flag out.
 
 - Repository: `${user_config.repo}` → explore that path, and pass `--repo <path>` on every
-  `nimbus context` command when set. Otherwise use the working directory.
+  `weigh context` command when set. Otherwise use the working directory.
 - Memory backend: `${user_config.memory_backend}` → pass as `--memory-backend <b>` on every
-  `nimbus` command when set.
+  `weigh` command when set.
 
-## 1. Check nimbus first
+## 1. Check Weigh first
 
 ```bash
-nimbus doctor --json
+weigh doctor --json
 ```
 
-- **`command not found`**: nimbus is not installed. Tell the user to install it from a nimbus
-  checkout with `bun install && bun run build && bun link`. Stop.
-- **`version` is older than 0.5.0**, missing, or `unknown`: tell the user to update nimbus.
+- **`command not found`**: Weigh is not installed. Tell the user to install it with
+  `npm install -g @afaik-lab/weigh`. Stop.
+- **`version` is older than 0.5.0**, missing, or `unknown`: tell the user to update it with
+  `npm install -g @afaik-lab/weigh@latest`.
   Stop.
 - **A memory check is not `ok`**: these are `memory`, `qdrant`, `ollama` and `embedder`,
-  whichever appear. Claims are stored in nimbus's memory, so priming cannot work without
+  whichever appear. Claims are stored in Weigh's memory, so priming cannot work without
   it. Show the check's `detail` and `fix`. Stop.
 - Other checks (`auth`, `linear`, `models`) do not matter here.
 
 ## 2. Refresh what is already known
 
 Code moves on, and a claim about code that was refactored away misleads every review that
-recalls it. So on a re-run, held claims come first. Ask nimbus which are worth reading again:
+recalls it. So on a re-run, held claims come first. Ask Weigh which are worth reading again:
 
 ```bash
-nimbus context list --stale --limit 30 --json                 # the whole repository
-nimbus context list --stale --path <focus> --limit 30 --json   # with a focus
+weigh context list --stale --limit 30 --json                 # the whole repository
+weigh context list --stale --path <focus> --limit 30 --json   # with a focus
 ```
 
 These are the claims whose cited files changed since they last held, or that have no
@@ -103,7 +104,7 @@ Do not write a new claim the repository already holds, even reworded. Before dra
 claim, search for it rather than listing everything:
 
 ```bash
-nimbus context search '<the statement>' --limit 3 --json
+weigh context search '<the statement>' --limit 3 --json
 ```
 
 ## 3. Explore
@@ -168,7 +169,7 @@ Aim for **10 to 25 claims**. Each one:
 - **`confidence`**: how sure the evidence makes you. 0.9 means you read it stated or
   enforced; 0.7 means you saw it consistently in what you read; below 0.6, leave it out.
 
-Leave out provenance: nimbus records the source and the commit itself.
+Leave out provenance: Weigh records the source and the commit itself.
 
 **Rules of the house.** `applies: ["*"]` puts a claim into every review of the repository,
 unsearched. A wrong one misleads every review, so you may not decide it alone. Draft such
@@ -191,7 +192,7 @@ what they agreed to, with their changes.
 Write the agreed **new** claims in one call, as a JSON array on stdin, with `--if-new`:
 
 ```bash
-nimbus context add --if-new --json <<'JSON'
+weigh context add --if-new --json <<'JSON'
 [ { "kind": "…", "statement": "…", "evidence": ["…"] },
   { "kind": "…", "statement": "…", "evidence": ["…"], "applies": ["…"] } ]
 JSON
@@ -216,7 +217,7 @@ Then write the **replacements** (outcome *moved* or *wrong*) in a second call, *
 nothing in its place:
 
 ```bash
-nimbus context add --json <<'JSON'
+weigh context add --json <<'JSON'
 [ { "kind": "…", "statement": "…", "evidence": ["…"] } ]
 JSON
 ```
@@ -224,7 +225,7 @@ JSON
 Then remove the held claims the user agreed to drop or replace, in one call:
 
 ```bash
-nimbus context remove <id> <id> --json
+weigh context remove <id> <id> --json
 ```
 
 Write first, then remove, so a failure never leaves the repository knowing less than it did.
@@ -236,7 +237,7 @@ claims it names as removed are gone: tell the user, and retry only the ones not 
 Last, confirm the stale claims that hold, in one call:
 
 ```bash
-nimbus context confirm <id> <id> --json
+weigh context confirm <id> <id> --json
 ```
 
 `confirm` refuses a claim whose cited files have uncommitted changes, because the stamp names
@@ -249,7 +250,7 @@ Tell the user what was written, each as `#n · id · statement`, and what was re
 ## 6. Show what reaches a review
 
 ```bash
-nimbus context recall --json
+weigh context recall --json
 ```
 
 This runs the retrieval a review of the current branch would run, without a model call,
@@ -262,38 +263,38 @@ always does.
 If the user says a claim is wrong, now or later, remove it by its id:
 
 ```bash
-nimbus context remove <id> --json
+weigh context remove <id> --json
 ```
 
-When the id is not in this conversation, `nimbus context search '<words from the claim>'
+When the id is not in this conversation, `weigh context search '<words from the claim>'
 --json` finds it. Remove only
 the claims the user named. If they want a corrected version, write it as a new claim first,
 then remove the old one.
 
 ## Example
 
-User: `/nimbus:prime the api package`
+User: `/weigh:prime the api package`
 
-1. `nimbus doctor --json`: version 0.5.0, memory ok. `nimbus context list --stale --path
+1. `weigh doctor --json`: version 0.5.0, memory ok. `weigh context list --stale --path
    apps/api --limit 30 --json`: `checked` 0, a first run.
 2. Read README, `apps/api/package.json`, the auth module, three controllers, the error
    filter; Grep for `throw new HttpException` (41 hits in 17 files, none returning errors);
    `git log` churn puts `apps/api/src/billing/invoice.service.ts` first.
 3. Show 14 claims and 1 proposed house rule. The user drops #6 and agrees to the house rule.
-4. `nimbus context add --if-new --json` with 13 claims and the house rule: 12 written, 1
+4. `weigh context add --if-new --json` with 13 claims and the house rule: 12 written, 1
    skipped as `similar` to a held claim. The user keeps the held one. Report the ids.
-5. `nimbus context recall --json`: 5 of the new claims reach the current branch.
+5. `weigh context recall --json`: 5 of the new claims reach the current branch.
 
 Three months later, the same command again:
 
-1. `nimbus doctor --json`, then `nimbus context list --stale --path apps/api --limit 30
+1. `weigh doctor --json`, then `weigh context list --stale --path apps/api --limit 30
    --json`: `checked` 14, `matched` 5.
 2. Re-read those 5. The error filter moved to `apps/api/src/common/`: one claim **moved**.
    Errors are now returned as `Result` in the billing module: one claim **wrong**. 3 hold.
 3. Explore what changed, and find 3 new claims, each searched for first.
 4. Show the 2 changes with a replacement for each, 3 that hold, and the 3 new claims. The
    user agrees.
-5. `nimbus context add --if-new --json` with the 3 new claims, `nimbus context add --json`
-   with the 2 replacements, `nimbus context remove <id> <id> --json`, then
-   `nimbus context confirm <id> <id> <id> --json`.
-6. `nimbus context recall --json`.
+5. `weigh context add --if-new --json` with the 3 new claims, `weigh context add --json`
+   with the 2 replacements, `weigh context remove <id> <id> --json`, then
+   `weigh context confirm <id> <id> <id> --json`.
+6. `weigh context recall --json`.

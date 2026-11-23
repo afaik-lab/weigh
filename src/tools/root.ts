@@ -36,7 +36,7 @@ export interface PathRecorder {
  * Both halves used to be reported from inside the tool implementations,
  * because the alternative at the time was reading the SDK's item stream
  * alongside its text stream — which consumes the same response body twice, and
- * on some provider paths left one consumer waiting forever. nimbus no longer
+ * on some provider paths left one consumer waiting forever. Weigh no longer
  * implements the tools, and the arrangement that replaced them is better than
  * the one it worked around: a `PreToolUse` hook sees every call, to every
  * tool, before any of them runs.
@@ -77,7 +77,7 @@ function contains(parent: string, child: string): boolean {
  *
  * Relative paths are taken as relative to the root, not to the process's
  * working directory — the model is told it is looking at a repository, and
- * `src/index.ts` must mean the same thing wherever nimbus was launched from.
+ * `src/index.ts` must mean the same thing wherever Weigh was launched from.
  */
 export function confine(root: string, path?: string): Confined {
   const realRoot = realExistingPrefix(resolve(root));

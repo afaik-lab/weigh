@@ -27,9 +27,9 @@ export interface CorrectionCommandOptions {
 }
 
 /**
- * `nimbus corrections list` — what people have ruled, and what it does.
+ * `weigh corrections list` — what people have ruled, and what it does.
  *
- * Here for the same reason `nimbus context list` is: a record nobody can read
+ * Here for the same reason `weigh context list` is: a record nobody can read
  * back is a liability rather than an asset, and these records silence findings.
  * Anyone surprised by a finding that did not appear needs one command that
  * says why, without opening a JSON file.
@@ -82,7 +82,7 @@ function render(
   if (everything.length === 0) {
     return [
       'Nobody has ruled on a finding in this repository yet.',
-      `  nimbus answer "${FollowUp.example()}"`,
+      `  weigh answer "${FollowUp.example()}"`,
     ].join('\n');
   }
   if (shown.length === 0) {
@@ -96,16 +96,16 @@ function render(
   const tail =
     !options.all && everything.length > inForce.length
       ? [
-          `${everything.length - inForce.length} other ruling(s) were superseded or belong to another branch — nimbus corrections list --all`,
+          `${everything.length - inForce.length} other ruling(s) were superseded or belong to another branch — weigh corrections list --all`,
         ]
       : [];
   return [head, '', ...lines, ...tail].join('\n');
 }
 
 /**
- * `nimbus corrections promote` — teach what the ledger already knows.
+ * `weigh corrections promote` — teach what the ledger already knows.
  *
- * `nimbus answer` promotes as it records, so this is the repair path, and it
+ * `weigh answer` promotes as it records, so this is the repair path, and it
  * exists because the common case is a machine with no backend configured: every
  * ruling made before one appears teaches nothing, and the ledger is the only
  * record that they were ever meant to. Run once after configuring a store and
@@ -173,7 +173,7 @@ async function promote(
   if (!promotion.enabled) {
     process.stderr.write(
       `Cannot promote — memory is off: ${promotion.reason ?? 'no backend'}.\n` +
-        'The rulings are safe in the ledger. See what they would teach: nimbus corrections promote --dry-run\n',
+        'The rulings are safe in the ledger. See what they would teach: weigh corrections promote --dry-run\n',
     );
     return 1;
   }

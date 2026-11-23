@@ -283,7 +283,7 @@ export class Claim {
 
   metadata(): ClaimMetadata {
     return {
-      nimbus: 'claim',
+      weigh: 'claim',
       kind: this.kind,
       statement: this.statement,
       evidence: [...this.evidence],
@@ -311,7 +311,7 @@ export class Claim {
     };
   }
 
-  /** One claim as `nimbus context` prints it. */
+  /** One claim as `weigh context` prints it. */
   describe(): string {
     const meta = [
       this.id ? `id ${this.id}` : null,

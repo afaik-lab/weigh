@@ -183,7 +183,7 @@ export class Promotion {
     if (!this._knowledge.enabled) {
       this._onWarn?.(
         `${claims.length} ruling(s) teach something, but memory is off — ${this.reason ?? 'no backend'}. ` +
-          'They stay in the ledger; run `nimbus corrections promote` once a backend is configured.',
+          'They stay in the ledger; run `weigh corrections promote` once a backend is configured.',
       );
       return [];
     }

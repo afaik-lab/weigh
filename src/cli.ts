@@ -3,12 +3,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// nimbus runs against *other* people's repositories, so it must not take
+// Weigh runs against *other* people's repositories, so it must not take
 // configuration from the directory it is pointed at. Node never auto-loads a
 // `.env`, which is the main reason the published artifact targets node rather
 // than bun: under bun the reviewed repo's `.env` is read before any of our code
 // runs, and had to be suppressed with `--env-file=/dev/null` in this shebang.
-// Credentials come from the environment, or from ~/.nimbus/.env. The `dev` and
+// Credentials come from the environment, or from ~/.weigh/.env. The `dev` and
 // `start` scripts keep the bun flag so running from source behaves the same.
 //
 // Must be first: quiet.js silences a dependency's stdout banner, and only works
@@ -150,18 +150,18 @@ try {
 // ── Help ────────────────────────────────────────────────────────────
 
 if (values.help) {
-  console.log(`Usage: nimbus [options] [prompt]
-       nimbus review [--base <ref>] [--head <ref>] [--uncommitted] [--refute] [--dry-run]
-       nimbus show [<review>] --json
-       nimbus answer "#3 is intentional, <why>" [--review <id>] [--no-promote]
-       nimbus corrections list [--all]
-       nimbus corrections promote [--dry-run]
-       nimbus memory <status|list|search|clear> [options]
-       nimbus sessions <list|prune> [options]
-       nimbus context <add|list|search|recall|remove|confirm|clear> [options]
-       nimbus config <list|get|set|path> [key] [value]
-       nimbus models
-       nimbus doctor
+  console.log(`Usage: weigh [options] [prompt]
+       weigh review [--base <ref>] [--head <ref>] [--uncommitted] [--refute] [--dry-run]
+       weigh show [<review>] --json
+       weigh answer "#3 is intentional, <why>" [--review <id>] [--no-promote]
+       weigh corrections list [--all]
+       weigh corrections promote [--dry-run]
+       weigh memory <status|list|search|clear> [options]
+       weigh sessions <list|prune> [options]
+       weigh context <add|list|search|recall|remove|confirm|clear> [options]
+       weigh config <list|get|set|path> [key] [value]
+       weigh models
+       weigh doctor
 
 Options:
   -p, --prompt <text>       Ask the read-only reviewer a question about the repository
@@ -196,12 +196,12 @@ Options:
   -h, --help                Show this help message
 
 Stored reviews:
-  nimbus show prints a review a run already wrote, as the same JSON
+  weigh show prints a review a run already wrote, as the same JSON
   review --json printed: by id or path, or the last review of this branch.
   Nothing is re-run. JSON only for now, so --json is required.
 
 Corrections:
-  nimbus answer rules on findings a review printed, against their fingerprints.
+  weigh answer rules on findings a review printed, against their fingerprints.
   Nothing is re-reviewed and no model is called. Quote the message: a shell reads
   an unquoted #3 as the start of a comment. A later review of the same code reads
   the ruling back: the two that concede the defect stop it being reported here,
@@ -212,9 +212,9 @@ Corrections:
                             review of this branch)
       --no-promote          Record the ruling and teach nothing from it — for a
                             reason true of this branch only
-      --all                 For nimbus corrections list: every ruling ever made,
+      --all                 For weigh corrections list: every ruling ever made,
                             not only the ones in force on this branch
-      --dry-run             For nimbus corrections promote: print what each
+      --dry-run             For weigh corrections promote: print what each
                             ruling would teach and write nothing (needs no
                             backend)
 
@@ -229,16 +229,16 @@ Memory options:
       --no-memory           Skip recall and capture for this run
       --memory-backend <b>  "platform" (hosted Mem0) or "oss" (self-hosted)
       --session <id>        Scope a memory command to one session
-      --repo <path>         For nimbus context: which repository the claims are
+      --repo <path>         For weigh context: which repository the claims are
                             about (default: the working directory)
       --limit <n>           Maximum items to list or search
-                            For nimbus context recall, --base and --uncommitted
+                            For weigh context recall, --base and --uncommitted
                             choose the change the claims are recalled against
-      --stale               For nimbus context list: only claims whose cited
+      --stale               For weigh context list: only claims whose cited
                             files changed since they last held
-      --path <prefix>       For nimbus context list: only claims about this part
+      --path <prefix>       For weigh context list: only claims about this part
                             of the repository (relative to its root)
-      --if-new              For nimbus context add: skip a claim the repository
+      --if-new              For weigh context add: skip a claim the repository
                             already holds, and hold back one that reads closely
                             like a held claim (knowledge.similar)
   -y, --yes                 Confirm a destructive command
@@ -248,7 +248,7 @@ Session options:
 
 Models:
 ${describeModels()}
-  Any Claude model id is accepted in full. Run "nimbus models" to refresh
+  Any Claude model id is accepted in full. Run "weigh models" to refresh
   this list from your Claude Code install.
 
 Prompt sources (in priority order):
@@ -257,32 +257,32 @@ Prompt sources (in priority order):
   3. Piped stdin (when stdin is not a TTY)
 
 Examples:
-  nimbus "List all TypeScript files"
-  echo "Summarize README.md" | nimbus
-  nimbus --json -p "Search for TODO comments" | jq .
-  nimbus --resume .sessions/2026-01-01T00-00-00-000Z.jsonl -p "And the tests?"
-  nimbus memory status
-  nimbus memory search "deployment preferences"
-  nimbus memory clear --session 2026-01-01T00-00-00-000Z --yes
-  nimbus sessions list --limit 10
-  nimbus sessions prune --keep 50 --yes
-  nimbus context list
-  echo '{"kind":"convention","statement":"...","evidence":["src/a.ts"]}' | nimbus context add
-  nimbus context recall --base main
-  nimbus context remove 3f2a9c1e-…   (an id from context list)
-  nimbus context list --stale --path apps/api --limit 30
-  nimbus context add --if-new < claims.json
-  nimbus show --json | jq '.findings[] | .title'
-  nimbus answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
-  nimbus answer "#1 is incorrect, the guard is at src/cart.ts:40"
-  nimbus corrections list
-  nimbus corrections promote --dry-run
+  weigh "List all TypeScript files"
+  echo "Summarize README.md" | weigh
+  weigh --json -p "Search for TODO comments" | jq .
+  weigh --resume .sessions/2026-01-01T00-00-00-000Z.jsonl -p "And the tests?"
+  weigh memory status
+  weigh memory search "deployment preferences"
+  weigh memory clear --session 2026-01-01T00-00-00-000Z --yes
+  weigh sessions list --limit 10
+  weigh sessions prune --keep 50 --yes
+  weigh context list
+  echo '{"kind":"convention","statement":"...","evidence":["src/a.ts"]}' | weigh context add
+  weigh context recall --base main
+  weigh context remove 3f2a9c1e-…   (an id from context list)
+  weigh context list --stale --path apps/api --limit 30
+  weigh context add --if-new < claims.json
+  weigh show --json | jq '.findings[] | .title'
+  weigh answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
+  weigh answer "#1 is incorrect, the guard is at src/cart.ts:40"
+  weigh corrections list
+  weigh corrections promote --dry-run
 `);
   process.exit(0);
 }
 
 /**
- * The configuration a command runs under, with the shared `.nimbus.json` of
+ * The configuration a command runs under, with the shared `.weigh.json` of
  * the repository it is about — `--repo`, else the working directory — and the
  * flags applied on top. Outside a repository there is no shared file.
  */
@@ -307,7 +307,7 @@ function applyOverrides(config: ReturnType<typeof loadConfig>) {
 }
 
 // ── Memory subcommand ───────────────────────────────────────────────
-// `nimbus memory <verb>` only wins when a known verb follows, so an ordinary
+// `weigh memory <verb>` only wins when a known verb follows, so an ordinary
 // prompt that happens to start with the word "memory" still runs as a prompt.
 
 const isMemoryCommand = positionals[0] === 'memory' && isMemoryVerb(positionals[1]);
@@ -360,13 +360,13 @@ if (isContextCommand) {
   }
 }
 
-// `nimbus answer "#3 is intentional"` — a ruling on the last review, not a new
+// `weigh answer "#3 is intentional"` — a ruling on the last review, not a new
 // one. Its own verb, and not a message after `review`, because which command
 // runs must not depend on what the message says. Two ways that went wrong: the
 // shell reads an unquoted `#3` as the start of a comment, so
-// `nimbus answer #3 is intentional` becomes `nimbus answer` and refuses for
-// free, where `nimbus review #3 is intentional` became a bare `nimbus review`
-// and spent minutes and dollars re-reviewing the branch; and `nimbus review
+// `weigh answer #3 is intentional` becomes `weigh answer` and refuses for
+// free, where `weigh review #3 is intentional` became a bare `weigh review`
+// and spent minutes and dollars re-reviewing the branch; and `weigh review
 // main`, which people type, was answered with a complaint about findings.
 if (positionals[0] === 'answer') {
   try {
@@ -411,7 +411,7 @@ if (positionals[0] === 'review') {
   if (positionals.length > 1) {
     reportError(
       new Error(
-        `nimbus review takes no message. To rule on a finding: nimbus answer "${FollowUp.example()}".\n` +
+        `weigh review takes no message. To rule on a finding: weigh answer "${FollowUp.example()}".\n` +
           'To review against another ref, pass it as --base.',
       ),
     );
@@ -458,12 +458,12 @@ if (positionals[0] === 'review') {
   }
 }
 
-// `nimbus show <review>` — a stored review, printed. Its own verb for the
+// `weigh show <review>` — a stored review, printed. Its own verb for the
 // reason `answer` is: which command runs must not depend on what follows it,
-// and before this, `nimbus show` was a prompt and called the model.
+// and before this, `weigh show` was a prompt and called the model.
 if (positionals[0] === 'show') {
   if (positionals.length > 2) {
-    reportError(new Error('nimbus show takes one review: its id, or the path of its record.'));
+    reportError(new Error('weigh show takes one review: its id, or the path of its record.'));
   }
   try {
     await exitAfterFlush(
@@ -552,7 +552,7 @@ if (!prompt) {
 // ── Load config and apply overrides ─────────────────────────────────
 
 let config;
-// Resolved before the first model call: pointing nimbus at something that is
+// Resolved before the first model call: pointing Weigh at something that is
 // not a repository should cost nothing and say so immediately.
 let target: Target;
 try {
@@ -669,7 +669,7 @@ try {
   if (sessionPath) saveMessage(sessionPath, { role: 'assistant', content: result.text });
 
   // The NDJSON stream and a long text answer both routinely exceed a pipe
-  // buffer, and `nimbus --json | jq` is how this is meant to be used.
+  // buffer, and `weigh --json | jq` is how this is meant to be used.
   await exitAfterFlush(0);
 } catch (err: any) {
   reportError(err);

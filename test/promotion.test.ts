@@ -159,7 +159,7 @@ describe('writing what a ruling teaches', () => {
     // The whole point of going through `Knowledge`: left to itself the backend
     // runs a model over what it is given and keeps its own paraphrase.
     expect(writes.every((one) => one.options?.infer === false)).toBe(true);
-    expect(writes[0]!.options?.metadata).toMatchObject({ nimbus: 'claim', kind: 'convention', source: 'correction' });
+    expect(writes[0]!.options?.metadata).toMatchObject({ weigh: 'claim', kind: 'convention', source: 'correction' });
   });
 
   test('a store that is off costs the loop its compounding and nothing else', async () => {
@@ -192,7 +192,7 @@ describe('writing what a ruling teaches', () => {
     expect(promotion.enabled).toBe(false);
     expect(warnings[0]).toContain('MEM0_API_KEY is not set');
     // Says where the rulings still are, and what to run when a backend exists.
-    expect(warnings[0]).toContain('nimbus corrections promote');
+    expect(warnings[0]).toContain('weigh corrections promote');
   });
 
   test('two rulings in one batch with the same reason are written once', async () => {
@@ -256,7 +256,7 @@ describe('promoting a ledger that was never taught', () => {
       id: statement,
       memory: `convention: ${statement}`,
       metadata: {
-        nimbus: 'claim',
+        weigh: 'claim',
         kind: 'convention',
         statement,
         evidence: [`${PATH}:3`],

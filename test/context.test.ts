@@ -15,7 +15,7 @@ import { createWorkspace } from '../src/workspace.js';
 
 const temps: string[] = [];
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nimbus-ctx-'));
+  const dir = mkdtempSync(join(tmpdir(), 'weigh-ctx-'));
   temps.push(dir);
   return dir;
 }

@@ -26,7 +26,7 @@ const FILE = ['export function total(items: Item[]): number {', '  let sum = 0;'
 
 const temps: string[] = [];
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nimbus-record-'));
+  const dir = mkdtempSync(join(tmpdir(), 'weigh-record-'));
   temps.push(dir);
   return dir;
 }

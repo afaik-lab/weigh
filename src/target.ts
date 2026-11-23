@@ -10,7 +10,7 @@ import { basename, resolve } from 'path';
 /**
  * The repository under review, resolved once per run.
  *
- * Every path nimbus touches is anchored here rather than to the process's
+ * Every path Weigh touches is anchored here rather than to the process's
  * working directory. The two are usually the same, but not when the agent is
  * pointed at a checkout it did not start in — `--repo`, or the disposable
  * worktrees the workspace manager creates — and a reviewer that quietly reads

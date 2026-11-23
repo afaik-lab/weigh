@@ -1,12 +1,12 @@
 {
-  "name": "nimbus",
+  "name": "weigh",
   "version": "0.5.0",
-  "description": "Drive nimbus from Claude Code: prime a repository with what a review should know, teach it one fact at a time, run a review, read it back, rule on a finding, run it again.",
+  "description": "Drive Weigh from Claude Code: prime a repository with what a review should know, teach it one fact at a time, run a review, read it back, rule on a finding, run it again.",
   "author": {
     "name": "Ricardo Lopes"
   },
   "license": "MPL-2.0",
-  "keywords": ["code-review", "nimbus"],
+  "keywords": ["code-review", "weigh"],
   "userConfig": {
     "repo": {
       "type": "string",
@@ -16,14 +16,14 @@
     },
     "user": {
       "type": "string",
-      "title": "Your nimbus identity",
-      "description": "The name your rulings are recorded under (nimbus -u). Leave empty for $USER.",
+      "title": "Your Weigh identity",
+      "description": "The name your rulings are recorded under (weigh -u). Leave empty for $USER.",
       "default": ""
     },
     "memory_backend": {
       "type": "string",
       "title": "Memory backend",
-      "description": "Where reviews recall repository context from: platform (hosted Mem0) or oss (self-hosted). Leave empty for nimbus's own config.",
+      "description": "Where reviews recall repository context from: platform (hosted Mem0) or oss (self-hosted). Leave empty for Weigh's own config.",
       "default": ""
     }
   }

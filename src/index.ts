@@ -5,7 +5,7 @@
 /**
  * Library entry point.
  *
- *   import { loadConfig, runAgent } from 'nimbus';
+ *   import { loadConfig, runAgent } from '@afaik-lab/weigh';
  *
  *   const config = loadConfig({ maxSteps: 10 });
  *   const { text } = await runAgent(config, 'What is in this repo?');
@@ -13,8 +13,8 @@
 export { runAgent, runAgentWithRetry } from './agent.js';
 export type { AgentEvent, ChatMessage } from './agent.js';
 export { loadConfig } from './config.js';
-export { paths, nimbusHome, ensureDir } from './paths.js';
-export { loadNimbusEnv, parseEnvFile, loadConfigDetailed } from './config.js';
+export { paths, weighHome, ensureDir } from './paths.js';
+export { loadWeighEnv, parseEnvFile, loadConfigDetailed } from './config.js';
 export type { LoadResult } from './config.js';
 export { SETTINGS, OWNED_ENV_KEYS, isOwnedEnvKey } from './settings.js';
 export type { Setting } from './settings.js';

@@ -26,7 +26,7 @@ export interface ConfirmAt {
  * one place validation lives.
  *
  * Nothing here degrades quietly. `recall` swallows a failed read because a
- * review is still worth running without memory; `nimbus context` is *about* the
+ * review is still worth running without memory; `weigh context` is *about* the
  * store, so a backend that is down has to say so rather than print an empty
  * list that reads as "nothing is remembered".
  */

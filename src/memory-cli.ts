@@ -21,7 +21,7 @@ export interface MemoryCommandOptions {
 }
 
 /**
- * `nimbus memory <verb>` — inspect and prune what the agent has remembered.
+ * `weigh memory <verb>` — inspect and prune what the agent has remembered.
  * Long-term memory you cannot read or clear is a liability, so this is part of
  * the integration rather than an afterthought.
  */
@@ -80,7 +80,7 @@ export async function runMemoryCommand(
     case 'search': {
       const query = args.join(' ').trim();
       if (!query) {
-        process.stderr.write('Error: nimbus memory search needs a query.\n');
+        process.stderr.write('Error: weigh memory search needs a query.\n');
         return 1;
       }
       const records = await store.search(query, scope, {
@@ -96,7 +96,7 @@ export async function runMemoryCommand(
         const target = options.session ? `session ${options.session}` : `user ${scope.userId}`;
         process.stderr.write(
           `Refusing to clear memories for ${target} without --yes.\n` +
-            `Review them first with: nimbus memory list${options.session ? ` --session ${options.session}` : ''}\n`,
+            `Review them first with: weigh memory list${options.session ? ` --session ${options.session}` : ''}\n`,
         );
         return 1;
       }

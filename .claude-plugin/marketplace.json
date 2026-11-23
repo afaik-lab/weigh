@@ -1,14 +1,14 @@
 {
-  "name": "nimbus-agent",
-  "description": "nimbus, the read-only code review agent, and the Claude Code skills that drive it.",
+  "name": "afaik-lab",
+  "description": "Weigh, the read-only code review agent, and the Claude Code skills that drive it.",
   "owner": {
     "name": "Ricardo Lopes"
   },
   "plugins": [
     {
-      "name": "nimbus",
+      "name": "weigh",
       "source": "./",
-      "description": "Prime a repository with what a review should know, add one fact at a time, run a nimbus review, read it back, and rule on its findings in plain words."
+      "description": "Prime a repository with what a review should know, add one fact at a time, run a Weigh review, read it back, and rule on its findings in plain words."
     }
   ]
 }

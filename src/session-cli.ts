@@ -20,8 +20,8 @@ export interface SessionCommandOptions {
 }
 
 /**
- * `nimbus sessions <verb>` — inspect and prune local transcripts.
- * The memory-side counterpart is `nimbus memory <verb>`; the two are separate
+ * `weigh sessions <verb>` — inspect and prune local transcripts.
+ * The memory-side counterpart is `weigh memory <verb>`; the two are separate
  * stores and are pruned separately.
  */
 export async function runSessionCommand(
@@ -50,7 +50,7 @@ export async function runSessionCommand(
   const keep = options.keep ?? config.sessionRetention;
   if (!keep || keep <= 0) {
     process.stderr.write(
-      'Nothing to prune: pass --keep <n>, or run `nimbus config set sessionRetention <n>`.\n' +
+      'Nothing to prune: pass --keep <n>, or run `weigh config set sessionRetention <n>`.\n' +
         'Both mean "keep the newest n transcripts"; without one, every session is kept.\n',
     );
     return 1;

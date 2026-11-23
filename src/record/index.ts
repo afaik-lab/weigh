@@ -10,7 +10,7 @@
  * to compare this run against the last one, a correction has to name a finding
  * from a review someone has already read, and a standalone refute has to rule
  * on findings nobody is re-deriving. So a review is written down, and this is
- * the only part of nimbus that knows where and in what shape.
+ * the only part of Weigh that knows where and in what shape.
  *
  * The stored shape *is* the `--json` shape, with an id and a timestamp. Two
  * serialisations of one review would drift, and the drift would be invisible

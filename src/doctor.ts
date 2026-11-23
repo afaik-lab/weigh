@@ -46,13 +46,13 @@ async function sh(cmd: string[]): Promise<{ ok: boolean; out: string }> {
  */
 export function versionCheck(version: string): Check {
   return version === UNKNOWN_VERSION
-    ? { name: 'nimbus', status: 'fail', detail: 'version unknown — package.json could not be read',
-        fix: 'reinstall nimbus: bun install && bun run build && bun link' }
-    : { name: 'nimbus', status: 'ok', detail: version };
+    ? { name: 'weigh', status: 'fail', detail: 'version unknown — package.json could not be read',
+        fix: 'reinstall Weigh: npm install -g @afaik-lab/weigh' }
+    : { name: 'weigh', status: 'ok', detail: version };
 }
 
 /**
- * `nimbus doctor` — turns "it doesn't work" into a list of things to fix.
+ * `weigh doctor` — turns "it doesn't work" into a list of things to fix.
  *
  * For a distributed tool this is the difference between a user diagnosing their
  * own setup and filing an issue. Every check names the fix, and nothing here
@@ -71,7 +71,7 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
   checks.push(
     warnings.length
       ? { name: 'config', status: 'warn', detail: `${warnings.length} warning(s): ${warnings[0]}`,
-          fix: 'nimbus config list' }
+          fix: 'weigh config list' }
       : { name: 'config', status: 'ok', detail: existsSync(paths.config()) ? paths.config() : 'defaults only' },
   );
 
@@ -81,7 +81,7 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
     ensureDir(paths.workspaces());
     checks.push({ name: 'paths', status: 'ok', detail: `${paths.home()} · cache ${paths.cache()}` });
   } catch (err: any) {
-    checks.push({ name: 'paths', status: 'fail', detail: err.message, fix: 'set NIMBUS_HOME to a writable directory' });
+    checks.push({ name: 'paths', status: 'fail', detail: err.message, fix: 'set WEIGH_HOME to a writable directory' });
   }
 
   // ── Model access ──────────────────────────────────────────────────
@@ -120,22 +120,22 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
   checks.push(
     catalogue.empty
       ? { name: 'models', status: 'warn', detail: 'never fetched — short names resolve from the built-in list',
-          fix: 'nimbus models' }
+          fix: 'weigh models' }
       : isStale(catalogue)
         ? { name: 'models', status: 'warn', detail: `${catalogue.rows.length} model(s), last fetched ${days}d ago`,
-            fix: 'nimbus models' }
+            fix: 'weigh models' }
         : { name: 'models', status: 'ok', detail: `${catalogue.rows.length} model(s) · ${config.model}` },
   );
 
   // ── Memory ────────────────────────────────────────────────────────
   if (!config.memory.enabled) {
-    checks.push({ name: 'memory', status: 'warn', detail: 'disabled', fix: 'unset NIMBUS_MEMORY=0 to enable' });
+    checks.push({ name: 'memory', status: 'warn', detail: 'disabled', fix: 'unset WEIGH_MEMORY=0 to enable' });
   } else if (config.memory.backend === 'platform') {
     checks.push(
       config.memory.platform.apiKey
         ? { name: 'memory', status: 'ok', detail: 'hosted Mem0, key present' }
         : { name: 'memory', status: 'fail', detail: 'platform backend without MEM0_API_KEY',
-            fix: 'set MEM0_API_KEY, or NIMBUS_MEMORY_BACKEND=oss' },
+            fix: 'set MEM0_API_KEY, or WEIGH_MEMORY_BACKEND=oss' },
     );
   } else {
     const { qdrantUrl, ollamaUrl, embeddingProvider, embeddingModel } = config.memory.oss;
@@ -162,7 +162,7 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
       );
     } else if (!config.memory.oss.openAiApiKey) {
       checks.push({ name: 'embedder', status: 'fail', detail: 'openai embedder without OPENAI_API_KEY',
-        fix: 'set OPENAI_API_KEY, or NIMBUS_EMBEDDER=ollama' });
+        fix: 'set OPENAI_API_KEY, or WEIGH_EMBEDDER=ollama' });
     }
   }
 

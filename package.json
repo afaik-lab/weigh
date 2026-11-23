@@ -1,12 +1,27 @@
 {
-  "name": "nimbus",
+  "name": "@afaik-lab/weigh",
   "version": "0.5.0",
   "type": "module",
-  "private": true,
   "description": "Headless code-review agent built on the Claude Agent SDK",
   "license": "MPL-2.0",
+  "author": "Ricardo Lopes",
+  "homepage": "https://weigh.sh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/afaik-lab/weigh.git"
+  },
+  "bugs": {
+    "url": "https://github.com/afaik-lab/weigh/issues"
+  },
+  "keywords": [
+    "code-review",
+    "claude",
+    "agent",
+    "claude-code",
+    "review"
+  ],
   "bin": {
-    "nimbus": "dist/cli.js"
+    "weigh": "dist/cli.js"
   },
   "main": "dist/index.js",
   "exports": {
@@ -19,7 +34,7 @@
     "start": "bun --env-file=/dev/null src/cli.ts",
     "dev": "bun --env-file=/dev/null --watch src/cli.ts",
     "build": "tsc -p tsconfig.build.json && chmod +x dist/cli.js",
-    "nimbus": "node dist/cli.js",
+    "weigh": "node dist/cli.js",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "bun run typecheck && bun run build"
@@ -42,9 +57,13 @@
   "files": [
     "dist",
     "README.md",
-    ".env.example"
+    ".env.example",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

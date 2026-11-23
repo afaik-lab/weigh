@@ -1,25 +1,25 @@
 ---
-name: nimbus
-description: Run a nimbus code review of the current branch, read its findings back, and record the user's rulings on them ("#2 is intentional, we validate at the edge") through `nimbus answer`. Use when the user asks nimbus to review a branch or change, asks what a nimbus review found, or answers, disputes, accepts or dismisses a nimbus finding.
+name: weigh
+description: Run a Weigh code review of the current branch, read its findings back, and record the user's rulings on them ("#2 is intentional, we validate at the edge") through `weigh answer`. Use when the user asks Weigh to review a branch or change, asks what a Weigh review found, or answers, disputes, accepts or dismisses a Weigh finding.
 argument-hint: "[review | what you want to say about a finding]"
-allowed-tools: Bash(nimbus *)
+allowed-tools: Bash(weigh *)
 ---
 
-# Driving nimbus
+# Driving Weigh
 
-nimbus is a read-only code review agent with its own CLI. This skill runs it and records
-what the user says about its findings. You are the hands; nimbus keeps the record.
+Weigh is a read-only code review agent with its own CLI. This skill runs it and records
+what the user says about its findings. You are the hands; Weigh keeps the record.
 
-**The one rule.** Talk to nimbus only through the `nimbus` command. Never read or write
-anything under `~/.nimbus`, its ledger files, or its memory store, even to "just check".
-If something you need cannot be done with a nimbus command, stop and tell the user what is
+**The one rule.** Talk to Weigh only through the `weigh` command. Never read or write
+anything under `~/.weigh`, its ledger files, or its memory store, even to "just check".
+If something you need cannot be done with a Weigh command, stop and tell the user what is
 missing. Do not work around it.
 
-**Not this skill's job.** Writing repository claims (`nimbus context add`) belongs to
-`/nimbus:prime` (a whole repository) and `/nimbus:claim` (one fact). Never run
-`nimbus context add`, `context remove`, `context clear`, `memory clear`, or anything with
+**Not this skill's job.** Writing repository claims (`weigh context add`) belongs to
+`/weigh:prime` (a whole repository) and `/weigh:claim` (one fact). Never run
+`weigh context add`, `context remove`, `context clear`, `memory clear`, or anything with
 `--yes`. If the user tells you something about the repository that is not a ruling on a
-finding ("nimbus should know refunds go through RefundService"), hand it to `/nimbus:claim`.
+finding ("weigh should know refunds go through RefundService"), hand it to `/weigh:claim`.
 
 ## Settings
 
@@ -27,26 +27,26 @@ These come from the plugin's settings. An empty value, or one that still reads l
 `${user_config.…}`, means "not set": leave that flag out.
 
 - Repository: `${user_config.repo}` → pass as `--repo <path>` on every command when set.
-  Otherwise nimbus uses the working directory.
+  Otherwise Weigh uses the working directory.
 - Identity: `${user_config.user}` → pass as `-u <name>` on `review` and `answer` when set.
 - Memory backend: `${user_config.memory_backend}` → pass as `--memory-backend <b>` on
   `review` and `answer` when set.
 
-## 1. Check nimbus first
+## 1. Check Weigh first
 
 Run this once per session, before anything else:
 
 ```bash
-nimbus doctor --json
+weigh doctor --json
 ```
 
-- **`command not found`**: nimbus is not installed. Tell the user to install it from a nimbus
-  checkout with `bun install && bun run build && bun link` (and to put `~/.bun/bin` on `PATH`
-  if `nimbus` is still not found). Stop.
+- **`command not found`**: Weigh is not installed. Tell the user to install it with
+  `npm install -g @afaik-lab/weigh`. If `weigh` is still not found after that, npm's global
+  `bin` directory (`$(npm prefix -g)/bin`) is not on `PATH`. Stop.
 - **`version` is older than 0.5.0** (or the field is missing): the CLI is older than this
-  skill. Tell the user to update nimbus. Stop.
-- **`version` is `unknown`**: nimbus could not read its own version, so it cannot be
-  checked. Show the `nimbus` check's `fix` and stop.
+  skill. Tell the user to update it with `npm install -g @afaik-lab/weigh@latest`. Stop.
+- **`version` is `unknown`**: Weigh could not read its own version, so it cannot be
+  checked. Show the `weigh` check's `fix` and stop.
 - **A check with `"status": "fail"`**: show its `detail` and `fix`. An `auth` failure blocks a
   review; others may not. Say which, and stop only if the review cannot run.
 - Warnings (`memory`, `linear`, `models`) do not block anything. Mention them only if asked.
@@ -54,7 +54,7 @@ nimbus doctor --json
 ## 2. Run a review
 
 ```bash
-nimbus review --json --no-progress [--base <ref>] [--refute]
+weigh review --json --no-progress [--base <ref>] [--refute]
 ```
 
 - A review takes minutes, sometimes more than ten. Run it with the longest timeout the Bash
@@ -71,7 +71,7 @@ What stdout holds, one JSON object:
   unless the message says what to change.
 - **`{"unchanged": {"review": …, "headSha": …}}`**: nothing changed since the last review.
   Its findings still stand. Say so, do not re-run, and read that review with
-  `nimbus show <review> --json` (section 3) if the user wants its findings.
+  `weigh show <review> --json` (section 3) if the user wants its findings.
 - **A review record**, with:
   - `id`: the review's name. Keep it — every `answer` about this review passes it.
   - `verdict.level`: `approve`, `needs_work` or `block`.
@@ -86,16 +86,16 @@ What stdout holds, one JSON object:
     lists the fingerprints reported for the first time.
 
 Show the user: the verdict, then each finding as `#n · severity · title · path:line`,
-then anything suppressed and anything unopened. Keep the numbers exactly as nimbus gave
+then anything suppressed and anything unopened. Keep the numbers exactly as Weigh gave
 them. Do not re-rank, merge, or drop findings, and do not add findings of your own.
 
 ## 3. Record what the user says about a finding
 
-When the user rules on a finding, turn their words into one `nimbus answer` call. nimbus
+When the user rules on a finding, turn their words into one `weigh answer` call. Weigh
 does not call a model here; its grammar reads the message.
 
 ```bash
-nimbus answer '<fingerprint> <label phrase>, <their reason>' --review <id> --json
+weigh answer '<fingerprint> <label phrase>, <their reason>' --review <id> --json
 ```
 
 - **Name the finding by its fingerprint**, looked up from the number the user used in the
@@ -105,8 +105,8 @@ nimbus answer '<fingerprint> <label phrase>, <their reason>' --review <id> --jso
   it back instead of guessing:
 
   ```bash
-  nimbus show --json            # the last review of this branch
-  nimbus show <review> --json   # a review they named by its id
+  weigh show --json            # the last review of this branch
+  weigh show <review> --json   # a review they named by its id
   ```
 
   It prints the same record `review --json` does, so `#n` is `findings[n-1]` there too.
@@ -128,11 +128,11 @@ nimbus answer '<fingerprint> <label phrase>, <their reason>' --review <id> --jso
   | The finding is right | `confirmed` | nothing |
 
 - **Keep the user's own reason**, lightly trimmed, not rewritten. For `incorrect` and
-  `intentional`, nimbus teaches that reason to every later review of the repository.
+  `intentional`, Weigh teaches that reason to every later review of the repository.
 - **Write the label by its name** (`wont-fix`, not "won't fix") right after the finding.
-  That copy is the one nimbus takes out; the user's sentence stays whole, so "real bug but
+  That copy is the one Weigh takes out; the user's sentence stays whole, so "real bug but
   we won't fix it here" is fine as the reason.
-- **Keep other labels' words out of the reason.** nimbus reads words like *wrong,
+- **Keep other labels' words out of the reason.** Weigh reads words like *wrong,
   mistaken, correct, valid, agree, intended, deliberate, on purpose, won't fix, out of
   scope* as labels wherever they appear. A reason that names a *different* label from the
   one you chose is refused as two rulings. Rephrase only those words; keep the rest of
@@ -143,7 +143,7 @@ nimbus answer '<fingerprint> <label phrase>, <their reason>' --review <id> --jso
   `intentional` or `wont-fix`, and they do different things: one disputes the finding, the
   other concedes it. A wrong label silences a finding or fails to.
 - If they rule on several findings at once, put them in one message, each fingerprint
-  followed by its own words: `'<fp1> is intentional, …. <fp2> wont-fix, …'`. nimbus records
+  followed by its own words: `'<fp1> is intentional, …. <fp2> wont-fix, …'`. Weigh records
   all of them or none.
 - **Changing a ruling** is ruling again on the same finding. The later ruling is the one in
   force; the earlier one stays in the record (`corrections list --all`).
@@ -157,9 +157,9 @@ switch labels to get past it.
 
 ## 4. Read back, and run it again
 
-- **What is in force:** `nimbus corrections list --json` lists the rulings that apply to this
+- **What is in force:** `weigh corrections list --json` lists the rulings that apply to this
   branch. `--all` shows every ruling ever made, including replaced ones.
-- **Run it again:** the next `nimbus review` on the same branch continues from the last one.
+- **Run it again:** the next `weigh review` on the same branch continues from the last one.
   It reviews only what changed since, carries open findings forward, and applies the
   rulings. Show the user `reconciled.outcomes` beside the new findings, so they can see
   what was fixed, what still stands, and what their rulings removed (in `suppressed` with
@@ -170,8 +170,8 @@ switch labels to get past it.
 User: "review this branch, then tell it #2 is intentional, we validate at the edge in
 src/api/dto.ts"
 
-1. `nimbus doctor --json`: version and auth OK.
-2. `nimbus review --json --no-progress`: record `2026-…-a053`, finding #2 has
+1. `weigh doctor --json`: version and auth OK.
+2. `weigh review --json --no-progress`: record `2026-…-a053`, finding #2 has
    `id` `6c349617bd72d368`.
-3. `nimbus answer '6c349617bd72d368 is intentional, we validate at the edge in src/api/dto.ts' --review 2026-…-a053 --json`
+3. `weigh answer '6c349617bd72d368 is intentional, we validate at the edge in src/api/dto.ts' --review 2026-…-a053 --json`
 4. Report: one ruling recorded on #2, and the claim it taught.

@@ -24,7 +24,7 @@ export type CorrectionLabel = (typeof CORRECTION_LABELS)[number];
 
 /** What one label is, said once, where every consumer reads it. */
 export interface LabelRule {
-  /** What the person is saying. Printed in refusals and in `nimbus corrections`. */
+  /** What the person is saying. Printed in refusals and in `weigh corrections`. */
   means: string;
   /**
    * May a refuter kill a finding because this is on record?
@@ -37,7 +37,7 @@ export interface LabelRule {
   /**
    * Does the finding stop being reported?
    *
-   * Reporting only, and belief not at all: nimbus goes on holding that the
+   * Reporting only, and belief not at all: Weigh goes on holding that the
    * defect is real, which is what lets a `wont-fix` resurface when the
    * severity rises. That resurfacing is the consumer's business, not this
    * table's — what is recorded here is that the human declined, and when.

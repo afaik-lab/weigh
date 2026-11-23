@@ -19,7 +19,7 @@ const FILE = ['export function total(items: Item[]): number {', '  let sum = 0;'
 
 const temps: string[] = [];
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nimbus-show-'));
+  const dir = mkdtempSync(join(tmpdir(), 'weigh-show-'));
   temps.push(dir);
   return dir;
 }
@@ -98,12 +98,12 @@ function repo(branch = 'feat/total'): string {
   return root;
 }
 
-/** Runs `show` against an isolated ~/.nimbus, returning what it printed. */
+/** Runs `show` against an isolated ~/.weigh, returning what it printed. */
 async function show(home: string, options: Partial<ShowOptions> = {}) {
-  const previous = process.env.NIMBUS_HOME;
+  const previous = process.env.WEIGH_HOME;
   const written: string[] = [];
   const original = process.stdout.write.bind(process.stdout);
-  process.env.NIMBUS_HOME = home;
+  process.env.WEIGH_HOME = home;
   (process.stdout as any).write = (text: string, cb?: any) => {
     written.push(String(text));
     if (typeof cb === 'function') cb();
@@ -114,8 +114,8 @@ async function show(home: string, options: Partial<ShowOptions> = {}) {
     return { code, out: written.join('') };
   } finally {
     (process.stdout as any).write = original;
-    if (previous === undefined) delete process.env.NIMBUS_HOME;
-    else process.env.NIMBUS_HOME = previous;
+    if (previous === undefined) delete process.env.WEIGH_HOME;
+    else process.env.WEIGH_HOME = previous;
   }
 }
 
@@ -195,14 +195,14 @@ describe('showing a stored review', () => {
 
 describe('the command line', () => {
   test('show is a command, not a prompt', () => {
-    // Before show existed, `nimbus show` was a question for the model. With
+    // Before show existed, `weigh show` was a question for the model. With
     // no review stored it must fail fast, and say why, without a model call.
     const home = tempDir();
     const root = repo();
     const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
     const proc = spawnSync('bun', ['--env-file=/dev/null', cli, 'show', '--json', '--repo', root], {
       encoding: 'utf-8',
-      env: { ...process.env, NIMBUS_HOME: home, NIMBUS_MEMORY: '0' },
+      env: { ...process.env, WEIGH_HOME: home, WEIGH_MEMORY: '0' },
       timeout: 20_000,
     });
     expect(proc.status).toBe(1);

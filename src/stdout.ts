@@ -7,7 +7,7 @@
  *
  * `process.exit()` does not flush a pending stdout write. Writing to a file is
  * synchronous so it goes unnoticed, but a pipe is not: output is truncated at
- * the pipe buffer, 64KB on Linux and macOS, and `nimbus … --json | jq` is the
+ * the pipe buffer, 64KB on Linux and macOS, and `weigh … --json | jq` is the
  * documented way to use this tool. Awaiting the write callback of the last
  * chunk is enough, because writes are ordered — anything queued before it has
  * flushed by the time it fires.
@@ -27,12 +27,12 @@ export async function exitAfterFlush(code: number): Promise<never> {
 /**
  * Ends the process quietly when whoever was reading stdout has gone.
  *
- * `nimbus doctor | head -3` closes the pipe after three lines, and the next
+ * `weigh doctor | head -3` closes the pipe after three lines, and the next
  * write fails with EPIPE. Node raises that as an 'error' event on stdout, and
  * with no listener it crashes with a stack trace — on the terminal of someone
  * who only asked for three lines. A shell reports a process killed by a closed
  * pipe as 141 (128 + SIGPIPE), so that is the code here too: under `pipefail`
- * a cut-off nimbus reads the same as a cut-off `cat`.
+ * a cut-off Weigh reads the same as a cut-off `cat`.
  *
  * Any other stdout error is still thrown. Installed once, by the CLI entry
  * point, so every command gets it rather than each one remembering to.

@@ -11,7 +11,7 @@ import { collectDiff, defaultBase, workingState } from '../src/diff.js';
 
 const temps: string[] = [];
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nimbus-diff-'));
+  const dir = mkdtempSync(join(tmpdir(), 'weigh-diff-'));
   temps.push(dir);
   return dir;
 }
