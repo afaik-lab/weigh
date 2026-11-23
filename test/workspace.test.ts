@@ -44,15 +44,24 @@ function repo(opts?: { submodule?: boolean }): string {
 }
 
 const homes: string[] = [];
+/**
+ * Runs `fn` with its own WEIGH_HOME, as on a developer's machine. CI and
+ * GITHUB_ACTIONS are cleared because on a runner they make every workspace
+ * in-place, and these tests are about the worktree a laptop gets.
+ */
 function withHome<T>(fn: () => T): T {
-  const previous = process.env.WEIGH_HOME;
+  const previous = { home: process.env.WEIGH_HOME, ci: process.env.CI, actions: process.env.GITHUB_ACTIONS };
   const home = tempDir();
   homes.push(home);
   process.env.WEIGH_HOME = home;
+  delete process.env.CI;
+  delete process.env.GITHUB_ACTIONS;
   try {
     return fn();
   } finally {
-    restore('WEIGH_HOME', previous);
+    restore('WEIGH_HOME', previous.home);
+    restore('CI', previous.ci);
+    restore('GITHUB_ACTIONS', previous.actions);
   }
 }
 
