@@ -71,7 +71,7 @@ export class OssMemoryStore implements MemoryStore {
     if (o.embeddingProvider === 'openai' && !o.openAiApiKey && !o.overrides?.embedder) {
       throw new Error(
         'The openai embedder needs OPENAI_API_KEY. Either set it, or switch to the local ' +
-          'embedder with MEM0_EMBEDDER=ollama (docker compose up -d ollama).',
+          'embedder with WEIGH_EMBEDDER=ollama (docker compose up -d ollama).',
       );
     }
 

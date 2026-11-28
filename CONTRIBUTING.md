@@ -22,6 +22,7 @@ docker compose up -d qdrant     # optional: runs the live Qdrant tests too
 ```
 
 The Qdrant tests skip themselves when nothing listens on :6333, so the suite passes without it.
+They use a fake embedder, so they never call a model or spend anything.
 
 ## How the code is written
 

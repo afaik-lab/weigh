@@ -2,9 +2,10 @@
 #
 #   docker compose up -d      # Qdrant + Ollama, model pre-pulled
 #
-# With both up, vectors live in Qdrant and embeddings run in Ollama, so the
-# only thing that leaves the machine is fact extraction — which goes through
-# OpenRouter, and is now the sole reason Weigh reads OPENROUTER_API_KEY at all.
+# With both up, vectors live in Qdrant and embeddings run in Ollama. Reviews,
+# claims and rulings send nothing else anywhere. The one thing that can leave
+# the machine is fact extraction after a prompt run, through OpenRouter, and
+# only when OPENROUTER_API_KEY is set. See docs/self-hosting.md.
 services:
   qdrant:
     image: qdrant/qdrant:latest

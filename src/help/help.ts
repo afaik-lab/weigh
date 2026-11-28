@@ -44,7 +44,7 @@ Asking a question:
   -m, --model <model>       Override the model; short names work (e.g. -m opus)
       --effort <level>      Reasoning depth: low | medium | high | xhigh | max
       --max-steps <n>       Maximum number of agent steps
-      --max-cost <n>        Maximum cost in dollars
+      --max-cost <n>        Maximum cost in dollars, at API prices
       --no-progress         Silence the running commentary on stderr
   -u, --user <id>           Identity memories are stored under (default: $USER)
       --memory-backend <b>  "platform" (hosted Mem0) or "oss" (self-hosted)
