@@ -72,6 +72,20 @@ git rebase --signoff main
 git push --force-with-lease
 ```
 
+## Releasing
+
+Maintainers cut a release from an up-to-date `main`:
+
+```bash
+npm version minor               # or patch, major
+git push --follow-tags
+```
+
+`npm version` bumps `package.json`, copies the version into `.claude-plugin/plugin.json`,
+and makes one commit and a `v` tag holding both. The plugin's skills refuse a CLI older than
+themselves, so the two versions must move together; `test/version.test.ts` fails if they
+don't.
+
 ## License
 
 Weigh is licensed under the [Mozilla Public License 2.0](LICENSE). Your contributions are
