@@ -1,0 +1,62 @@
+# Publishes @afaik-lab/weigh to npm when a v* tag is pushed, as `npm version` makes one
+# (see CONTRIBUTING.md). npm trusts this workflow by its filename through trusted publishing,
+# so there is no npm token in the repository, and npm attaches provenance on its own.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  id-token: write # the OIDC token npm exchanges for a one-time publish credential
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # The tests ran in the Test workflow on main. Publishing only commits that reached
+      # main keeps a tag on an untested branch from shipping.
+      - name: The tagged commit is on main
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main"
+            exit 1
+          fi
+
+      - name: The tag matches both manifests
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          pkg="$(jq -r .version package.json)"
+          plugin="$(jq -r .version .claude-plugin/plugin.json)"
+          if [ "$pkg" != "$want" ] || [ "$plugin" != "$want" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, package.json $pkg, plugin.json $plugin"
+            exit 1
+          fi
+
+      # prepublishOnly typechecks and builds with bun.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - run: bun install --frozen-lockfile
+
+      # Trusted publishing needs npm 11.5.1 or later and node 22.14 or later.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - run: npm install -g npm@^11.5.1
+
+      - run: npm publish
