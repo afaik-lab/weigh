@@ -604,8 +604,10 @@ export class ReviewRenderer {
     const cached = f.cachedTokens ? ` (${f.cachedTokens.toLocaleString()} cached)` : '';
     const tokens = `${f.inputTokens.toLocaleString()} in${cached} / ${f.outputTokens.toLocaleString()} out`;
     // Absent rather than zero when the server reported no cost accounting —
-    // a displayed $0.0000 would read as "this was free".
-    const cost = f.cost !== undefined ? `$${f.cost.toFixed(4)}` : 'cost unreported';
+    // a displayed $0.0000 would read as "this was free". Labelled, because the
+    // SDK prices every run at API rates, and on a subscription login that is
+    // what the run would have cost rather than what anyone paid.
+    const cost = f.cost !== undefined ? `$${f.cost.toFixed(4)} at API prices` : 'cost unreported';
     const rows: Array<[string, string]> = [
       // Repeated from the banner, which has scrolled out of sight by the time
       // a long report reaches its footer — and the footer is what gets pasted.

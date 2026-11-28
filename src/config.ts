@@ -227,7 +227,10 @@ const DEFAULTS: AgentConfig = {
   // rather than budgets: they exist to stop a run that has lost its way, and
   // a review that reaches either one has already failed.
   maxSteps: 60,
-  maxCost: 1.0,
+  // $1 stopped a fresh 56-file review on Sonnet before it finished, and on
+  // Opus a 50-file review runs $5 to $11. Five fits the default model with
+  // room to spare and is still low enough to stop a run that is looping.
+  maxCost: 5.0,
   // Review is the case effort was made for: the work is judging whether code
   // is correct, which is reasoning rather than retrieval, and the failure it
   // guards against — a confident finding about code half-understood — is the

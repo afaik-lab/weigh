@@ -24,7 +24,7 @@ How it runs:
                             weigh models lists them
       --effort <level>      Reasoning depth: low | medium | high | xhigh | max
       --max-steps <n>       Maximum number of agent steps
-      --max-cost <n>        Maximum cost in dollars
+      --max-cost <n>        Maximum cost in dollars, at API prices
       --coverage-floor <n>  Share of changed files a review must open (0 disables)
       --confidence-floor <n>
                             Confidence a finding needs to be reported. What falls

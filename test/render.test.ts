@@ -309,6 +309,12 @@ describe('rendering a review', () => {
     expect(render(plain(), '', [])).toContain('claude-sonnet-5 · high effort');
   });
 
+  // On a subscription login nothing is billed per run, so a bare dollar
+  // figure would read as money spent.
+  test('says the cost is priced at API rates', () => {
+    expect(render(plain(), '', [])).toContain('$0.0100 at API prices');
+  });
+
   test('an unreported cost is absent, not $0.0000', () => {
     const { cost, ...withoutCost } = footer;
     expect(plain().review('', groups(), verdictOf(), withoutCost)).toContain('cost unreported');
