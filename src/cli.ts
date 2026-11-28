@@ -17,7 +17,7 @@ import './quiet.js';
 import { parseArgs } from 'util';
 
 import { loadConfig, type MemoryBackendName } from './config.js';
-import { describeModels, resolveModel } from './models.js';
+import { resolveModel } from './models.js';
 import { runModelsCommand } from './models-cli.js';
 import { runAgentWithRetry, type AgentEvent } from './agent.js';
 import { initSessionDir, loadSession, saveMessage, newSessionPath, sessionId, pruneSessions } from './session.js';
@@ -35,6 +35,8 @@ import { runReviewCommand } from './review-cli.js';
 import { runShowCommand } from './show-cli.js';
 import { exitAfterFlush, exitOnClosedPipe } from './stdout.js';
 import { ProgressReporter } from './progress.js';
+import { Help } from './help/index.js';
+import { VERSION } from './version.js';
 
 exitOnClosedPipe();
 
@@ -137,6 +139,7 @@ try {
       fresh: { type: 'boolean', default: false },
       effort: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
+      version: { type: 'boolean', short: 'v', default: false },
     },
     allowPositionals: true,
     strict: true,
@@ -147,138 +150,20 @@ try {
   reportError(err);
 }
 
-// ── Help ────────────────────────────────────────────────────────────
+// ── Help and version ────────────────────────────────────────────────
+// `weigh help <command>` too, because `help` would otherwise be a prompt, and
+// asking for help should not call a model.
 
-if (values.help) {
-  console.log(`Usage: weigh [options] [prompt]
-       weigh review [--base <ref>] [--head <ref>] [--uncommitted] [--refute] [--dry-run]
-       weigh show [<review>] --json
-       weigh answer "#3 is intentional, <why>" [--review <id>] [--no-promote]
-       weigh corrections list [--all]
-       weigh corrections promote [--dry-run]
-       weigh memory <status|list|search|clear> [options]
-       weigh sessions <list|prune> [options]
-       weigh context <add|list|search|recall|remove|confirm|clear> [options]
-       weigh config <list|get|set|path> [key] [value]
-       weigh models
-       weigh doctor
+if (values.help || positionals[0] === 'help') {
+  const name = positionals[0] === 'help' ? positionals[1] : positionals[0];
+  const help = new Help();
+  process.stdout.write(help.for(name) ?? help.overview());
+  await exitAfterFlush(0);
+}
 
-Options:
-  -p, --prompt <text>       Ask the read-only reviewer a question about the repository
-  -j, --json                Output an NDJSON event stream instead of text
-  -q, --quiet               No output; exit 0 on success, 1 on error
-      --no-session          Keep no record of this run. On a prompt, that is the
-                            transcript — memories are still written, without a
-                            session to attribute them to. On a review, it is the
-                            stored review, which later runs reconcile against
-      --resume <file>       Continue a previous session (.sessions/*.jsonl)
-      --repo <path>         Repository to review (default: the working directory)
-      --base <ref>          Compare against this ref (default: the repo's default branch)
-      --head <ref>          Review this commit rather than HEAD (not with --uncommitted)
-      --uncommitted         Review the working tree, uncommitted changes included
-      --dry-run             Assemble the review context and print it; no model call
-      --no-progress         Silence the running commentary a review writes to stderr
-  -m, --model <model>       Override the model; short names work (e.g. -m opus)
-      --max-steps <n>       Maximum number of agent steps
-      --max-cost <n>        Maximum cost in dollars
-      --coverage-floor <n>  Share of changed files a review must open (0 disables)
-      --confidence-floor <n>
-                            Confidence a finding needs to be reported. What falls
-                            below is shown as suppressed, not dropped (0 disables)
-      --refute              Put the findings to a second call that tries to kill them.
-                            Fewer false positives, roughly twice the calls
-                            (config: refute)
-      --no-refute           Skip that pass for this run, whatever the config says
-      --fresh               Review as though this branch had never been reviewed: no
-                            findings carried, no outcomes, no rulings applied
-                            (config: continuation)
-      --effort <level>      Reasoning depth: low | medium | high | xhigh | max
-  -h, --help                Show this help message
-
-Stored reviews:
-  weigh show prints a review a run already wrote, as the same JSON
-  review --json printed: by id or path, or the last review of this branch.
-  Nothing is re-run. JSON only for now, so --json is required.
-
-Corrections:
-  weigh answer rules on findings a review printed, against their fingerprints.
-  Nothing is re-reviewed and no model is called. Quote the message: a shell reads
-  an unquoted #3 as the start of a comment. A later review of the same code reads
-  the ruling back: the two that concede the defect stop it being reported here,
-  and the two that dispute it are what a --refute pass may stand on. The two that
-  dispute it also teach: the reason you give is written into what this repository
-  is like, so the next review is told it before it forms a view.
-      --review <id>         The review the numbers belong to (default: the last
-                            review of this branch)
-      --no-promote          Record the ruling and teach nothing from it — for a
-                            reason true of this branch only
-      --all                 For weigh corrections list: every ruling ever made,
-                            not only the ones in force on this branch
-      --dry-run             For weigh corrections promote: print what each
-                            ruling would teach and write nothing (needs no
-                            backend)
-
-  incorrect      the review misread the code        (needs a reason and a citation)
-  intentional    deliberate; how the repo does it   (needs a reason)
-  wont-fix       a real defect, deprioritised
-  out-of-scope   real, but not this change
-  confirmed      the finding is right
-
-Memory options:
-  -u, --user <id>           Identity memories are stored under (default: $USER)
-      --no-memory           Skip recall and capture for this run
-      --memory-backend <b>  "platform" (hosted Mem0) or "oss" (self-hosted)
-      --session <id>        Scope a memory command to one session
-      --repo <path>         For weigh context: which repository the claims are
-                            about (default: the working directory)
-      --limit <n>           Maximum items to list or search
-                            For weigh context recall, --base and --uncommitted
-                            choose the change the claims are recalled against
-      --stale               For weigh context list: only claims whose cited
-                            files changed since they last held
-      --path <prefix>       For weigh context list: only claims about this part
-                            of the repository (relative to its root)
-      --if-new              For weigh context add: skip a claim the repository
-                            already holds, and hold back one that reads closely
-                            like a held claim (knowledge.similar)
-  -y, --yes                 Confirm a destructive command
-
-Session options:
-      --keep <n>            Sessions to keep when pruning (default: sessionRetention)
-
-Models:
-${describeModels()}
-  Any Claude model id is accepted in full. Run "weigh models" to refresh
-  this list from your Claude Code install.
-
-Prompt sources (in priority order):
-  1. --prompt flag
-  2. Positional argument
-  3. Piped stdin (when stdin is not a TTY)
-
-Examples:
-  weigh "List all TypeScript files"
-  echo "Summarize README.md" | weigh
-  weigh --json -p "Search for TODO comments" | jq .
-  weigh --resume .sessions/2026-01-01T00-00-00-000Z.jsonl -p "And the tests?"
-  weigh memory status
-  weigh memory search "deployment preferences"
-  weigh memory clear --session 2026-01-01T00-00-00-000Z --yes
-  weigh sessions list --limit 10
-  weigh sessions prune --keep 50 --yes
-  weigh context list
-  echo '{"kind":"convention","statement":"...","evidence":["src/a.ts"]}' | weigh context add
-  weigh context recall --base main
-  weigh context remove 3f2a9c1e-…   (an id from context list)
-  weigh context list --stale --path apps/api --limit 30
-  weigh context add --if-new < claims.json
-  weigh show --json | jq '.findings[] | .title'
-  weigh answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
-  weigh answer "#1 is incorrect, the guard is at src/cart.ts:40"
-  weigh corrections list
-  weigh corrections promote --dry-run
-`);
-  process.exit(0);
+if (values.version) {
+  process.stdout.write(values.json ? JSON.stringify({ version: VERSION }) + '\n' : `${VERSION}\n`);
+  await exitAfterFlush(0);
 }
 
 /**

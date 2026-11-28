@@ -1149,7 +1149,8 @@ src/
   settings.ts     the settings table every other part is derived from
   config-cli.ts   `weigh config <verb>`
   doctor.ts       `weigh doctor`
-  version.ts      the version doctor reports, read from package.json
+  version.ts      the version doctor and --version report, read from package.json
+  help/           `weigh --help`; commands/ holds each command's own help, one file each
   session.ts      JSONL conversation log, summaries, pruning
   models.ts       the model catalogue, cached from the Claude Code install
   models-cli.ts   `weigh models`
@@ -1231,6 +1232,7 @@ test/
   memory.test.ts      adapters, wire format, tools, CLI
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
   version.test.ts     the version doctor reports, and that the plugin agrees
+  help.test.ts        every command and every flag has help; --help and --version
 ```
 
 Weigh does not implement tools any more — the SDK ships them, and `src/tools/index.ts`
