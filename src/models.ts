@@ -75,7 +75,8 @@ function normalise(name: string): string {
  * is the one to hand them — including whichever context variant it names.
  */
 function baseName(value: string): string {
-  return value.replace(/\[.*$/, '');
+  const bracket = value.indexOf('[');
+  return bracket === -1 ? value : value.slice(0, bracket);
 }
 
 const STATIC_BY_NAME = new Map<string, string>();
