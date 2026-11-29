@@ -27,6 +27,7 @@ export class Help {
        weigh [options] [prompt]
 
 Weigh reviews a branch read-only, and learns from your rulings on its findings.
+Also installed as wei, a shorter name for the same command.
 
 Commands:
 ${commands}

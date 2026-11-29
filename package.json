@@ -21,7 +21,8 @@
     "review"
   ],
   "bin": {
-    "weigh": "dist/cli.js"
+    "weigh": "dist/cli.js",
+    "wei": "dist/cli.js"
   },
   "main": "dist/index.js",
   "exports": {
