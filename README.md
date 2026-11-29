@@ -18,6 +18,8 @@ export ANTHROPIC_API_KEY=sk-ant-...   # from platform.claude.com
 weigh doctor                          # says what is still missing
 ```
 
+It also installs `wei`, a shorter name for the same command.
+
 [Setup](docs/setup.md) covers a Claude Code login, keeping the key in `~/.weigh/.env`, and
 turning on memory.
 
