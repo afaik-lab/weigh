@@ -57,23 +57,25 @@ None, for the setup above. Two optional keys each turn on one thing:
 
 | Key | Needed for | Without it |
 |---|---|---|
-| `OPENROUTER_API_KEY` | Remembering facts from [questions you ask](asking.md) with a bare prompt | Those runs warn `memory capture failed` and carry on. Recall still works |
+| `OPENROUTER_API_KEY` | Remembering facts from [questions you ask](asking.md) with a bare prompt, which is off by default | With capture turned on, those runs warn `memory capture failed` and carry on. Recall still works |
 | `OPENAI_API_KEY` | Embeddings from OpenAI instead of Ollama (`WEIGH_EMBEDDER=openai`) | Ollama makes the embeddings |
 
 Neither key is used to call Claude, which always goes through your Anthropic key or Claude Code
 login.
 
-**OpenRouter.** After a prompt run, Mem0 asks a model which facts in the exchange are worth
-keeping. On this backend that call goes to OpenRouter, using `openai/gpt-4o-mini` by default
-(`WEIGH_EXTRACTION_MODEL` changes it). It is the one thing on this backend that sends text off
-your machine: the question and the answer. Reviews never make this call, and neither do
-`weigh context add`, `weigh answer` or `weigh corrections promote`, because they write claims
-exactly as given. If you don't want it, leave the key unset and turn capture off so prompt runs
-stop warning:
+**OpenRouter.** Capture is off by default. Turned on, after each prompt run Mem0 asks a model
+which facts in the exchange are worth keeping, and on this backend that call goes to OpenRouter,
+using `openai/gpt-4o-mini` by default (`WEIGH_EXTRACTION_MODEL` changes it). It is then the one
+thing on this backend that sends text off your machine: the question and the answer. Reviews
+never make this call, and neither do `weigh context add`, `weigh answer` or
+`weigh corrections promote`, because they write claims exactly as given. To turn it on:
 
 ```bash
-weigh config set memory.autoCapture false     # or WEIGH_MEMORY_CAPTURE=0
+weigh config set memory.autoCapture true      # or WEIGH_MEMORY_CAPTURE=1
+export OPENROUTER_API_KEY=sk-or-v1-...
 ```
+
+`weigh doctor` warns when capture is on and the key is missing.
 
 **OpenAI.** Only for embeddings, and only when you ask for it:
 

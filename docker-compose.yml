@@ -11,7 +11,8 @@
 # With both up, vectors live in Qdrant and embeddings run in Ollama. Reviews,
 # claims and rulings send nothing else anywhere. The one thing that can leave
 # the machine is fact extraction after a prompt run, through OpenRouter, and
-# only when OPENROUTER_API_KEY is set. See docs/self-hosting.md.
+# only when capture is turned on (it is off by default). See
+# docs/self-hosting.md.
 name: weigh
 
 services:
