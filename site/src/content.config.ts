@@ -5,7 +5,11 @@
 import { defineCollection } from 'astro:content';
 import { docsLoader } from '@astrojs/starlight/loaders';
 import { docsSchema } from '@astrojs/starlight/schema';
+import { DocsFolderLoader } from './docs-folder';
 
 export const collections = {
-  docs: defineCollection({ loader: docsLoader(), schema: docsSchema() }),
+  docs: defineCollection({
+    loader: new DocsFolderLoader(docsLoader(), new URL('../../docs/', import.meta.url)),
+    schema: docsSchema(),
+  }),
 };

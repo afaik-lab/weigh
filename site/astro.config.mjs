@@ -12,6 +12,17 @@ export default defineConfig({
     starlight({
       title: 'Weigh',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/afaik-lab/weigh' }],
+      // The pages come from the repository's docs/ folder, through src/docs-folder.
+      sidebar: [
+        {
+          label: 'Using Weigh',
+          items: ['setup', 'reviewing', 'stored-reviews', 'answering', 'context', 'claude-code', 'asking'].map(
+            (page) => `docs/${page}`,
+          ),
+        },
+        { label: 'Memory', items: ['docs/memory', 'docs/self-hosting'] },
+        { label: 'Reference', items: ['docs/configuration', 'docs/library', 'docs/layout'] },
+      ],
     }),
   ],
 });

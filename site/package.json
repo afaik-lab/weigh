@@ -5,11 +5,16 @@
   "scripts": {
     "dev": "bun --bun astro dev",
     "build": "bun --bun astro build",
-    "preview": "bun --bun astro preview"
+    "preview": "bun --bun astro preview",
+    "check": "bun --bun astro check"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.2",
     "astro": "^7.4.13",
     "sharp": "^0.35.3"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "typescript": "^6.0.3"
   }
 }

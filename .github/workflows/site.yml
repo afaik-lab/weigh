@@ -1,5 +1,5 @@
-# Builds the weigh.sh site when it or the docs it publishes change. It is not a required
-# check, so pull requests that touch neither still merge.
+# Typechecks and builds the weigh.sh site when it or the docs it publishes change. It is not
+# a required check, so pull requests that touch neither still merge.
 name: Site
 
 on:
@@ -33,5 +33,7 @@ jobs:
           bun-version: 1.4.0
 
       - run: bun install --frozen-lockfile
+
+      - run: bun run check
 
       - run: bun run build
