@@ -89,6 +89,21 @@ describe('reading what the model sent back', () => {
     expect(parser.parse(text).summary).toBe(review.summary);
   });
 
+  test('JSON in a fence with no language, after a stray fence marker in prose', () => {
+    const text = `Use \`\`\`json fences.\n\n\`\`\`\n${JSON.stringify(review)}\n\`\`\``;
+    expect(parser.parse(text).summary).toBe(review.summary);
+  });
+
+  // The fence was found by a regex whose two repeats could both take the same
+  // whitespace, so an opening fence followed by a long run of it and no closing
+  // fence took quadratic time: about 2.5s at this length.
+  test('an unclosed fence before a long run of whitespace is read in linear time', () => {
+    const text = '```' + ' '.repeat(100_000) + JSON.stringify(review);
+    const started = performance.now();
+    expect(parser.parse(text).summary).toBe(review.summary);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   test('JSON wrapped in prose', () => {
     // Recovering this beats discarding a review that was actually carried out.
     const text = `I looked at the change.\n${JSON.stringify(review)}\nLet me know if you want more.`;

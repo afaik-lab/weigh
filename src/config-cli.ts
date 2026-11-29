@@ -79,6 +79,15 @@ export async function runConfigCommand(
     const file = paths.config();
     const existing = existsSync(file) ? JSON.parse(readFileSync(file, 'utf-8')) : {};
     const parts = key!.split('.');
+    // The key is already one of SETTINGS, so none of these can arrive. Refused
+    // here as well because this is the loop that would write to
+    // Object.prototype if one did.
+    for (const part of parts) {
+      if (part === '__proto__' || part === 'constructor' || part === 'prototype') {
+        process.stderr.write(`Unknown setting: ${key}\n`);
+        return 1;
+      }
+    }
     let node = existing;
     for (const part of parts.slice(0, -1)) node = node[part] ??= {};
     node[parts.at(-1)!] = parsed;

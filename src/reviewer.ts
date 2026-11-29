@@ -371,8 +371,12 @@ export class ReviewOutputParser {
   private _extractJson(text: string): unknown {
     const candidates = [text.trim()];
 
-    const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-    if (fenced?.[1]) candidates.push(fenced[1].trim());
+    // Found by index rather than by a pattern: on a long reply full of stray
+    // fences, a regex with two repeats that can match the same whitespace
+    // backtracks polynomially, and this text is whatever the model wrote.
+    const open = text.indexOf('```');
+    const close = open === -1 ? -1 : text.indexOf('```', open + 3);
+    if (close !== -1) candidates.push(text.slice(open + 3, close).replace(/^json/, '').trim());
 
     const first = text.indexOf('{');
     const last = text.lastIndexOf('}');

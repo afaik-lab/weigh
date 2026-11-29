@@ -85,6 +85,12 @@ describe('writing only what the repository does not hold', () => {
     expect(skipped[0]!.reason).toBe('held');
   });
 
+  test('a run of closing stops folds away like one', async () => {
+    const { knowledge } = store([record('c1', 'DTOs are validated at the edge')]);
+    const { fresh } = await new Novelty(knowledge, 0.85).sift([claim('DTOs are validated at the edge.;.')], here);
+    expect(fresh).toHaveLength(0);
+  });
+
   test('the same sentence filed under another kind is still the same fact', async () => {
     const { knowledge } = store([record('c1', 'DTOs are validated at the edge')]);
     const { skipped } = await new Novelty(knowledge, 0.85).sift([claim('DTOs are validated at the edge', 'invariant')], here);

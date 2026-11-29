@@ -184,7 +184,12 @@ export class Claim {
   }
 
   private static _normalise(path: string): string {
-    return path.replace(/^\.\/+/, '').replace(/\/+$/, '');
+    const trimmed = path.replace(/^\.\/+/, '');
+    // A loop rather than /\/+$/, which rescans from every slash of a path
+    // full of them that does not end in one.
+    let end = trimmed.length;
+    while (end > 0 && trimmed[end - 1] === '/') end--;
+    return trimmed.slice(0, end);
   }
 
   /** `src/knowledge/**` → `src/knowledge`; `*` → ``. */

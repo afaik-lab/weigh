@@ -109,6 +109,11 @@ export class Novelty {
 
   /** A statement with case, spacing and a closing full stop folded away. */
   private static _key(claim: Claim): string {
-    return claim.statement.toLowerCase().replace(/\s+/g, ' ').trim().replace(/[.;]+$/, '');
+    const folded = claim.statement.toLowerCase().replace(/\s+/g, ' ').trim();
+    // A loop rather than /[.;]+$/, which rescans from every stop in a run of
+    // them that does not end the statement.
+    let end = folded.length;
+    while (end > 0 && (folded[end - 1] === '.' || folded[end - 1] === ';')) end--;
+    return folded.slice(0, end);
   }
 }

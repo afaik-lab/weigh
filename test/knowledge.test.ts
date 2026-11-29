@@ -203,6 +203,7 @@ describe('which part of the repository a claim is about', () => {
   test('a claim citing a file under the path is about it', () => {
     expect(about(['src/knowledge/store.ts:1-10']).touches('src/knowledge')).toBe(true);
     expect(about(['src/knowledge/store.ts']).touches('./src/knowledge/')).toBe(true);
+    expect(about(['src/knowledge/store.ts']).touches('src/knowledge///')).toBe(true);
     expect(about(['src/knowledge/store.ts']).touches('src/knowledge/store.ts')).toBe(true);
   });
 

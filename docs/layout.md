@@ -112,6 +112,7 @@ test/
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
   version.test.ts     the version doctor reports, and that the plugin agrees
   help.test.ts        every command and every flag has help; --help and --version
+  config-cli.test.ts  weigh config set refuses keys that would reach Object.prototype
 ```
 
 Weigh does not implement tools any more — the SDK ships them, and `src/tools/index.ts`
