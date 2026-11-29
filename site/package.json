@@ -5,8 +5,7 @@
   "scripts": {
     "dev": "bun --bun astro dev",
     "build": "bun --bun astro build",
-    "preview": "bun --bun astro preview",
-    "check": "bun --bun astro check"
+    "preview": "bun --bun astro preview"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.2",
