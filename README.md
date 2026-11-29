@@ -1,5 +1,11 @@
 # Weigh
 
+[![CI](https://github.com/afaik-lab/weigh/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/afaik-lab/weigh/actions/workflows/test.yml)
+[![npm](https://img.shields.io/npm/v/@afaik-lab/weigh)](https://www.npmjs.com/package/@afaik-lab/weigh)
+[![node](https://img.shields.io/node/v/@afaik-lab/weigh)](https://nodejs.org)
+[![license](https://img.shields.io/npm/l/@afaik-lab/weigh)](LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/afaik-lab/weigh/badge)](https://scorecard.dev/viewer/?uri=github.com/afaik-lab/weigh)
+
 A code review agent built on the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk).
 Point it at a branch and it judges the change against the surrounding code. Tell it which
 findings were wrong and why, and later reviews know: with [memory](#memory) on, it learns each
