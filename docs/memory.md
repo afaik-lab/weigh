@@ -1,9 +1,10 @@
 # Memory
 
 A prompt run remembers across sessions. Before it, the most relevant memories for the current
-user are searched and injected into the system prompt; after it, the exchange is handed to
-[Mem0](https://mem0.ai), which extracts whatever durable facts it contains. Both happen around
-the run; the model is not given tools to search or write memory itself.
+user are searched and injected into the system prompt. After it, if capture is on (it is off by
+default; `WEIGH_MEMORY_CAPTURE=1`), the exchange is handed to [Mem0](https://mem0.ai), which
+extracts whatever durable facts it contains. Both happen around the run; the model is not given
+tools to search or write memory itself.
 
 **`weigh review` reads the store and writes nothing to it.** Neither half above happens around
 a review: there is no exchange to extract durable facts from, because a review is not a

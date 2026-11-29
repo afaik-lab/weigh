@@ -52,6 +52,21 @@ export function versionCheck(version: string): Check {
 }
 
 /**
+ * Whether prompt runs on the self-hosted backend can remember what they learn.
+ *
+ * A warning, not a failure: without the key, reviews, claims and rulings all
+ * work, and only capture after a prompt run fails. But it fails on every run,
+ * so the warning belongs here rather than as the first sign of it.
+ */
+export function captureCheck(memory: { autoCapture: boolean; oss: { openRouterApiKey: string } }): Check | undefined {
+  if (!memory.autoCapture) return undefined;
+  return memory.oss.openRouterApiKey
+    ? { name: 'capture', status: 'ok', detail: 'OpenRouter key present' }
+    : { name: 'capture', status: 'warn', detail: 'no OPENROUTER_API_KEY: prompt runs will not remember facts',
+        fix: 'set OPENROUTER_API_KEY, or weigh config set memory.autoCapture false' };
+}
+
+/**
  * `weigh doctor` — turns "it doesn't work" into a list of things to fix.
  *
  * For a distributed tool this is the difference between a user diagnosing their
@@ -164,6 +179,8 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
       checks.push({ name: 'embedder', status: 'fail', detail: 'openai embedder without OPENAI_API_KEY',
         fix: 'set OPENAI_API_KEY, or WEIGH_EMBEDDER=ollama' });
     }
+    const capture = captureCheck(config.memory);
+    if (capture) checks.push(capture);
   }
 
   // ── GitHub ────────────────────────────────────────────────────────
