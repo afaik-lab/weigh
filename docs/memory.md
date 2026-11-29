@@ -50,7 +50,7 @@ export MEM0_API_KEY=m0-...      # https://app.mem0.ai
 ```
 
 **`oss` — self-hosted.** Vectors in a Qdrant you run, embeddings from a local Ollama, and no
-key needed. `docker compose up -d` starts both. [Self-hosting memory](self-hosting.md) has the
+key needed. `weigh memory compose | docker compose -f - up -d` starts both. [Self-hosting memory](self-hosting.md) has the
 setup, and says when the optional OpenRouter and OpenAI keys come in.
 
 > **Bun notes.** Three dependency quirks are worked around here, each of which fails quietly

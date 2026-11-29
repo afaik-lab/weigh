@@ -6,12 +6,33 @@ Mem0 instead, see [Memory](memory.md#backends).
 
 ## Start it
 
-You need Docker. From a checkout of this repository:
+You need Docker. Weigh prints the Compose file and Docker runs it:
 
 ```bash
-docker compose up -d     # Qdrant, Ollama, and the nomic-embed-text model pulled once
-weigh doctor             # qdrant and ollama should both say ok
+weigh memory compose | docker compose -f - up -d   # Qdrant, Ollama, and nomic-embed-text
+weigh doctor                                       # qdrant and ollama should both say ok
 ```
+
+The file names its project `weigh`, so the services and their volumes (`weigh_qdrant-data`,
+`weigh_ollama-models`) are the same whichever directory you run it from. It also means you
+don't need the file again to manage them; Docker finds them by the project name:
+
+```bash
+docker compose -p weigh ps             # what is running
+docker compose -p weigh logs ollama    # one service's logs
+docker compose -p weigh down           # stop and remove the containers; the data stays
+```
+
+`docker compose -p weigh down -v` also deletes the volumes, and with them every memory and claim
+Weigh holds. To read or change the file first, save it:
+
+```bash
+weigh memory compose > compose.yml
+docker compose -f compose.yml up -d
+```
+
+The images are pinned to the versions Weigh is tested with. In a checkout of this repository,
+plain `docker compose up -d` uses the same file.
 
 That is enough for reviews, [repository context](context.md) and
 [rulings](answering.md). Nothing in them leaves your machine.
@@ -27,7 +48,7 @@ It takes about 5 GB of disk, almost all of it the Ollama image:
 Docker on macOS cannot reach the Metal GPU, so the container runs on the CPU. For embeddings
 that is fine: each one is a single pass over a 137M-parameter model. To use the native Ollama
 app instead (smaller, and on the GPU), run `ollama pull nomic-embed-text`, skip the container
-with `docker compose up -d qdrant`, and point Weigh at it with
+with `weigh memory compose | docker compose -f - up -d qdrant`, and point Weigh at it with
 `OLLAMA_URL=http://localhost:11434`.
 
 ## Which keys you need

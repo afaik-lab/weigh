@@ -60,6 +60,7 @@
     "dist",
     "README.md",
     ".env.example",
+    "docker-compose.yml",
     "LICENSE"
   ],
   "engines": {

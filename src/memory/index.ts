@@ -19,6 +19,7 @@ import type {
 export * from './types.js';
 export { PlatformMemoryStore } from './platform.js';
 export { OssMemoryStore } from './oss.js';
+export { ComposeFile } from './compose-file.js';
 
 /** Stand-in used whenever memory is off or unconfigured. Every call is a no-op. */
 export class NullMemoryStore implements MemoryStore {

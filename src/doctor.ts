@@ -143,7 +143,7 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
       (await reachable(`${qdrantUrl}/readyz`))
         ? { name: 'qdrant', status: 'ok', detail: qdrantUrl }
         : { name: 'qdrant', status: 'fail', detail: `unreachable at ${qdrantUrl}`,
-            fix: 'docker compose up -d qdrant' },
+            fix: 'weigh memory compose | docker compose -f - up -d qdrant' },
     );
     if (embeddingProvider === 'ollama') {
       const up = await reachable(`${ollamaUrl}/api/tags`);
@@ -154,7 +154,7 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
       }
       checks.push(
         !up
-          ? { name: 'ollama', status: 'fail', detail: `unreachable at ${ollamaUrl}`, fix: 'docker compose up -d ollama' }
+          ? { name: 'ollama', status: 'fail', detail: `unreachable at ${ollamaUrl}`, fix: 'weigh memory compose | docker compose -f - up -d ollama' }
           : hasModel
             ? { name: 'ollama', status: 'ok', detail: `${ollamaUrl} · ${embeddingModel}` }
             : { name: 'ollama', status: 'warn', detail: `${embeddingModel} not pulled`,
