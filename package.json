@@ -42,17 +42,17 @@
     "version": "bun scripts/sync-plugin-version.ts && git add .claude-plugin/plugin.json"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.278",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.325",
     "@qdrant/js-client-rest": "1.18.0",
-    "mem0ai": "^3.1.8",
-    "ollama": "^0.6.3",
+    "mem0ai": "^3.3.1",
+    "ollama": "^0.6.4",
     "p-queue": "^10.0.0",
     "parse-diff": "^0.12.0",
     "zod": "latest"
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "@types/node": "^26.5.1",
+    "@types/node": "^26.6.6",
     "typescript": "latest"
   },
   "types": "dist/index.d.ts",
