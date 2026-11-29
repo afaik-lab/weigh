@@ -1,0 +1,29 @@
+# Opens a PR when a pinned action or a dependency has a new release. Actions are
+# pinned by commit, and Dependabot updates the hash and its version comment
+# together. The cooldown waits two weeks after a release before proposing it,
+# so a compromised release has time to be caught and pulled first.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Held at 1.18.0 on purpose: 1.19 dropped the .search() method mem0
+      # calls, which breaks recall while writes keep working.
+      - dependency-name: '@qdrant/js-client-rest'
