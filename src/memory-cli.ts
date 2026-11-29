@@ -3,10 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { AgentConfig } from './config.js';
-import { createMemoryStore, resolveScope } from './memory/index.js';
+import { ComposeFile, createMemoryStore, resolveScope } from './memory/index.js';
 import type { MemoryRecord } from './memory/index.js';
 
-export const MEMORY_VERBS = ['status', 'list', 'search', 'clear'] as const;
+export const MEMORY_VERBS = ['status', 'list', 'search', 'clear', 'compose'] as const;
 export type MemoryVerb = (typeof MEMORY_VERBS)[number];
 
 export function isMemoryVerb(value: string | undefined): value is MemoryVerb {
@@ -31,6 +31,13 @@ export async function runMemoryCommand(
   config: AgentConfig,
   options: MemoryCommandOptions,
 ): Promise<number> {
+  // Before the store: printing the file that starts the self-hosted backend
+  // must work when that backend is not running yet.
+  if (verb === 'compose') {
+    process.stdout.write(ComposeFile.read());
+    return 0;
+  }
+
   const store = createMemoryStore(config.memory);
   const scope = resolveScope(config, options.session);
   const emit = (payload: unknown, text: () => string) => {

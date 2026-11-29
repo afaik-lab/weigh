@@ -71,7 +71,7 @@ export class OssMemoryStore implements MemoryStore {
     if (o.embeddingProvider === 'openai' && !o.openAiApiKey && !o.overrides?.embedder) {
       throw new Error(
         'The openai embedder needs OPENAI_API_KEY. Either set it, or switch to the local ' +
-          'embedder with WEIGH_EMBEDDER=ollama (docker compose up -d ollama).',
+          'embedder with WEIGH_EMBEDDER=ollama (weigh memory compose | docker compose -f - up -d ollama).',
       );
     }
 
@@ -132,7 +132,7 @@ export class OssMemoryStore implements MemoryStore {
           /11434/.test(message) || o.embeddingProvider === 'ollama'
             ? `Ollama (${o.ollamaUrl})`
             : `Qdrant (${o.qdrantUrl})`;
-        throw new Error(`${service} is not reachable — run: docker compose up -d. (${message})`);
+        throw new Error(`${service} is not reachable — run: weigh memory compose | docker compose -f - up -d. (${message})`);
       }
       throw err;
     }

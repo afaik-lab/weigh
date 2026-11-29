@@ -74,6 +74,7 @@ src/
     scope.ts      the three scopes, as ids the store filters on
     platform.ts   hosted Mem0 adapter
     oss.ts        self-hosted adapter (Qdrant)
+    compose-file.ts  the Compose file `weigh memory compose` prints
     index.ts      factory, recall/capture helpers, null store
   tools/          which SDK tools exist, and where they may point.
                   index.ts names the allow and deny lists, and holds the
@@ -107,6 +108,7 @@ test/
   corrections.test.ts the grammar, the taxonomy, the ledger, what it does to a review
   promotion.test.ts   what each label teaches, and writing it where recall finds it
   memory.test.ts      adapters, wire format, tools, CLI
+  compose-file.test.ts  the shipped Compose file: one copy, named project, pinned images
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
   version.test.ts     the version doctor reports, and that the plugin agrees
   help.test.ts        every command and every flag has help; --help and --version
