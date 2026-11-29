@@ -1,6 +1,7 @@
 # Publishes @afaik-lab/weigh to npm when a v* tag is pushed, as `npm version` makes one
-# (see CONTRIBUTING.md). npm trusts this workflow by its filename through trusted publishing,
-# so there is no npm token in the repository, and npm attaches provenance on its own.
+# (see CONTRIBUTING.md), then creates the GitHub release for the tag. npm trusts this
+# workflow by its filename through trusted publishing, so there is no npm token in the
+# repository, and npm attaches provenance on its own.
 name: Release
 
 on:
@@ -101,3 +102,26 @@ jobs:
 
       # Verbose, so a refused publish says why instead of a bare 404.
       - run: npm publish --loglevel verbose
+
+  # Its own job, so the one token that can write to the repository never shares a
+  # runner with `bun install` or the npm credential. It runs after publish, so a
+  # GitHub release only exists for a version npm accepted.
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the release
+    steps:
+      # Notes are generated from the pull requests merged since the previous tag.
+      # A re-run after a later failure finds the release already there and stops.
+      - name: GitHub release for the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A release for $GITHUB_REF_NAME already exists"
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

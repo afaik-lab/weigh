@@ -87,6 +87,10 @@ and makes one commit and a `v` tag holding both. The plugin's skills refuse a CL
 themselves, so the two versions must move together; `test/version.test.ts` fails if they
 don't.
 
+Pushing the tag starts the Release workflow. It waits for the tests to pass on the tagged
+commit, publishes to npm, then creates the GitHub release with notes generated from the pull
+requests merged since the previous tag. Edit the notes on GitHub afterwards if they need it.
+
 ## License
 
 Weigh is licensed under the [Mozilla Public License 2.0](LICENSE). Your contributions are
