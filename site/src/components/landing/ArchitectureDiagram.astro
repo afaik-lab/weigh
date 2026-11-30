@@ -1,0 +1,274 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// How the pieces connect: the interfaces above the core, the repository and Claude either side
+// of it, and below it what outlives any one run. On a wide diagram the arrows sit in narrow
+// columns of their own between the boxes; on a narrow one the boxes stack and the caption says
+// how they connect.
+const box = {
+  repository: {
+    title: 'Repository',
+    body: 'The branch under review, in a separate checkout of the exact commit.',
+    tech: 'git worktree · parse-diff',
+  },
+  core: {
+    title: 'Weigh core',
+    body: 'Builds the context, runs the review, applies the floors and forms the verdict.',
+    tech: 'TypeScript · zod',
+  },
+  claude: {
+    title: 'Claude',
+    body: 'Reads and judges the code, with read-only tools.',
+    tech: 'Agent SDK · Claude Code',
+  },
+  config: {
+    title: 'Config',
+    body: 'Defaults, then the repository’s .weigh.json, your file, the environment and flags.',
+    tech: '~/.weigh/config.json · .env',
+  },
+  storage: {
+    title: 'Storage',
+    body: 'Stored reviews, rulings, session transcripts and a cache.',
+    tech: 'JSON · JSONL in ~/.weigh',
+  },
+  memory: {
+    title: 'Memory',
+    body: 'Claims about the repository, found by meaning. Optional.',
+    tech: 'Mem0, or Qdrant + Ollama',
+  },
+};
+const { repository, core, claude, config, storage, memory } = box;
+---
+
+<figure class="diagram not-content">
+  <div class="arch">
+    <div class="box interfaces">
+      <h3>Interfaces</h3>
+      <p>weigh review · answer · context · ask, the Claude Code plugin, or import it as a library</p>
+      <code>TypeScript · Node 22+ · npm</code>
+    </div>
+    <div class="down" aria-hidden="true"></div>
+
+    <div class="box repository"><h3>{repository.title}</h3><p>{repository.body}</p><code>{repository.tech}</code></div>
+    <div class="link to-right" aria-hidden="true"></div>
+    <div class="box core"><h3>{core.title}</h3><p>{core.body}</p><code>{core.tech}</code></div>
+    <div class="link both" aria-hidden="true"><i></i></div>
+    <div class="box claude"><h3>{claude.title}</h3><p>{claude.body}</p><code>{claude.tech}</code></div>
+
+    <div class="bus" aria-hidden="true"><span><i></i></span><span></span><span><i></i></span><span></span><span><i></i></span></div>
+
+    <div class="box config"><h3>{config.title}</h3><p>{config.body}</p><code>{config.tech}</code></div>
+    <div class="box storage"><h3>{storage.title}</h3><p>{storage.body}</p><code>{storage.tech}</code></div>
+    <div class="box memory"><h3>{memory.title}</h3><p>{memory.body}</p><code>{memory.tech}</code></div>
+  </div>
+  <figcaption>
+    Everything connects through the core. It reads the branch on one side and hands the work to
+    Claude on the other; config, storage and memory sit under it and outlive any one run.
+  </figcaption>
+</figure>
+
+<style>
+  .arch {
+    --line: var(--sl-color-gray-4);
+    display: grid;
+    gap: 1rem;
+  }
+
+  .box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 1.25rem;
+    background: var(--weigh-card);
+    border: 1px solid var(--weigh-card-border);
+    border-radius: 1rem;
+  }
+
+  .core {
+    border-color: var(--sl-color-accent);
+    box-shadow: 0 0 0 1px var(--sl-color-accent);
+  }
+
+  .claude {
+    border-color: var(--weigh-emphasis);
+    box-shadow: 0 0 0 1px var(--weigh-emphasis);
+  }
+
+  h3 {
+    margin: 0;
+    font-size: var(--sl-text-lg);
+    color: var(--sl-color-white);
+  }
+
+  p {
+    flex: 1;
+    margin: 0;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-2);
+  }
+
+  code {
+    font-family: var(--sl-font-mono);
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-accent-high);
+  }
+
+  .down,
+  .link,
+  .bus {
+    display: none;
+  }
+
+  @container diagram (min-width: 52rem) {
+    .arch {
+      grid-template-columns: 1fr 3.5rem 1.2fr 3.5rem 1fr;
+      gap: 0;
+    }
+
+    .interfaces {
+      flex-direction: row;
+      align-items: center;
+      gap: 2rem;
+    }
+
+    .interfaces h3 {
+      white-space: nowrap;
+    }
+
+    .interfaces code {
+      white-space: nowrap;
+    }
+
+    /* From the interfaces down into the core. */
+    .down {
+      display: block;
+      position: relative;
+      height: 2.5rem;
+    }
+
+    .down::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0.1rem;
+      border-left: 2px solid var(--line);
+    }
+
+    .down::after,
+    .bus i {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: 0.15rem;
+      width: 0.6rem;
+      height: 0.6rem;
+      margin-left: -0.27rem;
+      border-right: 2px solid var(--line);
+      border-bottom: 2px solid var(--line);
+      transform: rotate(45deg);
+    }
+
+    /* Between the boxes of the middle row: into the core, and both ways with Claude. */
+    .link {
+      display: block;
+      position: relative;
+    }
+
+    .link::before {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 0.15rem;
+      right: 0.15rem;
+      border-top: 2px solid var(--line);
+    }
+
+    .link::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      right: 0.15rem;
+      width: 0.6rem;
+      height: 0.6rem;
+      margin-top: -0.27rem;
+      border-right: 2px solid var(--line);
+      border-top: 2px solid var(--line);
+      transform: rotate(45deg);
+    }
+
+    .both {
+      --line: var(--weigh-emphasis);
+    }
+
+    /* The two-way link's second head, pointing back into the core. */
+    .both i {
+      position: absolute;
+      top: 50%;
+      left: 0.15rem;
+      width: 0.6rem;
+      height: 0.6rem;
+      margin-top: -0.27rem;
+      border-left: 2px solid var(--line);
+      border-bottom: 2px solid var(--line);
+      transform: rotate(45deg);
+    }
+
+    /* From the core down to the three boxes beneath it: a stem, a rail, and a drop to each. */
+    .bus {
+      display: grid;
+      grid-template-columns: subgrid;
+      height: 2.5rem;
+    }
+
+    .bus span {
+      position: relative;
+    }
+
+    .bus span::before {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 0;
+      right: 0;
+      border-top: 2px solid var(--line);
+    }
+
+    .bus span:first-child::before {
+      left: 50%;
+    }
+
+    .bus span:last-child::before {
+      right: 50%;
+    }
+
+    .bus span:nth-child(odd)::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      bottom: 0.1rem;
+      border-left: 2px solid var(--line);
+    }
+
+    .bus span:nth-child(3)::after {
+      top: 0;
+    }
+
+    /* Every cell is placed: left to auto-placement, the middle row would start beside the
+       arrow under the interfaces rather than under it. */
+    .interfaces { grid-area: 1 / 1 / 2 / -1; }
+    .down { grid-area: 2 / 3; }
+    .repository { grid-area: 3 / 1; }
+    .to-right { grid-area: 3 / 2; }
+    .core { grid-area: 3 / 3; }
+    .both { grid-area: 3 / 4; }
+    .claude { grid-area: 3 / 5; }
+    .bus { grid-area: 4 / 1 / 5 / -1; }
+    .config { grid-area: 5 / 1; }
+    .storage { grid-area: 5 / 3; }
+    .memory { grid-area: 5 / 5; }
+  }
+</style>

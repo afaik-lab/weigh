@@ -1,0 +1,37 @@
+---
+title: Documentation
+description: Every page of the Weigh docs, from a first review to the configuration reference.
+# The page is itself a list of pages, so a table of contents would only repeat its headings.
+tableOfContents: false
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+New to Weigh? Start with [Get started](/docs/get-started/).
+
+## Overview
+
+<LinkCard title="Get started" href="/docs/get-started/" description="Install, sign in, a first review and a first ruling." />
+<LinkCard title="How it works" href="/how-it-works/" description="What a review is handed, how it is made to read, what it can never do, and how rulings teach." />
+<LinkCard title="Architecture" href="/architecture/" description="How the interfaces, the core, Claude, config, storage and memory connect." />
+
+## Using Weigh
+
+<LinkCard title="Setup" href="/docs/setup/" description="Install, credentials and memory, in detail." />
+<LinkCard title="Reviewing a branch" href="/docs/reviewing/" description="Models, effort, cost ceilings, the coverage and confidence floors, and a second pass that tries to refute the findings." />
+<LinkCard title="Stored reviews" href="/docs/stored-reviews/" description="Reading a review back, and what a second review of the same branch carries over." />
+<LinkCard title="Answering a review" href="/docs/answering/" description="The five rulings, and what each one teaches." />
+<LinkCard title="Repository context" href="/docs/context/" description="The claims a review is told, and keeping them current." />
+<LinkCard title="Driving it from Claude Code" href="/docs/claude-code/" description="The plugin's skills and settings." />
+<LinkCard title="Asking a question" href="/docs/asking/" description="The prompt mode, and its sessions." />
+
+## Memory
+
+<LinkCard title="Memory" href="/docs/memory/" description="What is remembered, and hosted Mem0 or self-hosted." />
+<LinkCard title="Self-hosting memory" href="/docs/self-hosting/" description="Qdrant and Ollama in Docker, and which keys you need." />
+
+## Reference
+
+<LinkCard title="Configuration" href="/docs/configuration/" description="Every setting, and a shared .weigh.json per repository." />
+<LinkCard title="Library" href="/docs/library/" description="Using Weigh from TypeScript." />
+<LinkCard title="Layout" href="/docs/layout/" description="Where everything lives in the source." />

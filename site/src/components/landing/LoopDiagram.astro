@@ -1,0 +1,27 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// How a ruling reaches the next review: five steps and a line back to the first.
+import Return from './Return.astro';
+import Steps, { type Step } from './Steps.astro';
+
+const steps: Step[] = [
+  { title: 'Review', body: 'Reports findings, numbered #1, #2, #3.' },
+  { title: 'You answer', body: 'One line, no model call: “#3 is intentional, …”' },
+  { title: 'Recorded', body: 'Kept against the finding’s fingerprint, which survives the code moving.' },
+  { title: 'Promoted', body: 'With memory on, your reason becomes a claim about the repository, with the code as evidence.' },
+  { title: 'Known up front', body: 'The next review is told before it looks, so the finding is not produced.' },
+];
+---
+
+<figure class="diagram not-content">
+  <Steps steps={steps} highlight={5} />
+  <Return from={5} to={1} columns={steps.length} label="the next review starts here" summary="And the next review starts again at step 1" />
+  <figcaption>
+    What is promoted is the reason, not the ruling: <b>intentional</b> becomes a house convention,
+    and <b>incorrect</b> becomes a fact about the code. It is always a statement about the code,
+    never “stop reporting this”, so if the code changes, the finding comes back.
+  </figcaption>
+</figure>

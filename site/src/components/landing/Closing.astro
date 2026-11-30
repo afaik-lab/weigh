@@ -1,0 +1,49 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The band that ends the landing page: one line, and where to go next.
+import { LinkButton } from '@astrojs/starlight/components';
+---
+
+<section class="closing not-content">
+  <h2>Try it on your next branch</h2>
+  <p>Open source under MPL-2.0. It cannot change your code, and when it is wrong, you can tell it why.</p>
+  <div class="actions">
+    <LinkButton href="/docs/get-started/" icon="right-arrow">Get started</LinkButton>
+    <LinkButton href="https://github.com/afaik-lab/weigh" variant="secondary" icon="github">GitHub</LinkButton>
+    <LinkButton href="https://www.npmjs.com/package/@afaik-lab/weigh" variant="minimal" icon="external">npm</LinkButton>
+  </div>
+</section>
+
+<style>
+  .closing {
+    margin-top: 4rem;
+    padding: clamp(1.5rem, 5vw, 3rem);
+    text-align: center;
+    background: var(--weigh-card);
+    border: 1px solid var(--weigh-card-border);
+    border-radius: 1.5rem;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: var(--sl-text-h2);
+    color: var(--sl-color-white);
+  }
+
+  p {
+    margin: 0.75rem auto 1.5rem;
+    max-width: 36rem;
+    color: var(--sl-color-gray-2);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    justify-content: center;
+    align-items: center;
+  }
+</style>

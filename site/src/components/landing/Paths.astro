@@ -1,0 +1,82 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Where to go from the landing page: one line each, and the page that says the rest.
+const paths = [
+  {
+    title: 'In Claude Code',
+    body: 'Ask Claude for a Weigh review and answer its findings in the chat. The plugin drives the CLI.',
+    href: '/docs/claude-code/',
+    link: 'Driving it from Claude Code',
+  },
+  {
+    title: 'Memory is optional',
+    body: 'Hosted Mem0 with one key, or self-hosted in Docker with none. Without it, reviews and rulings still work.',
+    href: '/docs/memory/',
+    link: 'Memory',
+  },
+  {
+    title: 'How a review works',
+    body: 'What it is handed, how it is made to read before it reports, and what it can never do.',
+    href: '/how-it-works/',
+    link: 'How it works',
+  },
+];
+---
+
+<ul class="paths not-content">
+  {
+    paths.map(({ title, body, href, link }) => (
+      <li>
+        <h3>{title}</h3>
+        <p>{body}</p>
+        <a href={href}>{link} →</a>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  .paths {
+    display: grid;
+    gap: 1.5rem;
+    margin: 3rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media (min-width: 50rem) {
+    .paths {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.5rem;
+    background: var(--weigh-card);
+    border: 1px solid var(--weigh-card-border);
+    border-radius: 1rem;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: var(--sl-text-xl);
+    color: var(--sl-color-white);
+  }
+
+  p {
+    flex: 1;
+    margin: 0;
+    color: var(--sl-color-gray-2);
+  }
+
+  a {
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-text-accent);
+  }
+</style>

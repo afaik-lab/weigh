@@ -1,9 +1,15 @@
 # Setup
 
+New to Weigh? [Get started](get-started.md) walks through a first review. This page has the
+details behind it.
+
 ```bash
 npm install -g @afaik-lab/weigh    # or: bun add -g @afaik-lab/weigh
 weigh doctor                       # says what is still missing
 ```
+
+It also installs `wei`, a shorter name for the same command: `wei review --base main` is
+`weigh review --base main`. The docs write `weigh` throughout.
 
 To try it without installing, `npx @afaik-lab/weigh doctor` runs it once; it does not put
 `weigh` on your PATH.
@@ -32,7 +38,18 @@ See [what the cost means](reviewing.md#what-the-cost-means).
 > published package therefore documents the API key first and treats subscription auth as the
 > development path.
 
-Working on Weigh itself:
+## Memory
+
+For long-term memory, pick a backend — see [Memory](memory.md), or
+[Self-hosting memory](self-hosting.md) to keep it on your machine. The prompt path remembers its
+conversations in it, and a review reads what it holds about the repository — see
+[repository context](context.md). The fastest path:
+
+```bash
+echo 'MEM0_API_KEY=m0-...' >> ~/.weigh/.env   # hosted Mem0, nothing else to run
+```
+
+## Working on Weigh itself
 
 ```bash
 bun install
@@ -44,12 +61,3 @@ bun run build      # emit dist/ — what npm publishes
 Weigh runs against *other* people's repositories, so it never reads a `.env` from the
 directory it is pointed at — including this one. Exporting the variables yourself works
 too, and is what CI does.
-
-For long-term memory, pick a backend — see [Memory](memory.md), or
-[Self-hosting memory](self-hosting.md) to keep it on your machine. The prompt path remembers its
-conversations in it, and a review reads what it holds about the repository — see
-[repository context](context.md). The fastest path:
-
-```bash
-echo 'MEM0_API_KEY=m0-...' >> ~/.weigh/.env   # hosted Mem0, nothing else to run
-```

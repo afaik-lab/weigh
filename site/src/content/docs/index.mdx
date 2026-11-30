@@ -1,0 +1,34 @@
+---
+title: Weigh
+description: A read-only code review agent that learns from your rulings. Built on the Claude Agent SDK.
+template: splash
+hero:
+  title: Reviews the code, <span class="weigh-emphasis">not just the diff.</span>
+  tagline: Weigh is a read-only code review agent built on the Claude Agent SDK. Point it at a branch and it judges the change against the code around it. Tell it which findings were wrong and why, and later reviews know.
+  actions:
+    - text: Get started
+      link: /docs/get-started/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/afaik-lab/weigh
+      icon: github
+      variant: minimal
+---
+
+import Closing from '../../components/landing/Closing.astro';
+import LoopDiagram from '../../components/landing/LoopDiagram.astro';
+import Paths from '../../components/landing/Paths.astro';
+import Pillars from '../../components/landing/Pillars.astro';
+
+<Pillars />
+
+## How a ruling teaches
+
+A review that is read and forgotten teaches nothing. Weigh reports, you answer, and the answer
+shapes the next review.
+
+<LoopDiagram />
+
+<Paths />
+
+<Closing />

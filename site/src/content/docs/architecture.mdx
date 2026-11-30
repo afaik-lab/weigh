@@ -1,0 +1,41 @@
+---
+title: Architecture
+description: How Weigh's pieces connect — the interfaces, the core, the repository under review, Claude, and the config, storage and memory that outlive a run.
+# The sidebar stays; the table of contents goes, and theme.css widens the page for its
+# diagram.
+tableOfContents: false
+---
+
+import ArchitectureDiagram from '../../components/landing/ArchitectureDiagram.astro';
+
+<ArchitectureDiagram />
+
+## Interfaces
+
+You come in through the CLI (`weigh`, or `wei`), through the Claude Code plugin, which drives
+the CLI, or by importing Weigh as a library. It is TypeScript, published on npm, and runs on
+Node 22 or later.
+
+## The core, the repository and Claude
+
+The core reads the branch from a separate git worktree at the exact commit, so line numbers
+match the code the findings describe, and parses the diff. It hands the work to Claude through
+the Claude Agent SDK, which runs the Claude Code binary: you sign in with an API key or a
+Claude Code login, and only `Read`, `Grep` and `Glob` are offered. [How it works](/how-it-works/)
+follows a review through.
+
+## Config, storage and memory
+
+Three things sit under the core and outlive any one run.
+
+- **Config** layers the defaults, the repository's `.weigh.json`, `~/.weigh/config.json`, the
+  environment and flags, each over the last. `~/.weigh/.env` keeps variables between shells.
+  See [Configuration](/docs/configuration/).
+- **Storage** is plain files in `~/.weigh`: stored reviews as JSON, rulings and session
+  transcripts as JSON Lines, and a cache of checkouts and the model catalogue. See
+  [Stored reviews](/docs/stored-reviews/).
+- **Memory** holds claims about the repository, found by meaning: hosted Mem0 with one key, or
+  self-hosted, with Qdrant for vectors and Ollama running `nomic-embed-text` for embeddings. It
+  is optional. See [Memory](/docs/memory/).
+
+[Layout](/docs/layout/) says where each of these lives in the source.

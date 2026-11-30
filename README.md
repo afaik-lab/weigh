@@ -26,8 +26,9 @@ weigh doctor                          # says what is still missing
 
 It also installs `wei`, a shorter name for the same command.
 
-[Setup](docs/setup.md) covers a Claude Code login, keeping the key in `~/.weigh/.env`, and
-turning on memory.
+[Get started](docs/get-started.md) walks through a first review, from here to answering its
+first finding. [Setup](docs/setup.md) covers a Claude Code login, keeping the key in
+`~/.weigh/.env`, and turning on memory.
 
 ## Review a branch
 
@@ -81,6 +82,7 @@ fact at a time (`/weigh:claim`). It drives the CLI, so install that too.
 
 ## Documentation
 
+- [Get started](docs/get-started.md): install, sign in, a first review and a first ruling
 - [Setup](docs/setup.md): install, credentials, memory
 - [Reviewing a branch](docs/reviewing.md): models, effort, cost ceilings, the coverage and
   confidence floors, and a second pass that tries to refute the findings

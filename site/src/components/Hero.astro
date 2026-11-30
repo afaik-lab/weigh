@@ -1,0 +1,63 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Starlight's hero with the install command under its buttons, and a review in a terminal
+// beside it where Starlight would put an image.
+import { Code } from '@astrojs/starlight/components';
+import Default from '@astrojs/starlight/components/Hero.astro';
+import Terminal from './landing/Terminal.astro';
+---
+
+<div class="weigh-hero">
+  <div class="intro">
+    <Default />
+    <div class="install">
+      <Code code="npm install -g @afaik-lab/weigh" lang="bash" frame="none" />
+      <p>Node 22 or later. It also installs <code>wei</code>, a shorter name for the same command.</p>
+    </div>
+  </div>
+  <Terminal />
+</div>
+
+<style>
+  .weigh-hero {
+    display: grid;
+    gap: 2rem;
+    align-items: center;
+    padding-block: clamp(1.5rem, 6vmin, 4rem) 2rem;
+  }
+
+  /* Starlight's hero keeps a column for an image and its own tall padding; here the terminal
+     is the image, in this grid, so the hero is one column with none. */
+  .weigh-hero :global(.hero) {
+    grid-template-columns: 100%;
+    padding-block: 0;
+  }
+
+  .install {
+    margin-top: 1.5rem;
+    text-align: center;
+  }
+
+  .install p {
+    margin-top: 0.5rem;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+
+  /* Starlight's hero centres its copy on a phone and aligns it to the start from 50rem. */
+  @media (min-width: 50rem) {
+    .install {
+      text-align: start;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .weigh-hero {
+      grid-template-columns: 1fr 1fr;
+      gap: 4rem;
+    }
+  }
+</style>
