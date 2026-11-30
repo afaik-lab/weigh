@@ -21,8 +21,10 @@ export default defineConfig({
       ],
       components: { Hero: './src/components/Hero.astro' },
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/afaik-lab/weigh' }],
-      // The pages come from the repository's docs/ folder, through src/docs-folder.
+      // How it works lives in the site, for its diagrams; the rest come from the repository's
+      // docs/ folder, through src/docs-folder.
       sidebar: [
+        { label: 'Overview', items: ['how-it-works'] },
         {
           label: 'Using Weigh',
           items: ['setup', 'reviewing', 'stored-reviews', 'answering', 'context', 'claude-code', 'asking'].map(

@@ -39,7 +39,7 @@ const { from, to, columns, label, summary = label } = Astro.props;
     content: '↺ ';
   }
 
-  @media (min-width: 64rem) {
+  @container diagram (min-width: 52rem) {
     /* A column is (100% - the gaps) / columns wide, so step i's centre sits at
        column * (i - 0.5) + gap * (i - 1). */
     .return {

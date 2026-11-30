@@ -1,0 +1,55 @@
+---
+title: How it works
+description: What a Weigh review is handed, how it is made to read before it reports, what it can never do, and how your rulings reach the next review.
+# Full width, like the landing page, so the diagrams have room for their rows.
+template: splash
+---
+
+import LoopDiagram from '../../components/landing/LoopDiagram.astro';
+import ReadOnly from '../../components/landing/ReadOnly.astro';
+import ReviewFlow from '../../components/landing/ReviewFlow.astro';
+
+Weigh is a code review agent with no interface of its own: you give it a branch, it gives you a
+review. This page follows one review through, then shows why you can trust what it did, and how
+what you tell it reaches the next one.
+
+## What happens in a review
+
+Weigh collects the diff against your base branch, then assembles what the model is handed: the
+diff within a size budget, the full list of changed files, a profile of the repository, and
+anything already known about it. That last part is the claims about the repository, the last
+review of this branch and your rulings, and it goes in before the model forms a view of the
+change.
+
+The model reads and searches. Before it may report, Weigh checks that it opened enough of the
+change, and sends it back if not. Findings then pass the confidence floor and, if you asked,
+a second pass told to kill them rather than defend them. The verdict comes last, and the review
+is kept so the next one can compare.
+
+<ReviewFlow />
+
+[Reviewing a branch](/docs/reviewing/) has the floors, the ceilings and the models.
+
+## Read-only by construction
+
+Weigh does not ask the model to behave, and it does not block a write when one is attempted.
+The tools that write, run commands or reach the network are not in the request at all. The web
+tools are left out for a different reason: read-only says nothing about sending data out, and
+the code under review is someone else's branch, which could carry instructions aimed at the
+model.
+
+The branch is untrusted input in other ways too. Every path is checked against the repository
+root, symlinks included, and the branch's own Claude settings and hooks are never loaded.
+
+<ReadOnly />
+
+## How a ruling teaches
+
+A filter takes the same finding out after every review, forever. A loop stops it being
+produced. When you mark a finding intentional or incorrect, the sentence you wrote becomes a
+claim about the repository, and the next review reads it before it looks at the change.
+
+<LoopDiagram />
+
+[Answering a review](/docs/answering/) has all five rulings, and
+[Repository context](/docs/context/) how claims are written, checked and kept current.

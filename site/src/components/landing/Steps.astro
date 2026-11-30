@@ -85,7 +85,7 @@ const { steps, highlight } = Astro.props;
     color: var(--sl-color-gray-2);
   }
 
-  @media (min-width: 64rem) {
+  @container diagram (min-width: 52rem) {
     .steps {
       grid-template-columns: repeat(var(--columns), 1fr);
       gap: var(--weigh-steps-gap);

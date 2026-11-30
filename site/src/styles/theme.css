@@ -56,9 +56,11 @@
   color: var(--weigh-emphasis);
 }
 
-/* The landing page's diagrams: a figure, then a caption under it. */
+/* The diagrams: a figure, then a caption under it. A diagram lays itself out by the width it
+   is given rather than the screen's, so it reads the same on a page with a sidebar. */
 .diagram {
   margin: 1.5rem 0 0;
+  container: diagram / inline-size;
 }
 
 .diagram figcaption {
