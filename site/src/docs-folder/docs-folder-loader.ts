@@ -32,7 +32,10 @@ export class DocsFolderLoader implements Pick<Loader, 'name' | 'load'> {
     context.watcher?.on('all', (event, path) => {
       if (!path.startsWith(dir) || !path.endsWith('.md')) return;
       if (event === 'unlink') context.store.delete(this._id(path));
-      else if (event === 'add' || event === 'change') void this._loadFile(context, path);
+      // A file can fail to load mid-edit, say with its title line deleted. That is an error
+      // to show, not a rejection nothing awaits, which would stop the dev server.
+      else if (event === 'add' || event === 'change')
+        this._loadFile(context, path).catch((error: unknown) => context.logger.error(String(error)));
     });
   };
 

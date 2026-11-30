@@ -6,7 +6,9 @@
 // A line back from one step to an earlier one, drawn under a row of Steps: a U from the
 // centre of step `from` to the centre of step `to`, with an arrowhead pointing up into `to`.
 // In a column it is said in words instead, as `summary`, which can name the steps the label
-// leaves to the drawing.
+// leaves to the drawing. The summary is what a screen reader hears at any width: the drawing
+// and its short label are hidden from it, and on a wide diagram the summary is hidden only
+// from sight.
 interface Props {
   from: number;
   to: number;
@@ -18,8 +20,8 @@ interface Props {
 const { from, to, columns, label, summary = label } = Astro.props;
 ---
 
-<div class="return" style={`--from: ${from}; --to: ${to}; --columns: ${columns}`} aria-hidden="true">
-  <span class="label">{label}</span>
+<div class="return" style={`--from: ${from}; --to: ${to}; --columns: ${columns}`}>
+  <span class="label" aria-hidden="true">{label}</span>
   <span class="summary">{summary}</span>
 </div>
 
@@ -67,7 +69,12 @@ const { from, to, columns, label, summary = label } = Astro.props;
     }
 
     .summary {
-      display: none;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
 
     .label {
