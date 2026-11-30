@@ -19,7 +19,10 @@ export default defineConfig({
         '@fontsource/jetbrains-mono/600.css',
         './src/styles/theme.css',
       ],
-      components: { Hero: './src/components/Hero.astro' },
+      components: {
+        Hero: './src/components/Hero.astro',
+        SocialIcons: './src/components/SocialIcons.astro',
+      },
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/afaik-lab/weigh' }],
       // How it works and Architecture live in the site, for their diagrams; the rest come from
       // the repository's docs/ folder, through src/docs-folder.

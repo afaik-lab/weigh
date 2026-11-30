@@ -1,0 +1,41 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Starlight's social icons, with the site's two main links before them. Starlight puts this
+// component on the right of the header, and in the footer of the menu on a phone.
+import Default from '@astrojs/starlight/components/SocialIcons.astro';
+
+const links = [
+  { label: 'Get started', href: '/docs/get-started/' },
+  { label: 'Docs', href: '/docs/' },
+];
+const here = Astro.url.pathname;
+---
+
+<nav aria-label="Main">
+  {links.map(({ label, href }) => <a href={href} aria-current={here === href ? 'page' : undefined}>{label}</a>)}
+</nav>
+<Default />
+
+<style>
+  nav {
+    display: flex;
+    gap: 1.5rem;
+    margin-inline-end: 0.5rem;
+  }
+
+  a {
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+    color: var(--sl-color-gray-2);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  a:hover,
+  a[aria-current='page'] {
+    color: var(--sl-color-white);
+  }
+</style>
