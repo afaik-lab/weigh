@@ -5,6 +5,9 @@ npm install -g @afaik-lab/weigh    # or: bun add -g @afaik-lab/weigh
 weigh doctor                       # says what is still missing
 ```
 
+It also installs `wei`, a shorter name for the same command: `wei review --base main` is
+`weigh review --base main`. The docs write `weigh` throughout.
+
 To try it without installing, `npx @afaik-lab/weigh doctor` runs it once; it does not put
 `weigh` on your PATH.
 
@@ -13,9 +16,13 @@ settings (`weigh config set`), sessions, stored reviews and your rulings.
 
 Weigh authenticates with an Anthropic API key:
 
+
+
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...   # from platform.claude.com
 ```
+
+
 
 The SDK calls Claude through the Claude Code binary, which resolves a login of its own, so on
 your own machine a Claude Code login (`claude setup-token`) works too. To keep a key without
@@ -26,13 +33,17 @@ The cost Weigh reports is priced at API rates whichever way you log in. With an 
 what you are billed; with a subscription it is what the run would have cost, not what you pay.
 See [what the cost means](reviewing.md#what-the-cost-means).
 
+
+
 > **On redistributing this.** Authenticating with your own subscription for your own work is the
 > intended use. Shipping Weigh so *other people* run it against *their* claude.ai subscriptions is
 > not: Anthropic requires prior approval for third-party products that offer claude.ai login. The
 > published package therefore documents the API key first and treats subscription auth as the
 > development path.
 
-Working on Weigh itself:
+
+
+## Working on Weigh itself
 
 ```bash
 bun install
