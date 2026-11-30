@@ -24,7 +24,7 @@ export default defineConfig({
       // How it works lives in the site, for its diagrams; the rest come from the repository's
       // docs/ folder, through src/docs-folder.
       sidebar: [
-        { label: 'Overview', items: ['how-it-works'] },
+        { label: 'Overview', items: ['docs/get-started', 'how-it-works'] },
         {
           label: 'Using Weigh',
           items: ['setup', 'reviewing', 'stored-reviews', 'answering', 'context', 'claude-code', 'asking'].map(
