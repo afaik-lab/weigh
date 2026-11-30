@@ -1,0 +1,56 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Weigh's look, taken from the launch deck: a deep navy and a warm off-white, a sky blue
+   for the interface and an orange for emphasis. Starlight reads its colours and fonts from
+   these variables; the --weigh-* ones are for the landing page. Dark is Starlight's
+   default theme, light is the override. */
+:root {
+  --sl-font: 'IBM Plex Sans', sans-serif;
+  --sl-font-mono: 'JetBrains Mono', monospace;
+  --weigh-font-display: 'Space Grotesk Variable', sans-serif;
+
+  --sl-color-accent-low: #1d3354;
+  --sl-color-accent: #5fa8f5;
+  --sl-color-accent-high: #8ec5ff;
+  --sl-color-white: #f6f5f1;
+  --sl-color-gray-1: #e3e7ee;
+  --sl-color-gray-2: #b8c4d6;
+  --sl-color-gray-3: #8b97ab;
+  --sl-color-gray-4: #56637c;
+  --sl-color-gray-5: #2e3d5c;
+  --sl-color-gray-6: #1c2740;
+  --sl-color-black: #121a2b;
+
+  --weigh-emphasis: #e8833a;
+  --weigh-card: #1c2740;
+  --weigh-card-border: #2e3d5c;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #d9e7f6;
+  --sl-color-accent: #2563a6;
+  --sl-color-accent-high: #173e69;
+  --sl-color-white: #121a2b;
+  --sl-color-gray-1: #1c2740;
+  --sl-color-gray-2: #2e3d5c;
+  --sl-color-gray-3: #4a5568;
+  --sl-color-gray-4: #8a8f99;
+  --sl-color-gray-5: #ddd9ce;
+  --sl-color-gray-6: #ece9e1;
+  --sl-color-gray-7: #f1efe9;
+  --sl-color-black: #f6f5f1;
+
+  --weigh-emphasis: #b4501a;
+  --weigh-card: #fdfcf9;
+  --weigh-card-border: #ddd9ce;
+}
+
+:is(h1, h2, h3, h4, .site-title) {
+  font-family: var(--weigh-font-display);
+}
+
+.weigh-emphasis {
+  color: var(--weigh-emphasis);
+}

@@ -1,0 +1,76 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// A review and an answer as they read in a terminal. Illustrative, and labelled so. It stays
+// dark in the light theme too, because that is what a terminal looks like.
+type Line = { text: string; kind?: 'command' | 'dim' | 'verdict' | 'finding' };
+
+const lines: Line[] = [
+  { text: '$ weigh review --base main', kind: 'command' },
+  { text: '[0:01] recall 4 claims from memory', kind: 'dim' },
+  { text: '[0:03] read src/cart.ts', kind: 'dim' },
+  { text: '[0:09] grep applyDiscount', kind: 'dim' },
+  { text: '[0:21] report', kind: 'dim' },
+  { text: '' },
+  { text: 'NEEDS WORK · 1 medium, 1 low', kind: 'verdict' },
+  { text: '#1 medium · src/cart.ts:42', kind: 'finding' },
+  { text: '   Discount applied twice on a coupon and a sale' },
+  { text: '#2 low · src/cart.ts:57', kind: 'finding' },
+  { text: '   No test covers an empty basket' },
+  { text: 'coverage read 5 of 5 changed files', kind: 'dim' },
+  { text: '' },
+  { text: '$ weigh answer "#2 is out-of-scope, tests come later"', kind: 'command' },
+];
+---
+
+<figure class="terminal not-content">
+  <pre aria-label="A Weigh review in a terminal">{lines.map((line) => <span class={line.kind}>{line.text}{'\n'}</span>)}</pre>
+  <figcaption>Illustrative output</figcaption>
+</figure>
+
+<style>
+  .terminal {
+    margin: 0;
+    min-width: 0;
+  }
+
+  pre {
+    margin: 0;
+    padding: 1.5rem;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    font-family: var(--sl-font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    color: #b8c4d6;
+    background: #0c1220;
+    border: 1px solid #2e3d5c;
+    border-radius: 1rem;
+  }
+
+  .command {
+    color: #8ec5ff;
+  }
+
+  .dim {
+    color: #8b97ab;
+  }
+
+  .verdict {
+    color: #e8833a;
+    font-weight: 600;
+  }
+
+  .finding {
+    color: #f6f5f1;
+  }
+
+  figcaption {
+    margin-top: 0.5rem;
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+    text-align: end;
+  }
+</style>

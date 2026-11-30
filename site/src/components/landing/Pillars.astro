@@ -1,0 +1,66 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The three ideas the rest of the page expands on.
+const pillars = [
+  {
+    title: 'Reads before it judges',
+    body: 'Opens the files a branch touches and the code around them, then reports findings tied to the lines they rest on. If it skipped too much of the change, its report is sent back.',
+  },
+  {
+    title: 'Read-only by construction',
+    body: 'It can read, search and list files. Tools that write, run commands or reach the network are left out of the request, so it never sees one to be talked into.',
+  },
+  {
+    title: 'Learns from your rulings',
+    body: 'Tell it a finding is wrong or intentional, and why. The next review is told before it starts, so the same finding is not raised again.',
+  },
+];
+---
+
+<ul class="pillars not-content">
+  {
+    pillars.map(({ title, body }) => (
+      <li>
+        <h3>{title}</h3>
+        <p>{body}</p>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  .pillars {
+    display: grid;
+    gap: 1.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media (min-width: 50rem) {
+    .pillars {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+
+  li {
+    padding: 1.5rem;
+    background: var(--weigh-card);
+    border: 1px solid var(--weigh-card-border);
+    border-radius: 1rem;
+  }
+
+  h3 {
+    margin: 0 0 0.75rem;
+    font-size: var(--sl-text-xl);
+    color: var(--sl-color-white);
+  }
+
+  p {
+    margin: 0;
+    color: var(--sl-color-gray-2);
+  }
+</style>

@@ -11,6 +11,15 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Weigh',
+      customCss: [
+        '@fontsource-variable/space-grotesk',
+        '@fontsource/ibm-plex-sans/400.css',
+        '@fontsource/ibm-plex-sans/600.css',
+        '@fontsource/jetbrains-mono/400.css',
+        '@fontsource/jetbrains-mono/600.css',
+        './src/styles/theme.css',
+      ],
+      components: { Hero: './src/components/Hero.astro' },
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/afaik-lab/weigh' }],
       // The pages come from the repository's docs/ folder, through src/docs-folder.
       sidebar: [

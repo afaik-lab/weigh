@@ -1,0 +1,37 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Starlight's hero, with a review in a terminal beside it where Starlight would put an image.
+import Default from '@astrojs/starlight/components/Hero.astro';
+import Terminal from './landing/Terminal.astro';
+---
+
+<div class="weigh-hero">
+  <Default />
+  <Terminal />
+</div>
+
+<style>
+  .weigh-hero {
+    display: grid;
+    gap: 2rem;
+    align-items: center;
+    padding-block: clamp(1.5rem, 6vmin, 4rem) 2rem;
+  }
+
+  /* Starlight's hero keeps a column for an image and its own tall padding; here the terminal
+     is the image, in this grid, so the hero is one column with none. */
+  .weigh-hero :global(.hero) {
+    grid-template-columns: 100%;
+    padding-block: 0;
+  }
+
+  @media (min-width: 64rem) {
+    .weigh-hero {
+      grid-template-columns: 1fr 1fr;
+      gap: 4rem;
+    }
+  }
+</style>
