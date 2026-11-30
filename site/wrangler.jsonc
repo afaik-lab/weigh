@@ -1,6 +1,7 @@
 // The weigh.sh site on Cloudflare Workers, as static assets only: Astro builds every page
 // ahead of time, so there is no Worker script and no adapter. Workers Builds runs from this
-// directory: it installs with Bun, runs `bun run build`, then `npx wrangler deploy`.
+// directory: it installs with Bun, runs `bun run build`, then `npx wrangler deploy` on main
+// and `npx wrangler preview` on any other branch.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "weigh-site",
@@ -9,5 +10,8 @@
     "directory": "./dist",
     // Astro builds a 404.html; serve it, with a 404 status, for any path that has no page.
     "not_found_handling": "404-page"
-  }
+  },
+  // Lets `wrangler preview` give each branch its own preview, which Workers Builds runs for
+  // every branch but main. Empty: a preview uses the settings above.
+  "previews": {}
 }
