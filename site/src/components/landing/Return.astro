@@ -1,0 +1,84 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// A line back from one step to an earlier one, drawn under a row of Steps: a U from the
+// centre of step `from` to the centre of step `to`, with an arrowhead pointing up into `to`.
+// In a column it is said in words instead, as `summary`, which can name the steps the label
+// leaves to the drawing.
+interface Props {
+  from: number;
+  to: number;
+  columns: number;
+  label: string;
+  summary?: string;
+}
+
+const { from, to, columns, label, summary = label } = Astro.props;
+---
+
+<div class="return" style={`--from: ${from}; --to: ${to}; --columns: ${columns}`} aria-hidden="true">
+  <span class="label">{label}</span>
+  <span class="summary">{summary}</span>
+</div>
+
+<style>
+  .return {
+    margin-top: 1rem;
+    font-size: var(--sl-text-sm);
+    text-align: center;
+    color: var(--weigh-emphasis);
+  }
+
+  .label {
+    display: none;
+  }
+
+  .summary::before {
+    content: '↺ ';
+  }
+
+  @media (min-width: 64rem) {
+    /* A column is (100% - the gaps) / columns wide, so step i's centre sits at
+       column * (i - 0.5) + gap * (i - 1). */
+    .return {
+      --column: calc((100% - (var(--columns) - 1) * var(--weigh-steps-gap)) / var(--columns));
+      position: relative;
+      height: 2.5rem;
+      margin-top: 0;
+      margin-left: calc(var(--column) * (var(--to) - 0.5) + var(--weigh-steps-gap) * (var(--to) - 1));
+      width: calc((var(--column) + var(--weigh-steps-gap)) * (var(--from) - var(--to)));
+      border: 2px solid var(--weigh-emphasis);
+      border-top: none;
+      border-radius: 0 0 0.75rem 0.75rem;
+    }
+
+    .return::before {
+      content: '';
+      position: absolute;
+      left: -0.45rem;
+      top: -0.1rem;
+      width: 0.75rem;
+      height: 0.75rem;
+      border-left: 2px solid var(--weigh-emphasis);
+      border-top: 2px solid var(--weigh-emphasis);
+      transform: rotate(45deg);
+    }
+
+    .summary {
+      display: none;
+    }
+
+    .label {
+      display: block;
+      position: absolute;
+      left: 50%;
+      bottom: -0.75rem;
+      padding: 0 0.75rem;
+      transform: translateX(-50%);
+      background: var(--sl-color-black);
+      white-space: nowrap;
+    }
+  }
+</style>

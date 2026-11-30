@@ -1,0 +1,121 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The tools a review is given beside the ones left out of the request, from READ_ONLY_TOOLS
+// and WITHHELD_TOOLS in src/tools, then what the branch under review cannot do.
+const given = ['Read', 'Grep', 'Glob'];
+const withheld = ['Write', 'Edit', 'NotebookEdit', 'Bash', 'BashOutput', 'KillShell', 'Task', 'SlashCommand', 'WebFetch', 'WebSearch'];
+
+const branch = [
+  { title: 'Stays in the repository', body: 'Paths outside it, ../ tricks and symlinks that point out are refused.' },
+  { title: 'Its hooks never run', body: 'Its Claude settings, CLAUDE.md and hooks are not loaded. A hook is a shell command that would run on your machine.' },
+  { title: 'Its config only suggests', body: 'Its .env is never read. A .weigh.json may suggest review settings, under yours, and never a key, an endpoint or the instructions.' },
+  { title: 'Reads the exact commit', body: 'A separate checkout at the head of the branch, so findings point at the code they describe.' },
+];
+---
+
+<figure class="diagram not-content">
+  <div class="tools">
+    <section class="given">
+      <h3>What Claude is given</h3>
+      <ul class="chips">{given.map((tool) => <li>{tool}</li>)}</ul>
+      <p>It reads, searches and lists. It proposes patches and never applies one.</p>
+    </section>
+    <section class="withheld">
+      <h3>Left out of the request</h3>
+      <ul class="chips">{withheld.map((tool) => <li><s>{tool}</s></li>)}</ul>
+      <p>Not refused when called: never offered. It cannot be talked into a tool it never sees.</p>
+    </section>
+  </div>
+  <figcaption>
+    <span class="weigh-emphasis">Why the web tools too?</span> The branch under review could carry
+    a planted instruction to send your code somewhere.
+  </figcaption>
+  <ul class="branch">
+    {
+      branch.map(({ title, body }) => (
+        <li>
+          <h3>{title}</h3>
+          <p>{body}</p>
+        </li>
+      ))
+    }
+  </ul>
+</figure>
+
+<style>
+  .tools,
+  .branch {
+    display: grid;
+    gap: 1.5rem;
+  }
+
+  section,
+  .branch li {
+    padding: 1.25rem;
+    background: var(--weigh-card);
+    border: 1px solid var(--weigh-card-border);
+    border-radius: 1rem;
+  }
+
+  .given {
+    border: 2px solid var(--sl-color-accent);
+  }
+
+  h3 {
+    margin: 0 0 0.75rem;
+    font-size: var(--sl-text-lg);
+    color: var(--sl-color-white);
+  }
+
+  p {
+    margin: 0;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-2);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 1rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chips li {
+    padding: 0.25rem 0.75rem;
+    font-family: var(--sl-font-mono);
+    font-size: var(--sl-text-sm);
+    border-radius: 0.5rem;
+  }
+
+  .given .chips li {
+    color: var(--sl-color-black);
+    background: var(--sl-color-accent-high);
+  }
+
+  .withheld .chips li {
+    color: var(--sl-color-gray-3);
+    border: 1px solid var(--weigh-card-border);
+  }
+
+  .branch {
+    margin: 2rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .branch h3 {
+    margin-bottom: 0.5rem;
+  }
+
+  @media (min-width: 50rem) {
+    .tools,
+    .branch {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+</style>

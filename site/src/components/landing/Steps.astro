@@ -1,0 +1,102 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Numbered steps with an arrow from each to the next: a row on a wide screen, a column on a
+// phone. Plain HTML and CSS rather than an image, so it reflows and takes the theme's colours.
+export interface Step {
+  title: string;
+  body: string;
+}
+
+interface Props {
+  steps: Step[];
+  // The step, counted from 1, drawn in the emphasis colour.
+  highlight?: number;
+}
+
+const { steps, highlight } = Astro.props;
+---
+
+<ol class="steps" style={`--columns: ${steps.length}`}>
+  {
+    steps.map(({ title, body }, i) => (
+      <li class:list={['step', { highlight: i + 1 === highlight }]}>
+        <span class="number">{i + 1}</span>
+        <h3>{title}</h3>
+        <p>{body}</p>
+      </li>
+    ))
+  }
+</ol>
+
+<style>
+  .steps {
+    display: grid;
+    gap: 2rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .step {
+    position: relative;
+    padding: 1.25rem;
+    background: var(--weigh-card);
+    border: 1px solid var(--weigh-card-border);
+    border-radius: 1rem;
+  }
+
+  /* Thicker by a shadow rather than a wider border, so the card's text does not shift. */
+  .step.highlight {
+    border-color: var(--weigh-emphasis);
+    box-shadow: 0 0 0 1px var(--weigh-emphasis);
+  }
+
+  /* The arrow to the next step: below each card in a column, beside it in a row. */
+  .step:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: -1.5rem;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-right: 2px solid var(--sl-color-accent);
+    border-bottom: 2px solid var(--sl-color-accent);
+    transform: translateX(-50%) rotate(45deg);
+  }
+
+  .number {
+    font-family: var(--sl-font-mono);
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-accent-high);
+  }
+
+  h3 {
+    margin: 0.25rem 0 0.5rem;
+    font-size: var(--sl-text-lg);
+    color: var(--sl-color-white);
+  }
+
+  p {
+    margin: 0;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-2);
+  }
+
+  @media (min-width: 64rem) {
+    .steps {
+      grid-template-columns: repeat(var(--columns), 1fr);
+      gap: var(--weigh-steps-gap);
+    }
+
+    .step:not(:last-child)::after {
+      left: auto;
+      right: calc(var(--weigh-steps-gap) / -2 - 0.35rem);
+      top: 50%;
+      bottom: auto;
+      transform: translateY(-50%) rotate(-45deg);
+    }
+  }
+</style>

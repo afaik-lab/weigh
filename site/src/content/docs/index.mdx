@@ -17,8 +17,24 @@ hero:
 
 import Pillars from '../../components/landing/Pillars.astro';
 import LoopDiagram from '../../components/landing/LoopDiagram.astro';
+import ReadOnly from '../../components/landing/ReadOnly.astro';
+import ReviewFlow from '../../components/landing/ReviewFlow.astro';
 
 <Pillars />
+
+## What happens in a review
+
+What Weigh already knows goes in before the model looks, and the model has to read the change
+before it may report on it.
+
+<ReviewFlow />
+
+## Read-only by construction
+
+Weigh does not ask the model to behave, and it does not block a write when one is attempted.
+The tools that write, run commands or reach the network are not in the request at all.
+
+<ReadOnly />
 
 ## How a ruling teaches
 

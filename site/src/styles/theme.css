@@ -26,6 +26,7 @@
   --weigh-emphasis: #e8833a;
   --weigh-card: #1c2740;
   --weigh-card-border: #2e3d5c;
+  --weigh-steps-gap: 1.5rem;
 }
 
 :root[data-theme='light'] {
@@ -53,4 +54,20 @@
 
 .weigh-emphasis {
   color: var(--weigh-emphasis);
+}
+
+/* The landing page's diagrams: a figure, then a caption under it. */
+.diagram {
+  margin: 1.5rem 0 0;
+}
+
+.diagram figcaption {
+  margin-top: 1.5rem;
+  color: var(--sl-color-gray-2);
+}
+
+.diagram figcaption b {
+  font-family: var(--sl-font-mono);
+  font-weight: 400;
+  color: var(--sl-color-accent-high);
 }

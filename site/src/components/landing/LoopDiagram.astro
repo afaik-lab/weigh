@@ -3,10 +3,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// How a ruling reaches the next review, as five steps and a line back to the first. Plain
-// HTML and CSS rather than an image, so it reflows to a column on a phone and takes the
-// theme's colours.
-const steps = [
+// How a ruling reaches the next review: five steps and a line back to the first.
+import Return from './Return.astro';
+import Steps, { type Step } from './Steps.astro';
+
+const steps: Step[] = [
   { title: 'Review', body: 'Reports findings, numbered #1, #2, #3.' },
   { title: 'You answer', body: 'One line, no model call: “#3 is intentional, …”' },
   { title: 'Recorded', body: 'Kept against the finding’s fingerprint, which survives the code moving.' },
@@ -15,155 +16,12 @@ const steps = [
 ];
 ---
 
-<figure class="loop not-content">
-  <ol>
-    {
-      steps.map(({ title, body }, i) => (
-        <li>
-          <span class="number">{i + 1}</span>
-          <h3>{title}</h3>
-          <p>{body}</p>
-        </li>
-      ))
-    }
-  </ol>
-  <div class="return" aria-hidden="true"><span>the next review starts here</span></div>
+<figure class="diagram not-content">
+  <Steps steps={steps} highlight={5} />
+  <Return from={5} to={1} columns={steps.length} label="the next review starts here" summary="And the next review starts again at step 1" />
   <figcaption>
     What is promoted is the reason, not the ruling: <b>intentional</b> becomes a house convention,
     and <b>incorrect</b> becomes a fact about the code. It is always a statement about the code,
     never “stop reporting this”, so if the code changes, the finding comes back.
   </figcaption>
 </figure>
-
-<style>
-  .loop {
-    margin: 1.5rem 0 0;
-  }
-
-  ol {
-    display: grid;
-    gap: 2rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  li {
-    position: relative;
-    padding: 1.25rem;
-    background: var(--weigh-card);
-    border: 1px solid var(--weigh-card-border);
-    border-radius: 1rem;
-  }
-
-  li:last-child {
-    border: 2px solid var(--weigh-emphasis);
-  }
-
-  /* The arrow to the next step: below each card in a column, beside it in a row. */
-  li:not(:last-child)::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    bottom: -1.5rem;
-    width: 0.75rem;
-    height: 0.75rem;
-    border-right: 2px solid var(--sl-color-accent);
-    border-bottom: 2px solid var(--sl-color-accent);
-    transform: translateX(-50%) rotate(45deg);
-  }
-
-  .number {
-    font-family: var(--sl-font-mono);
-    font-size: var(--sl-text-sm);
-    color: var(--sl-color-accent-high);
-  }
-
-  h3 {
-    margin: 0.25rem 0 0.5rem;
-    font-size: var(--sl-text-lg);
-    color: var(--sl-color-white);
-  }
-
-  p {
-    margin: 0;
-    font-size: var(--sl-text-sm);
-    color: var(--sl-color-gray-2);
-  }
-
-  /* In a column, the line back to step 1 is said in words. */
-  .return {
-    margin-top: 1rem;
-    font-size: var(--sl-text-sm);
-    text-align: center;
-    color: var(--weigh-emphasis);
-  }
-
-  .return span::before {
-    content: '↺ ';
-  }
-
-  figcaption {
-    margin-top: 1.5rem;
-    color: var(--sl-color-gray-2);
-  }
-
-  figcaption b {
-    font-family: var(--sl-font-mono);
-    font-weight: 400;
-    color: var(--sl-color-accent-high);
-  }
-
-  @media (min-width: 64rem) {
-    ol {
-      grid-template-columns: repeat(5, 1fr);
-      gap: 1.5rem;
-    }
-
-    li:not(:last-child)::after {
-      left: auto;
-      right: -1.1rem;
-      top: 50%;
-      bottom: auto;
-      transform: translateY(-50%) rotate(-45deg);
-    }
-
-    /* In a row, a U from under the last card back to under the first, with an arrowhead
-       pointing up into step 1. The ends sit at the centres of the outer columns. */
-    .return {
-      position: relative;
-      height: 2.5rem;
-      margin: 0 calc((100% - 6rem) / 10);
-      border: 2px solid var(--weigh-emphasis);
-      border-top: none;
-      border-radius: 0 0 0.75rem 0.75rem;
-    }
-
-    .return::before {
-      content: '';
-      position: absolute;
-      left: -0.45rem;
-      top: -0.1rem;
-      width: 0.75rem;
-      height: 0.75rem;
-      border-left: 2px solid var(--weigh-emphasis);
-      border-top: 2px solid var(--weigh-emphasis);
-      transform: rotate(45deg);
-      background: var(--sl-color-black);
-    }
-
-    .return span {
-      position: absolute;
-      left: 50%;
-      bottom: -0.75rem;
-      padding: 0 0.75rem;
-      transform: translateX(-50%);
-      background: var(--sl-color-black);
-      white-space: nowrap;
-    }
-
-    .return span::before {
-      content: '';
-    }
-  }
-</style>
