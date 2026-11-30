@@ -56,6 +56,12 @@
   color: var(--weigh-emphasis);
 }
 
+/* A page with a diagram gets the width Starlight gives a splash page, so the diagram has room
+   for its rows beside the sidebar. Other pages keep the reading width. */
+:root:has(.diagram) {
+  --sl-content-width: 67.5rem;
+}
+
 /* The diagrams: a figure, then a caption under it. A diagram lays itself out by the width it
    is given rather than the screen's, so it reads the same on a page with a sidebar. */
 .diagram {
