@@ -6,6 +6,12 @@ import type { ReviewContext } from '../context.js';
 import type { Finding } from '../findings.js';
 import type { StoredReview } from '../record/index.js';
 
+/** Whether `ancestor` is `descendant` or comes before it, in the repository under review. */
+export type IsAncestor = (ancestor: string, descendant: string) => boolean;
+
+/** What can be said without the repository: a commit comes after itself and nothing else. */
+const SAME_COMMIT: IsAncestor = (ancestor, descendant) => ancestor === descendant;
+
 /**
  * This review, continuing the last one.
  *
@@ -34,29 +40,58 @@ export class Continuation {
    * The continuation this run is, or nothing — in which case it is a fresh
    * review, which is always the safe answer.
    *
-   * Every condition below is a way for the prior findings to be about a
-   * different question than the one this run is asking. A review of another
-   * branch is a different change. A run that stopped on its ceilings never
-   * finished forming the list. A base or merge base that has moved means the
-   * comparison itself has changed, so "gone" could mean "no longer in the
-   * diff" rather than "fixed". And a review of the working tree has no commit
-   * to have been a baseline.
+   * `isAncestor` answers for the repository under review. Left out, only an
+   * unmoved merge base is accepted.
    */
-  static from(prior: StoredReview | undefined, context: ReviewContext): Continuation | undefined {
-    if (!prior) return undefined;
-    const { repo } = context;
-    // A detached HEAD has no branch to match on, so there is nothing that makes
-    // one review the predecessor of another.
-    if (!repo.branch || prior.repo.branch !== repo.branch) return undefined;
-    if (prior.stopped) return undefined;
-    if (prior.repo.uncommitted) return undefined;
-    if (prior.repo.base !== repo.base || prior.repo.mergeBase !== repo.mergeBase) return undefined;
-
+  static from(
+    prior: StoredReview | undefined,
+    context: ReviewContext,
+    isAncestor: IsAncestor = SAME_COMMIT,
+  ): Continuation | undefined {
+    if (!prior || Continuation.refusal(prior, context, isAncestor)) return undefined;
     // A review that found nothing is still a baseline. It says which commit
     // was read, and that is what lets this run be shown only what came after
     // — or stop, when nothing did. Treated as no review at all, a clean
     // result sent every later run back over the whole branch.
     return new Continuation(prior, prior.findings());
+  }
+
+  /**
+   * Why `prior` cannot be the review this run continues, or nothing when it can.
+   *
+   * Every reason is a way for the prior findings to be about a different
+   * question than the one this run is asking. A review of another branch is a
+   * different change. A run that stopped on its ceilings never finished
+   * forming the list. A review of the working tree has no commit to have been
+   * a baseline. And a merge base that went anywhere but forward — another
+   * base, or an older point on it — changes the comparison itself, so code
+   * the last review read may now count as the base's and not the branch's.
+   *
+   * A merge base that moved forward does not. That is the base merged into
+   * the branch, the branch rebased onto it, or the branch it was stacked on
+   * merged and the branch retargeted. The change is still the one that was
+   * reviewed, and the diff since leaves out what the base brought in. The
+   * base's name is not compared: a branch retargeted from the one it was
+   * stacked on to where that one merged is the case this exists for.
+   *
+   * Phrased to follow "the last review", because a run that refuses every
+   * earlier review says why, and a fresh review nobody asked for that does not
+   * say why reads as a bug.
+   */
+  static refusal(prior: StoredReview, context: ReviewContext, isAncestor: IsAncestor = SAME_COMMIT): string | undefined {
+    const { repo } = context;
+    // A detached HEAD has no branch to match on, so there is nothing that makes
+    // one review the predecessor of another.
+    if (!repo.branch || prior.repo.branch !== repo.branch) return 'was of another branch';
+    if (prior.stopped) return `stopped early on ${prior.stopped.reason}, so it never finished its findings`;
+    if (prior.repo.uncommitted) return 'was of the working tree, so it names no commit to continue from';
+    if (prior.repo.mergeBase !== repo.mergeBase && !isAncestor(prior.repo.mergeBase, repo.mergeBase)) {
+      return (
+        `was against ${prior.repo.base} at merge base ${prior.repo.mergeBase.slice(0, 8)}, ` +
+        `and this run's merge base ${repo.mergeBase.slice(0, 8)} on ${repo.base} does not come after it`
+      );
+    }
+    return undefined;
   }
 
   /**
@@ -70,9 +105,13 @@ export class Continuation {
    * The refused ones are no baseline, but they do not make an older one wrong:
    * it still names a commit that was read in full, against the same base.
    */
-  static latest(priors: Iterable<StoredReview>, context: ReviewContext): Continuation | undefined {
+  static latest(
+    priors: Iterable<StoredReview>,
+    context: ReviewContext,
+    isAncestor: IsAncestor = SAME_COMMIT,
+  ): Continuation | undefined {
     for (const prior of priors) {
-      const continuation = Continuation.from(prior, context);
+      const continuation = Continuation.from(prior, context, isAncestor);
       if (continuation) return continuation;
     }
     return undefined;
@@ -228,7 +267,7 @@ export class Continuation {
     const out = [
       '# Findings from the last review',
       '',
-      `Reported on ${this.prior.at} against the same base. ${this._findings.length} finding${
+      `Reported on ${this.prior.at} against ${this._baseThen(context)}. ${this._findings.length} finding${
         this._findings.length === 1 ? '' : 's'
       }, most serious first.`,
     ];
@@ -239,6 +278,13 @@ export class Continuation {
     out.push('Rule on each one in `outcomes`, keyed by the fingerprint above it.');
     for (const finding of this._findings) out.push('', ...this._describe(finding, changed));
     return out.join('\n');
+  }
+
+  /** The base the last review was against, in words that say whether it has moved since. */
+  private _baseThen(context: ReviewContext): string {
+    const then = this.prior.repo;
+    if (then.mergeBase === context.repo.mergeBase) return 'the same base';
+    return `${then.base} at merge base ${then.mergeBase.slice(0, 8)}, which the base has moved on from since`;
   }
 
   /**

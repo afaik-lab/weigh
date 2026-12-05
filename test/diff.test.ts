@@ -169,6 +169,79 @@ describe('since the last review', () => {
     expect(delta.files.map((f) => f.path)).toEqual(['reviewed.ts']);
   });
 
+  test('a base merged in since is left out, and only the author’s changes are shown', () => {
+    const root = repo();
+    git(root, ['checkout', '-qb', 'feature']);
+    write(root, 'reviewed.ts', 'reviewed once\n');
+    commit(root, 'first round');
+    const reviewed = git(root, ['rev-parse', 'HEAD']);
+    const then = collectDiff({ root, base: 'main' }).mergeBase;
+
+    git(root, ['checkout', '-q', 'main']);
+    write(root, 'landed.ts', 'someone else’s work\n');
+    commit(root, 'landed on main');
+    git(root, ['checkout', '-q', 'feature']);
+    git(root, ['merge', '-q', '--no-edit', 'main']);
+    write(root, 'reviewed.ts', 'reviewed once, then fixed\n');
+    commit(root, 'address comments');
+
+    const plain = collectDiff({ root, base: 'main', since: reviewed });
+    const delta = collectDiff({ root, base: 'main', since: reviewed, sinceMergeBase: then });
+
+    // Without the old merge base, the merge reads as the author's change.
+    expect(plain.files.map((f) => f.path).sort()).toEqual(['landed.ts', 'reviewed.ts']);
+    expect(delta.files.map((f) => f.path)).toEqual(['reviewed.ts']);
+    expect(delta.mergeBase).not.toBe(then);
+    expect(delta.since).toBe(reviewed);
+  });
+
+  test('a rebase onto the moved base shows only what the rebase did not bring', () => {
+    const root = repo();
+    git(root, ['checkout', '-qb', 'feature']);
+    write(root, 'reviewed.ts', 'reviewed once\n');
+    commit(root, 'first round');
+    const reviewed = git(root, ['rev-parse', 'HEAD']);
+    const then = collectDiff({ root, base: 'main' }).mergeBase;
+
+    git(root, ['checkout', '-q', 'main']);
+    write(root, 'landed.ts', 'someone else’s work\n');
+    commit(root, 'landed on main');
+    git(root, ['checkout', '-q', 'feature']);
+    git(root, ['rebase', '-q', 'main']);
+
+    const delta = collectDiff({ root, base: 'main', since: reviewed, sinceMergeBase: then });
+    expect(delta.files).toEqual([]);
+  });
+
+  test('a file the base merge conflicts on is shown whole, and the rest only since', () => {
+    const root = repo();
+    git(root, ['checkout', '-qb', 'feature']);
+    write(root, 'keep.ts', 'a\nFEATURE\nc\n');
+    write(root, 'reviewed.ts', 'reviewed once\n');
+    commit(root, 'first round');
+    const reviewed = git(root, ['rev-parse', 'HEAD']);
+    const then = collectDiff({ root, base: 'main' }).mergeBase;
+
+    git(root, ['checkout', '-q', 'main']);
+    write(root, 'keep.ts', 'a\nMAIN\nc\n');
+    write(root, 'landed.ts', 'someone else\u2019s work\n');
+    commit(root, 'conflicting change on main');
+    git(root, ['checkout', '-q', 'feature']);
+    git(root, ['merge', '-q', '--no-edit', 'main']);
+    write(root, 'keep.ts', 'a\nRESOLVED\nc\n');
+    write(root, 'reviewed.ts', 'reviewed once, then fixed\n');
+    commit(root, 'resolve, and fix');
+
+    const delta = collectDiff({ root, base: 'main', since: reviewed, sinceMergeBase: then });
+    expect(delta.files.map((f) => f.path).sort()).toEqual(['keep.ts', 'reviewed.ts']);
+    // Against the new merge base, as a first review would show it, with no
+    // conflict markers from the tree in between.
+    const keep = delta.files.find((f) => f.path === 'keep.ts')!.hunks.map((h) => h.text).join('\n');
+    expect(keep).toContain('-MAIN');
+    expect(keep).toContain('+RESOLVED');
+    expect(keep).not.toContain('<<<<<<<');
+  });
+
   test('a commit this repository does not have is rejected by name', () => {
     const root = repo();
     expect(() => collectDiff({ root, base: 'main', since: 'deadbeef'.repeat(5) })).toThrow(
