@@ -63,6 +63,22 @@ describe('the CLI', () => {
     }
   }, 20_000);
 
+  // These used to fall through to a prompt and call the model.
+  test('prints a group\'s help when no verb follows it', () => {
+    for (const name of ['config', 'memory', 'context', 'sessions', 'corrections']) {
+      const out = run(name);
+      expect(out.status).toBe(0);
+      expect(out.stdout).toStartWith(`Usage: weigh ${name}`);
+    }
+  }, 30_000);
+
+  test('refuses a verb a group does not have', () => {
+    const out = run('config', 'nosuch');
+    expect(out.status).toBe(1);
+    expect(out.stdout).toBe('');
+    expect(out.stderr).toContain('weigh config has no "nosuch"');
+  }, 20_000);
+
   test('refuses ask with no question, before calling a model', () => {
     const out = spawnSync('bun', ['--env-file=/dev/null', cli, 'ask'], {
       encoding: 'utf-8',

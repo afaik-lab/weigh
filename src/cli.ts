@@ -154,9 +154,10 @@ try {
 // `weigh help <command>` too, because `help` would otherwise be a prompt, and
 // asking for help should not call a model.
 
+const help = new Help();
+
 if (values.help || positionals[0] === 'help') {
   const name = positionals[0] === 'help' ? positionals[1] : positionals[0];
-  const help = new Help();
   process.stdout.write(help.for(name) ?? help.overview());
   await exitAfterFlush(0);
 }
@@ -164,6 +165,31 @@ if (values.help || positionals[0] === 'help') {
 if (values.version) {
   process.stdout.write(values.json ? JSON.stringify({ version: VERSION }) + '\n' : `${VERSION}\n`);
   await exitAfterFlush(0);
+}
+
+// ── Command groups ──────────────────────────────────────────────────
+// Commands that are only a group of verbs. Without a verb there is nothing to
+// run, so they print their own help; a verb they do not have is refused. Both
+// used to fall through to a prompt, so `weigh config` called the model with
+// "config" as the question, and agents type that often.
+
+const command = positionals[0];
+
+const VERB_GUARDS: Record<string, (verb: string | undefined) => boolean> = {
+  memory: isMemoryVerb,
+  context: isContextVerb,
+  sessions: isSessionVerb,
+  corrections: isCorrectionVerb,
+  config: isConfigVerb,
+};
+const verbGuard = command === undefined ? undefined : VERB_GUARDS[command];
+
+if (verbGuard && !verbGuard(positionals[1])) {
+  if (positionals[1] === undefined) {
+    process.stdout.write(help.for(command)!);
+    await exitAfterFlush(0);
+  }
+  reportError(new Error(`weigh ${command} has no "${positionals[1]}". Run weigh ${command} --help for what it takes.`));
 }
 
 /**
@@ -191,15 +217,11 @@ function applyOverrides(config: ReturnType<typeof loadConfig>) {
   return config;
 }
 
-// ── Memory subcommand ───────────────────────────────────────────────
-// `weigh memory <verb>` only wins when a known verb follows, so an ordinary
-// prompt that happens to start with the word "memory" still runs as a prompt.
+// ── Commands ────────────────────────────────────────────────────────
+// Each one exits. A group's verb was checked above, so its block only has to
+// match the name.
 
-const isMemoryCommand = positionals[0] === 'memory' && isMemoryVerb(positionals[1]);
-const isContextCommand = positionals[0] === 'context' && isContextVerb(positionals[1]);
-const isSessionCommand = positionals[0] === 'sessions' && isSessionVerb(positionals[1]);
-
-if (isMemoryCommand) {
+if (command === 'memory') {
   try {
     const config = configFor();
     const code = await runMemoryCommand(positionals[1] as any, positionals.slice(2), config, {
@@ -214,7 +236,7 @@ if (isMemoryCommand) {
   }
 }
 
-if (isContextCommand) {
+if (command === 'context') {
   try {
     const config = configFor();
     const verb = positionals[1] as any;
@@ -253,7 +275,7 @@ if (isContextCommand) {
 // free, where `weigh review #3 is intentional` became a bare `weigh review`
 // and spent minutes and dollars re-reviewing the branch; and `weigh review
 // main`, which people type, was answered with a complaint about findings.
-if (positionals[0] === 'answer') {
+if (command === 'answer') {
   try {
     await exitAfterFlush(
       await runFollowUpCommand(
@@ -289,7 +311,7 @@ function refuteChoice(): { refute?: boolean } {
   return {};
 }
 
-if (positionals[0] === 'review') {
+if (command === 'review') {
   // A message here used to be how you ruled on findings. It read well and
   // dispatched badly, and this is where both of the things people type land:
   // a ruling, and a ref that belongs to --base.
@@ -346,7 +368,7 @@ if (positionals[0] === 'review') {
 // `weigh show <review>` — a stored review, printed. Its own verb for the
 // reason `answer` is: which command runs must not depend on what follows it,
 // and before this, `weigh show` was a prompt and called the model.
-if (positionals[0] === 'show') {
+if (command === 'show') {
   if (positionals.length > 2) {
     reportError(new Error('weigh show takes one review: its id, or the path of its record.'));
   }
@@ -363,7 +385,7 @@ if (positionals[0] === 'show') {
   }
 }
 
-if (positionals[0] === 'corrections' && isCorrectionVerb(positionals[1])) {
+if (command === 'corrections') {
   try {
     await exitAfterFlush(
       await runCorrectionsCommand(positionals[1] as any, positionals.slice(2), configFor(), {
@@ -379,7 +401,7 @@ if (positionals[0] === 'corrections' && isCorrectionVerb(positionals[1])) {
   }
 }
 
-if (positionals[0] === 'models') {
+if (command === 'models') {
   try {
     await exitAfterFlush(await runModelsCommand({ json: Boolean(values.json) }));
   } catch (err) {
@@ -387,7 +409,7 @@ if (positionals[0] === 'models') {
   }
 }
 
-if (positionals[0] === 'doctor') {
+if (command === 'doctor') {
   try {
     await exitAfterFlush(await runDoctor({ json: Boolean(values.json) }));
   } catch (err) {
@@ -395,7 +417,7 @@ if (positionals[0] === 'doctor') {
   }
 }
 
-if (positionals[0] === 'config' && isConfigVerb(positionals[1])) {
+if (command === 'config') {
   try {
     await exitAfterFlush(
       await runConfigCommand(positionals[1] as any, positionals.slice(2), {
@@ -408,7 +430,7 @@ if (positionals[0] === 'config' && isConfigVerb(positionals[1])) {
   }
 }
 
-if (isSessionCommand) {
+if (command === 'sessions') {
   try {
     const config = configFor({ skipApiKey: true });
     const code = await runSessionCommand(positionals[1] as any, config, {
@@ -429,8 +451,8 @@ if (isSessionCommand) {
 // in pieces.
 
 let prompt: string | undefined = values.prompt;
-if (prompt === undefined && positionals[0] === 'ask') prompt = positionals.slice(1).join(' ') || undefined;
-else if (prompt === undefined) prompt = positionals[0];
+if (prompt === undefined && command === 'ask') prompt = positionals.slice(1).join(' ') || undefined;
+else if (prompt === undefined) prompt = command;
 
 // stdin is piped — read all of it
 if (!prompt && !process.stdin.isTTY) prompt = await readAll(process.stdin);
