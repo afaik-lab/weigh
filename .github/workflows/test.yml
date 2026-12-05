@@ -1,9 +1,12 @@
 # Typechecks, tests and builds every pull request and every push to main, then checks the
 # built CLI starts under the oldest node the package supports (engines: node >= 22).
+# It also runs on merge_group: `test` is a required check, so the merge queue waits for it
+# on the pull request combined with the latest main before merging.
 name: Test
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 

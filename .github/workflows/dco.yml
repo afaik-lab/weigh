@@ -1,8 +1,14 @@
 # Checks that every commit in a pull request carries a Signed-off-by line that matches its
 # author, as CONTRIBUTING.md asks. Merge commits are skipped.
+#
+# `sign-off` is a required check, so it must also report on merge_group or the merge queue
+# waits for it forever. There it passes without checking: the queue adds no commits of its
+# own besides GitHub's merge commit, and the pull request's commits were checked already.
 name: DCO
 
-on: pull_request
+on:
+  pull_request:
+  merge_group:
 
 permissions:
   contents: read
@@ -12,9 +18,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
       - name: Check every commit is signed off
+        if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
