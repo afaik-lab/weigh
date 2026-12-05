@@ -229,6 +229,64 @@ export function resolveCommit(root: string, ref: string, label: string): string 
   return rev.out.trim();
 }
 
+/**
+ * Whether `ancestor` is `descendant` or one of its ancestors.
+ *
+ * False, not an error, when either commit is missing from this repository: a
+ * commit that cannot be found cannot be shown to come first.
+ */
+export function isAncestor(root: string, ancestor: string, descendant: string): boolean {
+  return git(root, ['merge-base', '--is-ancestor', ancestor, descendant]).ok;
+}
+
+/**
+ * The commit the last review saw, with what the base has brought in since
+ * merged into it.
+ *
+ * Diffed against the head, this is what the author changed after that review
+ * and nothing the base brought: a merge of the base into the branch, or a
+ * rebase onto it, would otherwise show every commit that landed on the base as
+ * a change to review. The merge is done in memory and only writes a tree
+ * object, so neither the checkout nor any ref moves.
+ *
+ * A file the merge conflicts on is named rather than failing the whole
+ * baseline. The author resolved it, and which resolution the tree in between
+ * should hold has no right answer, so that file alone is shown as it was
+ * before anything since — the same as on a first review. One changelog both
+ * sides added a line to should not send twenty-four other files back too.
+ */
+interface Baseline {
+  tree: string;
+  conflicted: string[];
+}
+
+function baselineTree(root: string, since: string, mergeBase: string): Baseline {
+  const merged = git(root, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', since, mergeBase]);
+  // Exit 1 is a merge with conflicts, and still writes a tree. Anything else
+  // is git failing, an old one without `--write-tree` included.
+  const [tree, ...conflicted] = merged.out.split('\0').filter(Boolean);
+  if (!tree || (!merged.ok && conflicted.length === 0)) {
+    throw new Error(`could not merge the base into the last reviewed commit: ${merged.err || 'git failed'}`);
+  }
+  return { tree, conflicted };
+}
+
+/**
+ * The diff from a baseline to the head, with each file it conflicted on taken
+ * from the merge base instead — that file's whole change on the branch.
+ */
+function diffFromBaseline(root: string, baseline: Baseline, mergeBase: string, to: string[], context: string[]) {
+  const diff = (from: string, paths: string[]) =>
+    git(root, ['diff', ...SAFE_DIFF, ...context, from, ...to, '--', ...paths]);
+  if (baseline.conflicted.length === 0) return diff(baseline.tree, []);
+
+  const rest = diff(baseline.tree, ['.', ...baseline.conflicted.map((path) => `:(exclude,literal)${path}`)]);
+  const conflicted = diff(mergeBase, baseline.conflicted.map((path) => `:(literal)${path}`));
+  if (!rest.ok) return rest;
+  if (!conflicted.ok) return conflicted;
+  return { ok: true, out: rest.out + conflicted.out, err: '' };
+}
+
 export interface DiffRequest {
   /** Repository to read. Usually a workspace root, not the user's checkout. */
   root: string;
@@ -247,6 +305,13 @@ export interface DiffRequest {
    * head: an amended or force-pushed branch still shows what differs.
    */
   since?: string;
+  /**
+   * The merge base the review at `since` was taken against.
+   *
+   * When the base has moved on since then, the diff is taken from `since` with
+   * the base's new commits merged in, so they are not shown as changes.
+   */
+  sinceMergeBase?: string;
 }
 
 /**
@@ -273,17 +338,23 @@ export function collectDiff(req: DiffRequest): Diff {
   const mergeBase = merged.out.trim();
 
   const since = req.since ? resolveCommit(root, req.since, 'The last reviewed commit') : undefined;
+  const baseline =
+    since && req.sinceMergeBase && req.sinceMergeBase !== mergeBase ? baselineTree(root, since, mergeBase) : undefined;
 
   const context = ['-U' + String(req.context ?? 3)];
+  const to = req.includeUncommitted ? [] : [headSha];
   // Against the merge base in both modes. With a commit head that is the
   // three-dot comparison; with the working tree it is the same question asked
   // of uncommitted work, and `git diff <commit>` compares the tree to it.
-  // With `since`, the same two modes, from that commit instead.
-  const raw = since
-    ? git(root, ['diff', ...SAFE_DIFF, ...context, since, ...(req.includeUncommitted ? [] : [headSha])])
-    : req.includeUncommitted
-      ? git(root, ['diff', ...SAFE_DIFF, ...context, mergeBase])
-      : git(root, ['diff', ...SAFE_DIFF, ...context, '--merge-base', baseSha, headSha]);
+  // With `since`, the same two modes, from that commit — or, when the base has
+  // moved, from that commit with the base merged in.
+  const raw = baseline
+    ? diffFromBaseline(root, baseline, mergeBase, to, context)
+    : since
+      ? git(root, ['diff', ...SAFE_DIFF, ...context, since, ...to])
+      : req.includeUncommitted
+        ? git(root, ['diff', ...SAFE_DIFF, ...context, mergeBase])
+        : git(root, ['diff', ...SAFE_DIFF, ...context, '--merge-base', baseSha, headSha]);
 
   if (!raw.ok) throw new Error(`Could not read the diff: ${raw.err || 'git failed'}`);
 

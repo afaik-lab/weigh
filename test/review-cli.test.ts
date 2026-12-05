@@ -188,6 +188,62 @@ describe('a continuation with nothing new to look at', () => {
     expect(out).toContain('Total is hard-coded');
   });
 
+  test('a base merged in since is still a continuation, shown only the author’s changes', async () => {
+    const root = repo();
+    const id = reviewed(root);
+    git(root, ['checkout', '-q', 'main']);
+    commit(root, 'landed.ts', 'export const landed = true;\n', 'landed on main');
+    git(root, ['checkout', '-q', 'feature']);
+    git(root, ['merge', '-q', '--no-edit', 'main']);
+    commit(root, 'total.ts', 'export const total = 2;\n', 'fix');
+
+    await review(root, { dryRun: true, json: true });
+    const json = JSON.parse(written.join(''));
+    expect(json.carried).toMatchObject({ review: id, findings: 1 });
+    expect(json.files.map((f: { path: string }) => f.path)).toEqual(['total.ts']);
+    expect(json.since.movedFrom.base).toBe('main');
+
+    written = [];
+    await review(root, { dryRun: true });
+    expect(written.join('')).toMatch(/^base moved {2}from main at [0-9a-f]{8}; what it brought in is left out$/m);
+  });
+
+  test('a base merged in with nothing else since is no change to review', async () => {
+    const root = repo();
+    const id = reviewed(root);
+    git(root, ['checkout', '-q', 'main']);
+    commit(root, 'landed.ts', 'export const landed = true;\n', 'landed on main');
+    git(root, ['checkout', '-q', 'feature']);
+    git(root, ['merge', '-q', '--no-edit', 'main']);
+
+    expect(await review(root)).toBe(0);
+    expect(written.join('')).toContain(`No changes since review ${id}`);
+  });
+
+  test('a fresh review says why it could not continue the last one', async () => {
+    const root = repo();
+    git(root, ['checkout', '-q', 'main']);
+    const older = git(root, ['rev-parse', 'HEAD']);
+    commit(root, 'landed.ts', 'export const landed = true;\n', 'landed on main');
+    git(root, ['checkout', '-q', 'feature']);
+    git(root, ['merge', '-q', '--no-edit', 'main']);
+    const id = reviewed(root);
+    commit(root, 'total.ts', 'export const total = 2;\n', 'fix');
+    // An older point on the base: the merge base moves back, not forward.
+    git(root, ['branch', 'older', older]);
+
+    await review(root, { dryRun: true, json: true, base: 'older' });
+    const json = JSON.parse(written.join(''));
+    expect(json.carried).toBeUndefined();
+    expect(json.since).toBeUndefined();
+    expect(json.refused.review).toBe(id);
+    expect(json.refused.reason).toContain('does not come after it');
+
+    written = [];
+    await review(root, { dryRun: true, base: 'older' });
+    expect(written.join('')).toMatch(new RegExp(`^fresh {7}last review ${id} was against main at merge base `, 'm'));
+  });
+
   test('--fresh reviews the branch whatever came before', async () => {
     const root = repo();
     reviewed(root);

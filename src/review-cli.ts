@@ -6,7 +6,7 @@ import { loadConfig, type AgentConfig, type Effort, type MemoryBackendName } fro
 import { ProgressReporter } from './progress.js';
 import { ReviewRenderer, type RunFooter } from './render.js';
 import { buildContext, renderContext, type ReviewContext, type Since } from './context.js';
-import { collectDiff, resolveCommit, workingState, type Diff } from './diff.js';
+import { collectDiff, isAncestor as isAncestorOf, resolveCommit, workingState, type Diff } from './diff.js';
 import type { FindingSet, Severity } from './findings.js';
 import { CorrectionSet, Corrections } from './corrections/index.js';
 import { Knowledge, Recall, type Recalled } from './knowledge/index.js';
@@ -76,6 +76,23 @@ export interface ReviewOptions {
   noMemory?: boolean;
 }
 
+/**
+ * The review this run continues, or why the last one of this branch is not it.
+ *
+ * At most one is set. Neither is a branch never reviewed, or a run told not
+ * to look.
+ */
+interface Predecessor {
+  continuation?: Continuation;
+  refused?: Refused;
+}
+
+/** The newest review of this branch, and why this run cannot continue it. */
+interface Refused {
+  review: string;
+  reason: string;
+}
+
 /** What `_prepare` assembles: the full change, and what it was read from. */
 interface Prepared {
   context: ReviewContext;
@@ -103,13 +120,13 @@ export class ReviewCommand {
       // Decided before anything is shown or sent, because it decides what is:
       // a continuation is handed only what changed since the review it
       // continues, and a dry run has to preview that same narrower bundle.
-      const continuation = this._continuation(prepared.context, config);
+      const { continuation, refused } = this._continuation(prepared.context, config);
       const { context, diff } = continuation ? this._sinceLast(prepared, continuation) : prepared;
       if (continuation && context.since && context.files.length === 0) {
         return await this._unchanged(continuation, context.since, prepared.leftOut);
       }
-      if (this._options.dryRun) return await this._showContext(context, diff, config, continuation);
-      return await this._review(context, diff, config, continuation);
+      if (this._options.dryRun) return await this._showContext(context, diff, config, continuation, refused);
+      return await this._review(context, diff, config, continuation, refused);
     } finally {
       prepared.workspace.cleanup();
     }
@@ -188,12 +205,18 @@ export class ReviewCommand {
    * so `repo` is identical to the full context's and the record still keys
    * the next run to this branch.
    *
+   * When the base has moved on since — merged into the branch, or the branch
+   * retargeted to where its own base merged — the diff is taken from the last
+   * reviewed commit with the base's new commits merged in, so they are not
+   * shown as the author's.
+   *
    * A last-reviewed commit this checkout no longer has — collected after a
    * force-push, say — leaves nothing to diff from. The full change is the
    * answer then, which is what a continuation was shown before this existed.
    */
   private _sinceLast(prepared: Prepared, continuation: Continuation): { context: ReviewContext; diff: Diff } {
-    const sha = continuation.prior.repo.headSha;
+    const then = continuation.prior.repo;
+    const sha = then.headSha;
     if (!sha) return prepared;
     const full = prepared.diff;
     try {
@@ -203,8 +226,13 @@ export class ReviewCommand {
         ...(full.headSha && { head: full.headSha }),
         includeUncommitted: full.uncommitted,
         since: sha,
+        sinceMergeBase: then.mergeBase,
       });
-      const since = { review: continuation.prior.id, sha: diff.since ?? sha };
+      const since: Since = {
+        review: continuation.prior.id,
+        sha: diff.since ?? sha,
+        ...(then.mergeBase !== full.mergeBase && { movedFrom: { base: then.base, mergeBase: then.mergeBase } }),
+      };
       const context = buildContext({
         target: prepared.target,
         workspace: prepared.workspace,
@@ -283,6 +311,7 @@ export class ReviewCommand {
     diff: Diff,
     config: AgentConfig,
     continuation: Continuation | undefined,
+    refused: Refused | undefined,
   ): Promise<number> {
     if (this._options.quiet) return 0;
     // Recalled here too, and at the cost of the same reads a review would
@@ -308,6 +337,7 @@ export class ReviewCommand {
               rendered: carried.brief,
             },
           }),
+          ...(refused && { refused }),
           rendered: renderContext(context),
         }) + '\n',
       );
@@ -315,7 +345,7 @@ export class ReviewCommand {
     }
     await writeOut(
       [
-        this._contextSummary(context, knowledge, carried),
+        this._contextSummary(context, knowledge, carried, refused),
         '',
         ...(knowledge ? [knowledge.render(), ''] : []),
         renderContext(context),
@@ -330,15 +360,24 @@ export class ReviewCommand {
     context: ReviewContext,
     recalled?: Recalled,
     carried?: { continuation: Continuation; brief: string },
+    refused?: Refused,
   ): string {
     const { repo, totals, estimate } = context;
+    const { since } = context;
     const inlined = context.files.filter((f) => f.inlined).length;
     return [
       `workspace   ${context.workspace.mode} — ${context.workspace.reason}`,
       `base        ${repo.base} ${repo.baseSha.slice(0, 8)}`,
       `head        ${repo.uncommitted ? 'working tree' : (repo.headSha?.slice(0, 8) ?? '—')}`,
       `merge base  ${repo.mergeBase.slice(0, 8)}`,
-      ...(context.since ? [`since       ${context.since.sha.slice(0, 8)} (review ${context.since.review})`] : []),
+      ...(since ? [`since       ${since.sha.slice(0, 8)} (review ${since.review})`] : []),
+      ...(since?.movedFrom
+        ? [
+            `base moved  from ${since.movedFrom.base} at ${since.movedFrom.mergeBase.slice(0, 8)}; ` +
+              'what it brought in is left out',
+          ]
+        : []),
+      ...(refused ? [`fresh       last review ${refused.review} ${refused.reason}`] : []),
       `changes     ${totals.files} file(s), +${totals.additions} −${totals.deletions}`,
       `diff        ${inlined} of ${totals.files} inlined${
         estimate.filesOmitted ? `, ${estimate.filesOmitted} left for the tools` : ''
@@ -367,6 +406,7 @@ export class ReviewCommand {
     diff: Diff,
     config: AgentConfig,
     continuation: Continuation | undefined,
+    refused: Refused | undefined,
   ): Promise<number> {
     // Minted before the call, so a run that stops early is still a run with a
     // name — and so the id never depends on what the model did.
@@ -400,6 +440,7 @@ export class ReviewCommand {
               }`,
             ]
           : []),
+        ...(refused ? [`fresh: last review ${refused.review} ${refused.reason}`] : []),
         ...(recalled && !recalled.isEmpty ? [recalled.describe()] : []),
         ...(answered.isEmpty ? [] : [answered.describe()]),
       ].join(' · '),
@@ -488,23 +529,34 @@ export class ReviewCommand {
    * not know what came before, and reading a record it has been told to ignore
    * would only produce a warning nobody asked for.
    */
-  private _continuation(context: ReviewContext, config: AgentConfig): Continuation | undefined {
+  private _continuation(context: ReviewContext, config: AgentConfig): Predecessor {
     // Read before the review runs, and necessarily before this one is saved:
     // the store would otherwise hand back the record we are about to write.
-    if (this._options.fresh || !config.continuation) return undefined;
+    if (this._options.fresh || !config.continuation) return {};
     // Keyed to the branch rather than to the repository: another branch's
     // findings are about a different change. A detached HEAD has none.
     const branch = context.repo.branch;
-    if (!branch) return undefined;
+    if (!branch) return {};
+    // Asked of the workspace, which holds every commit the diff was read from.
+    const isAncestor = (ancestor: string, descendant: string) =>
+      isAncestorOf(context.repo.root, ancestor, descendant);
     // Reading is not writing, so `--no-session` does not suppress this. That
     // flag says to keep no record of *this* run.
     try {
-      return Continuation.latest(new ReviewStore().history(context.repo.target, branch), context);
+      const store = new ReviewStore();
+      const continuation = Continuation.latest(store.history(context.repo.target, branch), context, isAncestor);
+      if (continuation) return { continuation };
+      // The newest one, because it is the one the reader remembers running.
+      // Without a reason, a fresh review of a branch they reviewed an hour
+      // ago reads as Weigh having lost it.
+      const newest = store.latest(context.repo.target, branch);
+      const reason = newest && Continuation.refusal(newest, context, isAncestor);
+      return reason ? { refused: { review: newest.id, reason } } : {};
     } catch (err: any) {
       // A record that cannot be read costs this run its comparison, not its
       // review.
       this._warn(`could not read the last review — ${err?.message ?? err}`);
-      return undefined;
+      return {};
     }
   }
 

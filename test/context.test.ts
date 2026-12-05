@@ -180,6 +180,28 @@ describe('review context', () => {
     // The whole branch is still named, so the model knows the narrow view is narrow.
     expect(rendered).toContain(context.repo.mergeBase.slice(0, 8));
     expect(rendered).not.toContain('# Change under review');
+    expect(rendered).not.toContain('The base has moved on');
+  });
+
+  test('a continuation across a moved base says what it left out', () => {
+    const root = changedRepo();
+    const reviewed = git(root, ['rev-parse', 'HEAD']);
+    write(root, 'src/app.ts', 'export const app = 3;\n');
+    git(root, ['commit', '-qam', 'fix']);
+
+    const target = resolveTarget({ repo: root });
+    const workspace = createWorkspace({ target, mode: 'in-place' });
+    const context = buildContext({
+      target,
+      workspace,
+      diff: collectDiff({ root, base: 'main', since: reviewed }),
+      profile: readProfile(root),
+      since: { review: 'r1', sha: reviewed, movedFrom: { base: 'origin/stacked', mergeBase: 'bbbbbbbbbbbb' } },
+    });
+
+    expect(renderContext(context)).toContain(
+      'That review was against origin/stacked (merge base bbbbbbbb). The base has moved on since, and what it brought in is left out of what is shown here.',
+    );
   });
 
   test('submodules are declared as unreadable rather than left to be guessed at', () => {

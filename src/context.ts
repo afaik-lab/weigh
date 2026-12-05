@@ -75,6 +75,13 @@ export interface Since {
   review: string;
   /** The head that review was of. The diff is taken from here. */
   sha: string;
+  /**
+   * The base that review was against, when the base has moved on since.
+   *
+   * The diff is then taken from `sha` with the base's new commits merged in,
+   * so what the base brought is not shown as a change.
+   */
+  movedFrom?: { base: string; mergeBase: string };
 }
 
 /** Characters of hunk text to inline. Beyond this the tools fetch on demand. */
@@ -239,6 +246,14 @@ export function renderContext(context: ReviewContext): string {
         repo.uncommitted ? 'the working tree' : repo.headSha?.slice(0, 8)
       }.`,
     );
+    if (since.movedFrom) {
+      // Said because the head now holds commits from the base that were not
+      // there at the last review, and none of them are in the list below.
+      out.push(
+        `That review was against ${since.movedFrom.base} (merge base ${since.movedFrom.mergeBase.slice(0, 8)}). ` +
+          'The base has moved on since, and what it brought in is left out of what is shown here.',
+      );
+    }
     out.push(`The branch as a whole: ${branch}`);
   } else {
     out.push('# Change under review');

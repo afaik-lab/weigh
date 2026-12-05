@@ -147,10 +147,40 @@ describe('what makes a review a continuation', () => {
     expect(Continuation.from(stored([finding()], { uncommitted: true }), context())).toBeUndefined();
   });
 
-  test('a base or merge base that moved changes the comparison itself', () => {
-    // "Gone from the diff" is not "fixed".
-    expect(Continuation.from(stored([finding()], { base: 'develop' }), context())).toBeUndefined();
-    expect(Continuation.from(stored([finding()], { mergeBase: 'bbbbbbbbbbbbbbbb' }), context())).toBeUndefined();
+  test('a merge base that did not move forward changes the comparison itself', () => {
+    // Code the last review read may now count as the base's, and "gone from
+    // the diff" is not "fixed".
+    const older = stored([finding()], { mergeBase: 'bbbbbbbbbbbbbbbb' });
+    expect(Continuation.from(older, context())).toBeUndefined();
+    expect(Continuation.from(older, context(), () => false)).toBeUndefined();
+    expect(Continuation.refusal(older, context(), () => false)).toBe(
+      'was against main at merge base bbbbbbbb, and this run\'s merge base aaaaaaaa on main does not come after it',
+    );
+  });
+
+  test('a merge base that moved forward is the same change, with the base merged in', () => {
+    // The branch it was stacked on merged, and it was retargeted to where that
+    // one went: another base by name, a later point on the same history.
+    const stacked = stored([finding()], { base: 'origin/stacked', mergeBase: 'bbbbbbbbbbbbbbbb' });
+    const forward = (ancestor: string, descendant: string) =>
+      ancestor === 'bbbbbbbbbbbbbbbb' && descendant === 'aaaaaaaaaaaaaaaa';
+    expect(Continuation.refusal(stacked, context(), forward)).toBeUndefined();
+    const it = Continuation.from(stacked, context(), forward)!;
+    expect(it.prior.id).toBe('run-1');
+    // Not "the same base", which it no longer is.
+    expect(it.render(context())).toContain('against origin/stacked at merge base bbbbbbbb, which the base has moved on from');
+    expect(continuing().render(context())).toContain('against the same base');
+  });
+
+  test("the base's name alone does not change the comparison", () => {
+    expect(Continuation.from(stored([finding()], { base: 'origin/main' }), context())).toBeDefined();
+  });
+
+  test('says why it refuses, for a run that has to explain a fresh review', () => {
+    const stoppedEarly = stored([finding()], {}, { stopped: { reason: 'cost', detail: 'It hit the ceiling.' } });
+    expect(Continuation.refusal(stoppedEarly, context())).toBe('stopped early on cost, so it never finished its findings');
+    expect(Continuation.refusal(stored([finding()], { uncommitted: true }), context())).toContain('working tree');
+    expect(Continuation.refusal(stored([finding()]), context())).toBeUndefined();
   });
 
   test('a predecessor that found nothing is still a baseline, with nothing to rule on', () => {
@@ -189,7 +219,7 @@ describe('which earlier review a run continues', () => {
   test('none that can be a baseline is a fresh review', () => {
     expect(Continuation.latest([], context())).toBeUndefined();
     expect(
-      Continuation.latest([stored([], {}, stopped, 'run-2'), stored([], { base: 'develop' }, {}, 'run-1')], context()),
+      Continuation.latest([stored([], {}, stopped, 'run-2'), stored([], { mergeBase: 'bbbbbbbbbbbbbbbb' }, {}, 'run-1')], context()),
     ).toBeUndefined();
   });
 });
