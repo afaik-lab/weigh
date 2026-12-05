@@ -35,6 +35,18 @@ jobs:
         with:
           bun-version: 1.4.0
 
+      # A published package ships without our lockfile, so "latest" or "*" would hand
+      # users whatever version is newest that day. Every dependency needs a real range.
+      - name: No dependency is set to latest or *
+        run: |
+          loose="$(jq -r '[.dependencies, .devDependencies, .peerDependencies, .optionalDependencies]
+            | map(select(.) | to_entries[]) | map(select(.value == "latest" or .value == "*"))
+            | map("\(.key)@\(.value)") | join(", ")' package.json)"
+          if [ -n "$loose" ]; then
+            echo "::error::pin these to a version range: $loose"
+            exit 1
+          fi
+
       - run: bun install --frozen-lockfile
 
       - run: bun run typecheck
