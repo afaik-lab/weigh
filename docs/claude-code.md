@@ -17,8 +17,9 @@ claude plugin install weigh@afaik-lab
 The skill is `/weigh` (in full, `/weigh:weigh`), and Claude also picks it up when you ask for
 a Weigh review. It does not install Weigh: the CLI stays a separate install (`npm install -g @afaik-lab/weigh`),
 and the skill opens with `weigh doctor --json`, refusing a CLI older than itself. The two
-live in one repository so they move in one commit — which is why `plugin.json` carries the
-package's version, and a test holds them equal. A release that adds a command a skill names
+live in one repository so they move in one commit — which is why `plugin.json` and each
+skill's check carry the package's version. `npm version` writes all of them, and a test holds
+them equal. A release that adds a command a skill names
 has to bump that version, or the check cannot see the gap.
 
 ## Where it runs
@@ -40,9 +41,8 @@ Cloud sessions of the Code tab do not load plugins at all.
 
 ## Updating
 
-Update the CLI first, then the plugin. The plugin and the CLI share a version, and a newer
-skill can call a command an older CLI does not have. The skills only refuse a CLI older than
-0.5.0, so with the other order, a skill can run against an older CLI and fail partway.
+Update the CLI first, then the plugin. Each skill refuses a CLI older than itself, so with
+the other order the skills stop at their first step and ask you to update the CLI.
 
 ```bash
 npm install -g @afaik-lab/weigh@latest
@@ -95,7 +95,7 @@ the repository knowing less, and confirms the ones that hold so the next run ski
 never rewords a claim a person wrote through `weigh answer`; it can only propose removing
 one.
 
-It needs Weigh 0.5.0 or newer and working memory; it checks both with `weigh doctor` first.
+It needs a Weigh CLI at least as new as the plugin, and working memory; it checks both with `weigh doctor` first.
 
 ## Adding one claim
 

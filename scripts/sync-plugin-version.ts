@@ -2,15 +2,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Copies package.json's version into the plugin manifest. npm runs it as the
-// `version` script, after `npm version` bumps package.json and before it
-// commits and tags, so the release commit carries both. test/version.test.ts
-// holds them equal.
+// Copies package.json's version into the plugin manifest and into each
+// skill's version check. npm runs it as the `version` script, after
+// `npm version` bumps package.json and before it commits and tags, so the
+// release commit carries all of them. test/version.test.ts holds them equal.
 //
-// The version line is replaced in place rather than the file re-serialized,
-// so the manifest keeps its hand-written layout.
+// A skill refuses a CLI older than itself, so its check names its own version:
+// a release that adds a command a skill calls makes an older CLI fail the
+// check instead of failing partway through the skill.
+//
+// Each version is replaced in place rather than the file re-serialized, so the
+// manifest and the skills keep their hand-written layout.
 
-import { readFileSync, writeFileSync } from 'fs';
+import { readdirSync, readFileSync, writeFileSync } from 'fs';
 
 const root = new URL('../', import.meta.url);
 const version: unknown = JSON.parse(readFileSync(new URL('package.json', root), 'utf-8')).version;
@@ -24,3 +28,16 @@ if (after === before && JSON.parse(before).version !== version) {
 }
 writeFileSync(manifest, after);
 console.log(`plugin.json -> ${version}`);
+
+// Matches the check's wording in every skill: "older than 0.6.1 (this skill's version)".
+const check = /(older than )\d+\.\d+\.\d+( \(this skill's version\))/g;
+const skills = new URL('skills/', root);
+for (const name of readdirSync(skills)) {
+  const file = new URL(`${name}/SKILL.md`, skills);
+  const text = readFileSync(file, 'utf-8');
+  if (text.match(check)?.length !== 1) {
+    throw new Error(`skills/${name}/SKILL.md has no single "older than X (this skill's version)" check`);
+  }
+  writeFileSync(file, text.replace(check, `$1${version}$2`));
+  console.log(`skills/${name} -> ${version}`);
+}
