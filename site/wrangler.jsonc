@@ -9,5 +9,8 @@
     "directory": "./dist",
     // Astro builds a 404.html; serve it, with a 404 status, for any path that has no page.
     "not_found_handling": "404-page"
-  }
+  },
+  // Branch builds run `npx wrangler preview`, which refuses to run without this block. It stays
+  // empty: the site has no bindings or vars, so a preview uses the top-level settings above.
+  "previews": {}
 }
