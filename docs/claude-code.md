@@ -21,6 +21,47 @@ live in one repository so they move in one commit — which is why `plugin.json`
 package's version, and a test holds them equal. A release that adds a command a skill names
 has to bump that version, or the check cannot see the gap.
 
+## Where it runs
+
+The plugin works wherever Claude Code runs on your own machine: the terminal, and the Code
+tab of the Claude desktop app, which reads the same `~/.claude` as the terminal. Installing it
+once with the commands above covers both. The app's plugin list does not show it, because that
+list holds only what you added in the app; `/weigh` is there all the same. If you add it in the
+app too, the app's copy wins.
+
+It does not work in the desktop app's Chat or Cowork. Those keep a separate plugin list on
+your claude.ai account, so the commands above do not reach them. Adding the marketplace there
+does install the skills, but they run their commands in a Linux sandbox, not on your machine.
+The sandbox cannot run your `weigh`, has none of your credentials, cannot reach a
+self-hosted memory backend, and starts empty in every chat. A ruling made there would never
+reach your own `~/.weigh`.
+
+Cloud sessions of the Code tab do not load plugins at all.
+
+## Updating
+
+Update the CLI first, then the plugin. The plugin and the CLI share a version, and a newer
+skill can call a command an older CLI does not have. The skills only refuse a CLI older than
+0.5.0, so with the other order, a skill can run against an older CLI and fail partway.
+
+```bash
+npm install -g @afaik-lab/weigh@latest
+claude plugin update weigh@afaik-lab
+```
+
+`claude plugin update` refreshes the marketplace before it looks for a new version, so you do
+not need `claude plugin marketplace update` first. Run `/reload-plugins` in an open session, or
+start a new one, to load the new version. The update reaches the desktop Code tab too, since it
+reads the same `~/.claude`.
+
+Claude Code does not update this plugin on its own. Auto-update is off by default for every
+marketplace outside Anthropic's own. To turn it on, open `/plugin`, go to the Marketplaces tab,
+pick `afaik-lab`, and switch auto-update on. That keeps the plugin current, not the CLI; the CLI
+still needs the `npm install` above.
+
+If you added the marketplace from a checkout's path rather than `afaik-lab/weigh`, the plugin
+only moves when that checkout does. Pull it before you update.
+
 ## Priming a repository
 
 The plugin's second skill, `/weigh:prime`, writes what Weigh should know about a repository

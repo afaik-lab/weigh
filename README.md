@@ -80,6 +80,18 @@ Then ask Claude for a Weigh review of the branch, and answer its findings in the
 plugin also primes a repository with what a review should know (`/weigh:prime`) and adds one
 fact at a time (`/weigh:claim`). It drives the CLI, so install that too.
 
+This covers Claude Code in the terminal and in the desktop app's Code tab. The desktop app's
+Chat and Cowork cannot run the Weigh CLI, so the plugin does not work there
+([why](docs/claude-code.md#where-it-runs)).
+
+To update, upgrade the CLI first, then the plugin
+([details](docs/claude-code.md#updating)):
+
+```bash
+npm install -g @afaik-lab/weigh@latest
+claude plugin update weigh@afaik-lab
+```
+
 ## Documentation
 
 - [Get started](docs/get-started.md): install, sign in, a first review and a first ruling
