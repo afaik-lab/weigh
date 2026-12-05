@@ -151,8 +151,6 @@ try {
 }
 
 // ── Help and version ────────────────────────────────────────────────
-// `weigh help <command>` too, because `help` would otherwise be a prompt, and
-// asking for help should not call a model.
 
 const help = new Help();
 
@@ -167,14 +165,32 @@ if (values.version) {
   await exitAfterFlush(0);
 }
 
-// ── Command groups ──────────────────────────────────────────────────
-// Commands that are only a group of verbs. Without a verb there is nothing to
-// run, so they print their own help; a verb they do not have is refused. Both
-// used to fall through to a prompt, so `weigh config` called the model with
-// "config" as the question, and agents type that often.
+// ── Command routing ─────────────────────────────────────────────────
+// Every run names its command, and a question is `weigh ask`. A prompt used to
+// be whatever followed no known command, so a mistyped command called the
+// model with that word as the question. Now no command prints the overview,
+// and an unknown one is refused before any config is loaded.
 
 const command = positionals[0];
 
+if (command === undefined) {
+  // The old spelling of a question. Printing the overview here would exit 0
+  // with no answer, which a script reads as success.
+  if (values.prompt !== undefined) {
+    reportError(new Error('a question needs the ask command: weigh ask "<question>".'));
+  }
+  process.stdout.write(help.overview());
+  await exitAfterFlush(0);
+}
+
+if (!help.has(command!)) {
+  reportError(
+    new Error(`unknown command "${command}". To ask a question: weigh ask "<question>". Run weigh --help for the commands.`),
+  );
+}
+
+// Commands that are only a group of verbs. Without a verb there is nothing to
+// run, so they print their own help; a verb they do not have is refused.
 const VERB_GUARDS: Record<string, (verb: string | undefined) => boolean> = {
   memory: isMemoryVerb,
   context: isContextVerb,
@@ -182,7 +198,7 @@ const VERB_GUARDS: Record<string, (verb: string | undefined) => boolean> = {
   corrections: isCorrectionVerb,
   config: isConfigVerb,
 };
-const verbGuard = command === undefined ? undefined : VERB_GUARDS[command];
+const verbGuard = VERB_GUARDS[command!];
 
 if (verbGuard && !verbGuard(positionals[1])) {
   if (positionals[1] === undefined) {
@@ -366,8 +382,7 @@ if (command === 'review') {
 }
 
 // `weigh show <review>` — a stored review, printed. Its own verb for the
-// reason `answer` is: which command runs must not depend on what follows it,
-// and before this, `weigh show` was a prompt and called the model.
+// reason `answer` is: which command runs must not depend on what follows it.
 if (command === 'show') {
   if (positionals.length > 2) {
     reportError(new Error('weigh show takes one review: its id, or the path of its record.'));
@@ -445,20 +460,17 @@ if (command === 'sessions') {
   }
 }
 
-// ── Resolve prompt ──────────────────────────────────────────────────
-// `weigh ask <question>`, or a bare prompt until that is retired. Under `ask`
-// the words are joined, like `answer`'s message: an unquoted question arrives
-// in pieces.
+// ── weigh ask ───────────────────────────────────────────────────────
+// The only command left: every other one has exited by now.
 
-let prompt: string | undefined = values.prompt;
-if (prompt === undefined && command === 'ask') prompt = positionals.slice(1).join(' ') || undefined;
-else if (prompt === undefined) prompt = command;
+// Joined, like `answer`'s message: an unquoted question arrives in pieces.
+let prompt = values.prompt ?? (positionals.slice(1).join(' ') || undefined);
 
 // stdin is piped — read all of it
 if (!prompt && !process.stdin.isTTY) prompt = await readAll(process.stdin);
 
 if (!prompt) {
-  reportError(new Error('no prompt provided. Use --prompt, a positional arg, or pipe to stdin.'));
+  reportError(new Error('weigh ask needs a question: as an argument, with --prompt, or piped to stdin.'));
 }
 
 // ── Load config and apply overrides ─────────────────────────────────

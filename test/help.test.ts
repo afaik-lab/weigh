@@ -55,8 +55,8 @@ describe('the CLI', () => {
     }
   }, 20_000);
 
-  test('prints the overview for --help, a bare help, or an unknown command', () => {
-    for (const args of [['--help'], ['help'], ['nosuch', '--help']]) {
+  test('prints the overview for --help, a bare help, an unknown command\'s help, or no command', () => {
+    for (const args of [['--help'], ['help'], ['nosuch', '--help'], []]) {
       const out = run(...args);
       expect(out.status).toBe(0);
       expect(out.stdout).toStartWith('Usage: weigh <command>');
@@ -72,12 +72,19 @@ describe('the CLI', () => {
     }
   }, 30_000);
 
-  test('refuses a verb a group does not have', () => {
-    const out = run('config', 'nosuch');
-    expect(out.status).toBe(1);
-    expect(out.stdout).toBe('');
-    expect(out.stderr).toContain('weigh config has no "nosuch"');
-  }, 20_000);
+  test('refuses an unknown command, an unknown verb, and a question with no ask', () => {
+    for (const [args, says] of [
+      [['nosuch'], 'unknown command "nosuch"'],
+      [['Where is the retry logic?'], 'unknown command'],
+      [['config', 'nosuch'], 'weigh config has no "nosuch"'],
+      [['-p', 'Where is the retry logic?'], 'weigh ask'],
+    ] as const) {
+      const out = run(...args);
+      expect(out.status).toBe(1);
+      expect(out.stdout).toBe('');
+      expect(out.stderr).toContain(says);
+    }
+  }, 30_000);
 
   test('refuses ask with no question, before calling a model', () => {
     const out = spawnSync('bun', ['--env-file=/dev/null', cli, 'ask'], {
@@ -86,7 +93,7 @@ describe('the CLI', () => {
       env: { ...process.env, WEIGH_MEMORY: '0' },
     });
     expect(out.status).toBe(1);
-    expect(out.stderr).toContain('no prompt provided');
+    expect(out.stderr).toContain('weigh ask needs a question');
   }, 20_000);
 
   test('prints the version', () => {
