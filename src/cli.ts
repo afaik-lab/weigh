@@ -424,8 +424,13 @@ if (isSessionCommand) {
 }
 
 // ── Resolve prompt ──────────────────────────────────────────────────
+// `weigh ask <question>`, or a bare prompt until that is retired. Under `ask`
+// the words are joined, like `answer`'s message: an unquoted question arrives
+// in pieces.
 
-let prompt = values.prompt ?? positionals[0];
+let prompt: string | undefined = values.prompt;
+if (prompt === undefined && positionals[0] === 'ask') prompt = positionals.slice(1).join(' ') || undefined;
+else if (prompt === undefined) prompt = positionals[0];
 
 // stdin is piped — read all of it
 if (!prompt && !process.stdin.isTTY) prompt = await readAll(process.stdin);

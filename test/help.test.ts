@@ -19,7 +19,7 @@ const everything = [help.overview(), ...COMMANDS.map((c) => c.render())].join('\
 describe('help', () => {
   test('has an entry for every command the CLI dispatches', () => {
     expect(COMMANDS.map((c) => c.name).sort()).toEqual(
-      ['answer', 'config', 'context', 'corrections', 'doctor', 'memory', 'models', 'review', 'sessions', 'show'],
+      ['answer', 'ask', 'config', 'context', 'corrections', 'doctor', 'memory', 'models', 'review', 'sessions', 'show'],
     );
   });
 
@@ -61,6 +61,16 @@ describe('the CLI', () => {
       expect(out.status).toBe(0);
       expect(out.stdout).toStartWith('Usage: weigh <command>');
     }
+  }, 20_000);
+
+  test('refuses ask with no question, before calling a model', () => {
+    const out = spawnSync('bun', ['--env-file=/dev/null', cli, 'ask'], {
+      encoding: 'utf-8',
+      input: '',
+      env: { ...process.env, WEIGH_MEMORY: '0' },
+    });
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain('no prompt provided');
   }, 20_000);
 
   test('prints the version', () => {
