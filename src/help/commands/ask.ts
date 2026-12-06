@@ -8,8 +8,8 @@ import { MEMORY_OPTIONS, REPO_OPTION } from './options.js';
 export const askHelp = new CommandHelp('ask', 'Ask the read-only reviewer about the repository', () => `Usage: weigh ask [options] <question>
 
 Ask the read-only reviewer a question about the repository. It reads, searches
-and answers; it cannot change a file or run a command. The question comes from
-the arguments, else --prompt, else piped stdin.
+and answers; it cannot change a file or run a command. The question is the
+arguments, or --prompt. It is never read from stdin.
 
 Each run keeps a transcript, which --resume continues: see weigh sessions.
 
@@ -31,6 +31,5 @@ ${MEMORY_OPTIONS}
 
 Examples:
   weigh ask "Where is the retry logic?"
-  echo "Summarize README.md" | weigh ask
   weigh ask --json "Search for TODO comments" | jq .
   weigh ask --resume ~/.weigh/sessions/<file>.jsonl "And the tests?"`);

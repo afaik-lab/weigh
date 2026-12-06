@@ -78,6 +78,8 @@ describe('the CLI', () => {
       [['Where is the retry logic?'], 'unknown command'],
       [['config', 'nosuch'], 'weigh config has no "nosuch"'],
       [['-p', 'Where is the retry logic?'], 'weigh ask'],
+      [['--resume', 'session.jsonl'], 'weigh ask'],
+      [['--no-session'], 'weigh ask'],
     ] as const) {
       const out = run(...args);
       expect(out.status).toBe(1);
@@ -86,10 +88,12 @@ describe('the CLI', () => {
     }
   }, 30_000);
 
+  // Piped text is not a question: stdin is never read, so an agent's open pipe
+  // cannot leave this waiting.
   test('refuses ask with no question, before calling a model', () => {
     const out = spawnSync('bun', ['--env-file=/dev/null', cli, 'ask'], {
       encoding: 'utf-8',
-      input: '',
+      input: 'Where is the retry logic?',
       env: { ...process.env, WEIGH_MEMORY: '0' },
     });
     expect(out.status).toBe(1);

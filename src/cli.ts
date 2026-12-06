@@ -86,7 +86,7 @@ function parseShare(flag: string, raw: string): number {
   return n;
 }
 
-/** Everything piped in, as text. Both callers want all of it or none. */
+/** Everything piped in, as text. `context add` wants all of it or none. */
 async function readAll(stream: AsyncIterable<unknown>): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(chunk as Buffer);
@@ -174,10 +174,10 @@ if (values.version) {
 const command = positionals[0];
 
 if (command === undefined) {
-  // The old spelling of a question. Printing the overview here would exit 0
+  // The old spellings of a question. Printing the overview here would exit 0
   // with no answer, which a script reads as success.
-  if (values.prompt !== undefined) {
-    reportError(new Error('a question needs the ask command: weigh ask "<question>".'));
+  if (values.prompt !== undefined || values.resume !== undefined || values['no-session']) {
+    reportError(new Error('--prompt, --resume and --no-session belong to weigh ask: weigh ask "<question>".'));
   }
   process.stdout.write(help.overview());
   await exitAfterFlush(0);
@@ -464,13 +464,13 @@ if (command === 'sessions') {
 // The only command left: every other one has exited by now.
 
 // Joined, like `answer`'s message: an unquoted question arrives in pieces.
-let prompt = values.prompt ?? (positionals.slice(1).join(' ') || undefined);
-
-// stdin is piped — read all of it
-if (!prompt && !process.stdin.isTTY) prompt = await readAll(process.stdin);
+// Never read from stdin: an agent often runs commands with a stdin pipe it
+// never closes, and a missing question would then wait forever instead of
+// being refused. A long question still fits: weigh ask "$(cat question.txt)".
+const prompt = values.prompt ?? (positionals.slice(1).join(' ') || undefined);
 
 if (!prompt) {
-  reportError(new Error('weigh ask needs a question: as an argument, with --prompt, or piped to stdin.'));
+  reportError(new Error('weigh ask needs a question: as an argument, or with --prompt.'));
 }
 
 // ── Load config and apply overrides ─────────────────────────────────

@@ -34,7 +34,7 @@ weigh memory list --session <id>         # just what one session produced
 weigh memory search "deploy preferences"
 weigh memory clear --session <id> --yes  # --yes is required; this is irreversible
 weigh ask --no-memory "one-off question" # skip recall and capture for a run
-weigh --user alice "..."                 # act for a different identity
+weigh ask --user alice "..."             # act for a different identity
 ```
 
 ## Backends
