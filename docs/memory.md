@@ -1,6 +1,6 @@
 # Memory
 
-A prompt run remembers across sessions. Before it, the most relevant memories for the current
+A `weigh ask` run remembers across sessions. Before it, the most relevant memories for the current
 user are searched and injected into the system prompt. After it, if capture is on (it is off by
 default; `WEIGH_MEMORY_CAPTURE=1`), the exchange is handed to [Mem0](https://mem0.ai), which
 extracts whatever durable facts it contains. Both happen around the run; the model is not given
@@ -33,8 +33,8 @@ weigh memory list --limit 20             # everything remembered about you
 weigh memory list --session <id>         # just what one session produced
 weigh memory search "deploy preferences"
 weigh memory clear --session <id> --yes  # --yes is required; this is irreversible
-weigh --no-memory "one-off question"     # skip recall and capture for a run
-weigh --user alice "..."                 # act for a different identity
+weigh ask --no-memory "one-off question" # skip recall and capture for a run
+weigh ask --user alice "..."             # act for a different identity
 ```
 
 ## Backends

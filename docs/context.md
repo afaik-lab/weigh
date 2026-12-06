@@ -121,7 +121,7 @@ writer that got one wrong can take it back at once. Before this the only way bac
 `context clear`, which forgets every right claim along with the wrong one.
 
 Each id is checked before anything is deleted. It must be a repository claim, not one of the general
-notes Weigh keeps about you from `weigh -p` sessions, and it must be about this repository: a claim about another one is refused, and the
+notes Weigh keeps about you from `weigh ask` sessions, and it must be about this repository: a claim about another one is refused, and the
 error says which repository it is about. One bad id refuses the whole command, so a typo never
 leaves half a retraction done.
 

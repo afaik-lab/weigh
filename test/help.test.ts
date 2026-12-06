@@ -19,7 +19,7 @@ const everything = [help.overview(), ...COMMANDS.map((c) => c.render())].join('\
 describe('help', () => {
   test('has an entry for every command the CLI dispatches', () => {
     expect(COMMANDS.map((c) => c.name).sort()).toEqual(
-      ['answer', 'config', 'context', 'corrections', 'doctor', 'memory', 'models', 'review', 'sessions', 'show'],
+      ['answer', 'ask', 'config', 'context', 'corrections', 'doctor', 'memory', 'models', 'review', 'sessions', 'show'],
     );
   });
 
@@ -55,12 +55,49 @@ describe('the CLI', () => {
     }
   }, 20_000);
 
-  test('prints the overview for --help, a bare help, or an unknown command', () => {
-    for (const args of [['--help'], ['help'], ['nosuch', '--help']]) {
+  test('prints the overview for --help, a bare help, an unknown command\'s help, or no command', () => {
+    for (const args of [['--help'], ['help'], ['nosuch', '--help'], []]) {
       const out = run(...args);
       expect(out.status).toBe(0);
       expect(out.stdout).toStartWith('Usage: weigh <command>');
     }
+  }, 20_000);
+
+  // These used to fall through to a prompt and call the model.
+  test('prints a group\'s help when no verb follows it', () => {
+    for (const name of ['config', 'memory', 'context', 'sessions', 'corrections']) {
+      const out = run(name);
+      expect(out.status).toBe(0);
+      expect(out.stdout).toStartWith(`Usage: weigh ${name}`);
+    }
+  }, 30_000);
+
+  test('refuses an unknown command, an unknown verb, and a question with no ask', () => {
+    for (const [args, says] of [
+      [['nosuch'], 'unknown command "nosuch"'],
+      [['Where is the retry logic?'], 'unknown command'],
+      [['config', 'nosuch'], 'weigh config has no "nosuch"'],
+      [['-p', 'Where is the retry logic?'], 'weigh ask'],
+      [['--resume', 'session.jsonl'], 'weigh ask'],
+      [['--no-session'], 'weigh ask'],
+    ] as const) {
+      const out = run(...args);
+      expect(out.status).toBe(1);
+      expect(out.stdout).toBe('');
+      expect(out.stderr).toContain(says);
+    }
+  }, 30_000);
+
+  // Piped text is not a question: stdin is never read, so an agent's open pipe
+  // cannot leave this waiting.
+  test('refuses ask with no question, before calling a model', () => {
+    const out = spawnSync('bun', ['--env-file=/dev/null', cli, 'ask'], {
+      encoding: 'utf-8',
+      input: 'Where is the retry logic?',
+      env: { ...process.env, WEIGH_MEMORY: '0' },
+    });
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain('weigh ask needs a question');
   }, 20_000);
 
   test('prints the version', () => {

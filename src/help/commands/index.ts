@@ -6,6 +6,7 @@ import type { CommandHelp } from '../command-help.js';
 import { reviewHelp } from './review.js';
 import { showHelp } from './show.js';
 import { answerHelp } from './answer.js';
+import { askHelp } from './ask.js';
 import { correctionsHelp } from './corrections.js';
 import { contextHelp } from './context.js';
 import { memoryHelp } from './memory.js';
@@ -14,11 +15,12 @@ import { configHelp } from './config.js';
 import { modelsHelp } from './models.js';
 import { doctorHelp } from './doctor.js';
 
-/** In the order `weigh --help` lists them: the review loop first, then the stores, then setup. */
+/** In the order `weigh --help` lists them: the review loop first, then questions, then the stores, then setup. */
 export const COMMANDS: readonly CommandHelp[] = [
   reviewHelp,
   showHelp,
   answerHelp,
+  askHelp,
   correctionsHelp,
   contextHelp,
   memoryHelp,

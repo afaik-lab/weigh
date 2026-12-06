@@ -1,17 +1,23 @@
 # Asking a question
 
-A bare prompt runs the same read-only reviewer against the same repository, asked a question
+`weigh ask` runs the same read-only reviewer against the same repository, asked a question
 rather than handed a diff:
 
 ```bash
-weigh "Where is the diff budget enforced?"   # positional prompt
-weigh --prompt "List every TODO"             # flag
-echo "Summarize README.md" | weigh           # piped stdin
-weigh --json "Find dead code" | jq .         # NDJSON event stream
-weigh -m claude-opus-5 --max-cost 0.25 -p "What does src/agent.ts do?"
-weigh --resume ~/.weigh/sessions/<file>.jsonl -p "And the tests?"
-weigh --repo ~/code/other-project "What changed on this branch?"
+weigh ask "Where is the diff budget enforced?"   # positional question
+weigh ask --prompt "List every TODO"             # flag
+weigh ask --json "Find dead code" | jq .         # NDJSON event stream
+weigh ask -m claude-opus-5 --max-cost 0.25 "What does src/agent.ts do?"
+weigh ask --resume ~/.weigh/sessions/<file>.jsonl "And the tests?"
+weigh ask --repo ~/code/other-project "What changed on this branch?"
 ```
+
+A question always needs `ask`. `weigh` with no command prints the help, and so does a command
+that is a group of verbs, such as `weigh config`, when no verb follows it. An unknown command
+is refused, so a typo never calls the model.
+
+The question is never read from stdin, so `weigh ask` with no question is refused instead of
+waiting on a pipe. Pass a long question as an argument: `weigh ask "$(cat question.txt)"`.
 
 It reads, searches and answers. It cannot change a file, run a command or fetch a URL, so
 *"fix the lint errors"* gets you a patch to apply yourself — the tools to apply it do not
@@ -31,7 +37,7 @@ Found it in `src/findings.ts:15` …
 
 ## Sessions
 
-A prompt run appends a verbatim transcript to `~/.weigh/sessions/<timestamp>.jsonl` — one JSON
+An `ask` run appends a verbatim transcript to `~/.weigh/sessions/<timestamp>.jsonl` — one JSON
 object per message. A review writes no transcript; it writes a [stored review](stored-reviews.md)
 instead, and `--no-session` suppresses that. This is separate from memory and serves a different
 purpose:
@@ -49,8 +55,8 @@ back to the transcript that produced it (`weigh memory list --session <id>`).
 ```bash
 weigh sessions list --limit 10        # newest first, with a preview of each opening prompt
 weigh sessions prune --keep 50 --yes  # delete all but the newest 50
-weigh --resume ~/.weigh/sessions/<id>.jsonl -p "and the tests?"
-weigh --no-session "one-off"          # write no transcript for this run
+weigh ask --resume ~/.weigh/sessions/<id>.jsonl "and the tests?"
+weigh ask --no-session "one-off"      # write no transcript for this run
 ```
 
 Transcripts accumulate indefinitely unless you set a retention:
