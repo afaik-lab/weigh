@@ -27,6 +27,11 @@ updates:
       # Held at 1.18.0 on purpose: 1.19 dropped the .search() method mem0
       # calls, which breaks recall while writes keep working.
       - dependency-name: '@qdrant/js-client-rest'
+      # Held at 0.5.x on purpose: Weigh never imports it, it is only there for
+      # mem0's ollama embedder, and mem0ai declares ollama ^0.5.14 as a peer.
+      # 0.6 makes every npm install print an ERESOLVE warning. Patches still flow.
+      - dependency-name: 'ollama'
+        update-types: ['version-update:semver-minor', 'version-update:semver-major']
 
   - package-ecosystem: bun
     directory: /site
