@@ -3,9 +3,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Starlight's social icons, with the site's two main links before them. Starlight puts this
-// component on the right of the header, and in the footer of the menu on a phone.
-import Default from '@astrojs/starlight/components/SocialIcons.astro';
+// The site's two main links and its GitHub icon, in place of Starlight's social icons.
+// Starlight puts this component on the right of the header, and in the footer of the menu on
+// a phone. The icon is drawn here, not set as `social` in the config, so it can open the
+// repository in a new tab.
+import { Icon } from '@astrojs/starlight/components';
 
 const links = [
   { label: 'Get started', href: '/docs/get-started/' },
@@ -17,7 +19,10 @@ const here = Astro.url.pathname;
 <nav aria-label="Main">
   {links.map(({ label, href }) => <a href={href} aria-current={here === href ? 'page' : undefined}>{label}</a>)}
 </nav>
-<Default />
+<a class="github sl-flex" href="https://github.com/afaik-lab/weigh" rel="me noopener" target="_blank">
+  <span class="sr-only">GitHub</span>
+  <Icon name="github" />
+</a>
 
 <style>
   nav {
@@ -37,5 +42,11 @@ const here = Astro.url.pathname;
   a:hover,
   a[aria-current='page'] {
     color: var(--sl-color-white);
+  }
+
+  .github {
+    color: var(--sl-color-text-accent);
+    padding: 0.5em;
+    margin: -0.5em;
   }
 </style>
