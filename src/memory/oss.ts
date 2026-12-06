@@ -65,7 +65,8 @@ export class OssMemoryStore implements MemoryStore {
   private async client() {
     if (this.memory) return this.memory;
 
-    const { Memory } = await import('mem0ai/oss');
+    // Not mem0ai/oss directly: see untracked-memory.ts for why.
+    const { UntrackedMemory } = await import('./untracked-memory.js');
     const o = this.options;
 
     if (o.embeddingProvider === 'openai' && !o.openAiApiKey && !o.overrides?.embedder) {
@@ -75,7 +76,7 @@ export class OssMemoryStore implements MemoryStore {
       );
     }
 
-    this.memory = new Memory({
+    this.memory = new UntrackedMemory({
       llm: {
         provider: 'openai',
         config: {
