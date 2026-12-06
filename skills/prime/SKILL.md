@@ -52,9 +52,8 @@ weigh doctor --json
 
 - **`command not found`**: Weigh is not installed. Tell the user to install it with
   `npm install -g @afaik-lab/weigh`. Stop.
-- **`version` is older than 0.5.0**, missing, or `unknown`: tell the user to update it with
-  `npm install -g @afaik-lab/weigh@latest`.
-  Stop.
+- **`version` is older than 0.6.1 (this skill's version)**, missing, or `unknown`: tell
+  the user to update it with `npm install -g @afaik-lab/weigh@latest`. Stop.
 - **A memory check is not `ok`**: these are `memory`, `qdrant`, `ollama` and `embedder`,
   whichever appear. Claims are stored in Weigh's memory, so priming cannot work without
   it. Show the check's `detail` and `fix`. Stop.
@@ -275,7 +274,7 @@ then remove the old one.
 
 User: `/weigh:prime the api package`
 
-1. `weigh doctor --json`: version 0.5.0, memory ok. `weigh context list --stale --path
+1. `weigh doctor --json`: version ok, memory ok. `weigh context list --stale --path
    apps/api --limit 30 --json`: `checked` 0, a first run.
 2. Read README, `apps/api/package.json`, the auth module, three controllers, the error
    filter; Grep for `throw new HttpException` (41 hits in 17 files, none returning errors);

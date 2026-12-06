@@ -17,9 +17,50 @@ claude plugin install weigh@afaik-lab
 The skill is `/weigh` (in full, `/weigh:weigh`), and Claude also picks it up when you ask for
 a Weigh review. It does not install Weigh: the CLI stays a separate install (`npm install -g @afaik-lab/weigh`),
 and the skill opens with `weigh doctor --json`, refusing a CLI older than itself. The two
-live in one repository so they move in one commit — which is why `plugin.json` carries the
-package's version, and a test holds them equal. A release that adds a command a skill names
+live in one repository so they move in one commit — which is why `plugin.json` and each
+skill's check carry the package's version. `npm version` writes all of them, and a test holds
+them equal. A release that adds a command a skill names
 has to bump that version, or the check cannot see the gap.
+
+## Where it runs
+
+The plugin works wherever Claude Code runs on your own machine: the terminal, and the Code
+tab of the Claude desktop app, which reads the same `~/.claude` as the terminal. Installing it
+once with the commands above covers both. The app's plugin list does not show it, because that
+list holds only what you added in the app; `/weigh` is there all the same. If you add it in the
+app too, the app's copy wins.
+
+It does not work in the desktop app's Chat or Cowork. Those keep a separate plugin list on
+your claude.ai account, so the commands above do not reach them. Adding the marketplace there
+does install the skills, but they run their commands in a Linux sandbox, not on your machine.
+The sandbox cannot run your `weigh`, has none of your credentials, cannot reach a
+self-hosted memory backend, and starts empty in every chat. A ruling made there would never
+reach your own `~/.weigh`.
+
+Cloud sessions of the Code tab do not load plugins at all.
+
+## Updating
+
+Update the CLI first, then the plugin. Each skill refuses a CLI older than itself, so with
+the other order the skills stop at their first step and ask you to update the CLI.
+
+```bash
+npm install -g @afaik-lab/weigh@latest
+claude plugin update weigh@afaik-lab
+```
+
+`claude plugin update` refreshes the marketplace before it looks for a new version, so you do
+not need `claude plugin marketplace update` first. Run `/reload-plugins` in an open session, or
+start a new one, to load the new version. The update reaches the desktop Code tab too, since it
+reads the same `~/.claude`.
+
+Claude Code does not update this plugin on its own. Auto-update is off by default for every
+marketplace outside Anthropic's own. To turn it on, open `/plugin`, go to the Marketplaces tab,
+pick `afaik-lab`, and switch auto-update on. That keeps the plugin current, not the CLI; the CLI
+still needs the `npm install` above.
+
+If you added the marketplace from a checkout's path rather than `afaik-lab/weigh`, the plugin
+only moves when that checkout does. Pull it before you update.
 
 ## Priming a repository
 
@@ -54,7 +95,7 @@ the repository knowing less, and confirms the ones that hold so the next run ski
 never rewords a claim a person wrote through `weigh answer`; it can only propose removing
 one.
 
-It needs Weigh 0.5.0 or newer and working memory; it checks both with `weigh doctor` first.
+It needs a Weigh CLI at least as new as the plugin, and working memory; it checks both with `weigh doctor` first.
 
 ## Adding one claim
 

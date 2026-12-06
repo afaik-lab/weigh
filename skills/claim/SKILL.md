@@ -68,8 +68,8 @@ weigh doctor --json
 
 - **`command not found`**: Weigh is not installed. Tell the user to install it with
   `npm install -g @afaik-lab/weigh`. Stop.
-- **`version` older than 0.5.0**, missing, or `unknown`: tell the user to update it with
-  `npm install -g @afaik-lab/weigh@latest`. Stop.
+- **`version` older than 0.6.1 (this skill's version)**, missing, or `unknown`: tell
+  the user to update it with `npm install -g @afaik-lab/weigh@latest`. Stop.
 - **A memory check not `ok`** (`memory`, `qdrant`, `ollama`, `embedder`, whichever appear):
   claims live in Weigh's memory. Show the check's `detail` and `fix`. Stop.
 
@@ -168,7 +168,7 @@ Then tell the user, in one line, what was written and its id, and that
 
 User: `/weigh:claim refunds never call Stripe directly, they go through RefundService`
 
-1. `weigh doctor --json`: 0.5.0, memory ok.
+1. `weigh doctor --json`: version ok, memory ok.
 2. Grep for `stripe.refunds` finds one call, in `src/billing/refund.service.ts:22`, and
    `RefundService` is used by both refund controllers.
 3. `weigh context search 'refunds go through RefundService' --limit 3 --json`: nothing close.
