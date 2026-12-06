@@ -49,7 +49,7 @@ Rule a finding `wont-fix` or `out-of-scope` and it stops being reported on this 
 
 ```bash
 weigh show --json | jq '.findings[].title'   # read the last review back, no re-run
-weigh "Where is the retry logic?"            # ask a question instead of reviewing
+weigh ask "Where is the retry logic?"        # ask a question instead of reviewing
 weigh --help                                 # every command; weigh <command> --help for one
 ```
 

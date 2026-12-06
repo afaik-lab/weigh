@@ -52,7 +52,7 @@ weigh doctor          checks credentials, Qdrant, Ollama, gh and git, with fixes
 | `WEIGH_MEMORY_TOP_K` | `8` |
 | `QDRANT_URL` | `http://localhost:6333` *(oss backend)* |
 | `OPENAI_API_KEY` | *(oss backend — only with `WEIGH_EMBEDDER=openai`; see [self-hosting](self-hosting.md#which-keys-you-need))* |
-| `OPENROUTER_API_KEY` | *(oss backend — only to remember facts from prompt runs; see [self-hosting](self-hosting.md#which-keys-you-need))* |
+| `OPENROUTER_API_KEY` | *(oss backend — only to remember facts from `weigh ask` runs; see [self-hosting](self-hosting.md#which-keys-you-need))* |
 | `GH_TOKEN` | *(falls back to the `gh` CLI keyring)* |
 | `LINEAR_API_KEY` | *(spec assessment is skipped without it)* |
 | `WEIGH_HOME` | `~/.weigh` — config, credentials, sessions, stored reviews |
@@ -84,5 +84,5 @@ still applies. That keeps out secrets; settings that belong to one machine or pe
 as `sessionDir` or `memory.userId`, which would record everyone's rulings under one name;
 the memory endpoints and `memory.oss.overrides`, since a branch that sets them chooses where
 your Mem0 or Qdrant key is sent and what comes back into the review as claims; and
-`systemPrompt`, the instructions `weigh -p` obeys. `weigh config list` marks what the
+`systemPrompt`, the instructions `weigh ask` obeys. `weigh config list` marks what the
 file set as `repo`, and `weigh config path` shows where it was looked for.

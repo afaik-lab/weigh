@@ -59,7 +59,7 @@ beside the model, since neither a cost nor a depth of reading means much without
 ## What the cost means
 
 A review prints a cost in dollars in its footer. With `--json` it is `run.usage.cost` in a
-review, and `usage.cost` in a prompt run's final `done` event. The SDK works it out from the
+review, and `usage.cost` in a `weigh ask` run's final `done` event. The SDK works it out from the
 tokens the run used, at Anthropic's API prices.
 
 - **With an API key** it is what the run is billed.

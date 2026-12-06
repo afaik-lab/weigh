@@ -57,13 +57,13 @@ None, for the setup above. Two optional keys each turn on one thing:
 
 | Key | Needed for | Without it |
 |---|---|---|
-| `OPENROUTER_API_KEY` | Remembering facts from [questions you ask](asking.md) with a bare prompt, which is off by default | With capture turned on, those runs warn `memory capture failed` and carry on. Recall still works |
+| `OPENROUTER_API_KEY` | Remembering facts from [questions you ask](asking.md) with `weigh ask`, which is off by default | With capture turned on, those runs warn `memory capture failed` and carry on. Recall still works |
 | `OPENAI_API_KEY` | Embeddings from OpenAI instead of Ollama (`WEIGH_EMBEDDER=openai`) | Ollama makes the embeddings |
 
 Neither key is used to call Claude, which always goes through your Anthropic key or Claude Code
 login.
 
-**OpenRouter.** Capture is off by default. Turned on, after each prompt run Mem0 asks a model
+**OpenRouter.** Capture is off by default. Turned on, after each `weigh ask` run Mem0 asks a model
 which facts in the exchange are worth keeping, and on this backend that call goes to OpenRouter,
 using `openai/gpt-4o-mini` by default (`WEIGH_EXTRACTION_MODEL` changes it). It is then the one
 thing on this backend that sends text off your machine: the question and the answer. Reviews
