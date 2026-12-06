@@ -45,7 +45,7 @@
     "@anthropic-ai/claude-agent-sdk": "^0.3.325",
     "@qdrant/js-client-rest": "1.18.0",
     "mem0ai": "^3.3.1",
-    "ollama": "^0.6.4",
+    "ollama": "^0.5.14",
     "p-queue": "^10.0.0",
     "parse-diff": "^0.12.0",
     "zod": "^4.6.7"
