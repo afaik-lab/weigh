@@ -68,7 +68,7 @@ weigh doctor --json
 
 - **`command not found`**: Weigh is not installed. Tell the user to install it with
   `npm install -g @afaik-lab/weigh`. Stop.
-- **`version` older than 0.6.1 (this skill's version)**, missing, or `unknown`: tell
+- **`version` older than 0.6.2 (this skill's version)**, missing, or `unknown`: tell
   the user to update it with `npm install -g @afaik-lab/weigh@latest`. Stop.
 - **A memory check not `ok`** (`memory`, `qdrant`, `ollama`, `embedder`, whichever appear):
   claims live in Weigh's memory. Show the check's `detail` and `fix`. Stop.

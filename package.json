@@ -1,6 +1,6 @@
 {
   "name": "@afaik-lab/weigh",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "type": "module",
   "description": "Headless code-review agent built on the Claude Agent SDK",
   "license": "MPL-2.0",

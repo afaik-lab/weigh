@@ -43,7 +43,7 @@ weigh doctor --json
 - **`command not found`**: Weigh is not installed. Tell the user to install it with
   `npm install -g @afaik-lab/weigh`. If `weigh` is still not found after that, npm's global
   `bin` directory (`$(npm prefix -g)/bin`) is not on `PATH`. Stop.
-- **`version` is older than 0.6.1 (this skill's version)**, or the field is missing: the CLI
+- **`version` is older than 0.6.2 (this skill's version)**, or the field is missing: the CLI
   is older than this skill and may lack a command it uses. Tell the user to update it with
   `npm install -g @afaik-lab/weigh@latest`. Stop.
 - **`version` is `unknown`**: Weigh could not read its own version, so it cannot be
