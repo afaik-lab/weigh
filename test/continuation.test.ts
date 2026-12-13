@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import type { ReviewContext } from '../src/context.js';
+import { Correction, CorrectionSet, type CorrectionLabel } from '../src/corrections/index.js';
 import {
   Finding,
   FindingSet,
@@ -380,6 +381,42 @@ describe('what a continuation may report as new', () => {
   });
 });
 
+describe('re-reviewing a commit for rulings made since', () => {
+  const ruled = () =>
+    Correction.of({
+      label: 'intentional',
+      finding: finding(),
+      reason: 'prices are integers in cents, validated at the edge',
+      review: 'r1',
+      target: '/repo',
+      branch: 'feature',
+      by: 'ricardo',
+    });
+  const reReview = () => continuing().reReviewing([ruled()]);
+
+  test('is a mode of its own, and only with rulings to weigh', () => {
+    expect(continuing().isReReview).toBe(false);
+    expect(reReview().isReReview).toBe(true);
+    expect(continuing().reReviewing([]).isReReview).toBe(false);
+  });
+
+  test('is told the code has not changed, and that new findings are not expected', () => {
+    const text = reReview().instructions(narrowed([]));
+    expect(text).toContain('The code has not changed since');
+    expect(text).toContain('New findings are not expected');
+    expect(text).toContain('Do not report low or nit findings');
+    expect(text).toContain('- answered:');
+    expect(text).not.toContain('regression');
+  });
+
+  test('is handed the rulings after the findings, with no touched marks', () => {
+    const brief = reReview().render(narrowed([]));
+    expect(brief.indexOf('# Rulings since the last review')).toBeGreaterThan(brief.indexOf(finding().id));
+    expect(brief).toContain('prices are integers in cents, validated at the edge');
+    expect(brief).not.toContain('Not touched since the last review');
+  });
+});
+
 describe('joining the rulings back to the findings', () => {
   const ruling = (over: Partial<ReportedOutcome> = {}): ReportedOutcome => ({
     fingerprint: finding().id,
@@ -490,6 +527,63 @@ describe('joining the rulings back to the findings', () => {
     const withheld = new Suppression(finding({ line: 4 }), 'confidence', 'below the floor');
     const merged = match([]).applyTo(new FindingSet([], [withheld]));
     expect(merged.suppressed).toHaveLength(1);
+  });
+
+  describe('answered', () => {
+    const ruled = (label: CorrectionLabel) =>
+      CorrectionSet.of([
+        Correction.of({
+          label,
+          finding: finding(),
+          reason: 'prices are integers in cents, validated at the edge',
+          review: 'r1',
+          target: '/repo',
+          branch: 'feature',
+          by: 'ricardo',
+        }),
+      ]);
+    const answering = ruling({ status: 'answered', reason: 'the ruling says prices are integer cents', evidence: [] });
+
+    test('a finding someone ruled intentional is taken out, quoting the ruling', () => {
+      const set = OutcomeSet.match([answering], continuing(), new FindingSet([]), ruled('intentional'));
+      const findings = set.applyTo(new FindingSet([]));
+      expect(findings.size).toBe(0);
+      expect(findings.suppressed).toHaveLength(1);
+      expect(findings.suppressed[0]!.ground).toBe('answered');
+      expect(findings.suppressed[0]!.reason).toContain('ruled it intentional');
+      expect(set.reconciliation().outcomes[0]!.status).toBe('answered');
+    });
+
+    test('so is one someone ruled incorrect', () => {
+      const set = OutcomeSet.match([answering], continuing(), new FindingSet([]), ruled('incorrect'));
+      expect(set.applyTo(new FindingSet([])).size).toBe(0);
+    });
+
+    test('a finding nobody ruled on cannot be answered', () => {
+      // The model may say a ruling settles a finding. It may not invent one.
+      const set = match([answering]);
+      const [outcome] = set.reconciliation().outcomes;
+      expect(outcome!.status).toBe('open');
+      expect(outcome!.reason).toContain('nobody ruled it intentional or incorrect');
+      expect(set.applyTo(new FindingSet([])).size).toBe(1);
+    });
+
+    test('a ruling that is not a ground does not answer it', () => {
+      // A wont-fix concedes the finding is real. It is applied without a call,
+      // but it is no reason to call the finding answered.
+      const set = OutcomeSet.match([answering], continuing(), new FindingSet([]), ruled('wont-fix'));
+      expect(set.reconciliation().outcomes[0]!.status).toBe('open');
+    });
+
+    test('an answered finding reported again anyway stays out', () => {
+      const set = OutcomeSet.match([answering], continuing(), new FindingSet([finding()]), ruled('intentional'));
+      expect(set.applyTo(new FindingSet([finding()])).size).toBe(0);
+    });
+
+    test('and stops compelling the recommendation', () => {
+      const set = OutcomeSet.match([answering], continuing(), new FindingSet([]), ruled('intentional'));
+      expect(Verdict.from('approve', set.applyTo(new FindingSet([]))).level).toBe('approve');
+    });
   });
 
   test('a carried finding still compels the recommendation', () => {

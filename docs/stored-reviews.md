@@ -72,8 +72,12 @@ whatever is still open counted in:
 | `superseded` | still there, but the code moved — reported again as a new finding under a new fingerprint |
 | `fixed` | this change removed it, **and** the review cited the lines that did |
 | `unverified` | the review could not tell, or did not rule on that fingerprint at all |
+| `answered` | someone ruled it `intentional` or `incorrect`, and the review found their reason holds |
 
-Only a `fixed` that cites the code which fixed it takes a finding out of the report. Everything
+Only a `fixed` that cites the code which fixed it takes a finding out of the report, or an
+`answered` on a finding someone did rule `intentional` or `incorrect`. An `answered` with no
+such ruling on record is kept as `still open`, and an answered finding is listed under suppressed
+with the ruling it was taken out on. Everything
 else is carried back in, in its own words and under its own fingerprint, and that matters more
 than it sounds. The model is told not to restate what it was handed, so a continuation whose
 findings are all known has nothing to report and will answer `approve` — the run above did

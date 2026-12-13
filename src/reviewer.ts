@@ -609,7 +609,7 @@ export class Reviewer {
     // in before anything downstream counts findings — the verdict below is
     // formed from this set, and a carried critical finding has to reach it.
     const outcomes = continuation
-      ? OutcomeSet.match(this._rulings(output), continuation, reported)
+      ? OutcomeSet.match(this._rulings(output), continuation, reported, options.corrections)
       : undefined;
     const reconciled = outcomes ? outcomes.applyTo(reported) : reported;
 

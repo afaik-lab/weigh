@@ -20,6 +20,7 @@ const RECONCILED_LABEL: Record<ReconciledStatus, string> = {
   superseded: 'superseded',
   unverified: 'unverified',
   fixed: 'fixed',
+  answered: 'answered',
 };
 
 /** Below this share of changed files read, a recommendation is qualified. */
@@ -405,11 +406,12 @@ export class ReviewRenderer {
    * A fix is good news and reads as it. Anything still standing is painted by
    * the finding's own severity, because that is what it costs to leave. An
    * `unverified` is dim: it is the absence of an answer, and colouring it would
-   * give it a weight it has not earned.
+   * give it a weight it has not earned. An `answered` is dim too: it is out of
+   * the report, but nothing was fixed, so it is not good news either.
    */
   private _status(outcome: Outcome, text: string): string {
     if (outcome.status === 'fixed') return this._palette.good(text);
-    if (outcome.status === 'unverified') return this._palette.dim(text);
+    if (outcome.status === 'unverified' || outcome.status === 'answered') return this._palette.dim(text);
     return this._palette.severity(outcome.finding.severity, text);
   }
 

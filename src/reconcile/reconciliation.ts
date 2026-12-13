@@ -7,7 +7,7 @@ import type { Outcome } from './outcome.js';
 import { RECONCILED, type ReconciledJson, type ReconciledStatus } from './schema.js';
 
 /** The order the statuses are reported in: what still stands, before what does not. */
-const ORDER: readonly ReconciledStatus[] = ['open', 'superseded', 'unverified', 'fixed'];
+const ORDER: readonly ReconciledStatus[] = ['open', 'superseded', 'unverified', 'answered', 'fixed'];
 
 /** One review set against the one before it. */
 export class Reconciliation {
@@ -74,6 +74,7 @@ export class Reconciliation {
       superseded: 'superseded',
       unverified: 'unverified',
       fixed: 'fixed',
+      answered: 'answered',
     };
     const parts = RECONCILED.filter((s) => this.count(s) > 0).map((s) => `${this.count(s)} ${labels[s]}`);
     if (this._fresh.length) parts.push(`${this._fresh.length} new`);

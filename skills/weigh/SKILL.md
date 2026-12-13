@@ -83,7 +83,7 @@ What stdout holds, one JSON object:
   - `suppressed`: findings taken out, each with its `ground` and `reason`.
   - `coverage`: `opened` and `unopened` files.
   - `reconciled` (on a second review of a branch): `outcomes` say what happened to each
-    earlier finding (`open`, `fixed`, `superseded`, `unverified`, with a `reason`), and `new`
+    earlier finding (`open`, `fixed`, `superseded`, `unverified`, `answered`, with a `reason`), and `new`
     lists the fingerprints reported for the first time.
 
 Show the user: the verdict, then each finding as `#n · severity · title · path:line`,

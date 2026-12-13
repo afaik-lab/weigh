@@ -25,8 +25,15 @@ import { evidenceSchema, reviewOutputSchema } from '../findings.js';
  * at changed and this run reports the same kind of problem in the same file: the
  * claim stands, under a new fingerprint, because the old one named code that is
  * no longer there.
+ *
+ * `answered` is the one status about what people said rather than what the
+ * code does. Someone ruled the finding intentional or incorrect, and the review
+ * found their reason holds. It takes the finding out of the report, and only
+ * when that ruling is on record — see `OutcomeSet.match`. Added inside record
+ * version 1, as `answered` was added to suppressions: a wider set of values
+ * keeps every record on disk readable.
  */
-export const RECONCILED = ['open', 'superseded', 'fixed', 'unverified'] as const;
+export const RECONCILED = ['open', 'superseded', 'fixed', 'unverified', 'answered'] as const;
 export type ReconciledStatus = (typeof RECONCILED)[number];
 
 export const outcomeSchema = z.object({
@@ -83,7 +90,7 @@ export const reportedOutcomeSchema = z.object({
   status: z
     .enum(RECONCILED)
     .describe(
-      'open: still there as described. superseded: still there, but the code moved — also report it as a new finding. fixed: this change removed it. unverified: you could not tell.',
+      'open: still there as described. superseded: still there, but the code moved — also report it as a new finding. fixed: this change removed it. unverified: you could not tell. answered: someone ruled it intentional or incorrect, and their reason holds.',
     ),
   reason: z
     .string()

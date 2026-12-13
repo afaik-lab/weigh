@@ -8,6 +8,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { buildContext } from '../src/context.js';
+import { Correction, Corrections, type CorrectionLabel } from '../src/corrections/index.js';
 import { collectDiff } from '../src/diff.js';
 import { Finding, FindingSet, StaticFiles, Verdict } from '../src/findings.js';
 import { readProfile } from '../src/profile.js';
@@ -55,21 +56,7 @@ function reviewed(root: string, clean = false): string {
   try {
     const diff = collectDiff({ root: workspace.root, includeUncommitted: false });
     const context = buildContext({ target, workspace, diff, profile: readProfile(workspace.root) });
-    const finding = Finding.from(
-      {
-        severity: 'high',
-        category: 'correctness',
-        title: 'Total is hard-coded',
-        body: 'It never sums anything.',
-        path: 'total.ts',
-        line: 1,
-        evidence: [{ path: 'total.ts', line: 1, snippet: 'export const total = 1;' }],
-        confidence: 0.8,
-        suggestion: null,
-      },
-      new StaticFiles({ 'total.ts': 'export const total = 1;\n' }),
-    );
-    const findings = new FindingSet(clean ? [] : [finding]);
+    const findings = new FindingSet(clean ? [] : [hardCoded()]);
     const id = ReviewRecord.newId();
     new ReviewStore().save(
       new ReviewRecord(id, context, {
@@ -90,6 +77,43 @@ function reviewed(root: string, clean = false): string {
     workspace.cleanup();
   }
 }
+
+/** The one finding `reviewed` leaves open. */
+function hardCoded(): Finding {
+  return Finding.from(
+    {
+      severity: 'high',
+      category: 'correctness',
+      title: 'Total is hard-coded',
+      body: 'It never sums anything.',
+      path: 'total.ts',
+      line: 1,
+      evidence: [{ path: 'total.ts', line: 1, snippet: 'export const total = 1;' }],
+      confidence: 0.8,
+      suggestion: null,
+    },
+    new StaticFiles({ 'total.ts': 'export const total = 1;\n' }),
+  );
+}
+
+/** A ruling on that finding, recorded at `at`. */
+function rule(root: string, review: string, at: string, label: CorrectionLabel = 'intentional'): void {
+  const target = resolveTarget({ repo: root });
+  new Corrections().record(
+    Correction.of({
+      label,
+      finding: hardCoded(),
+      reason: 'the total is a placeholder until the cart lands',
+      review,
+      target: target.root,
+      branch: target.branch,
+      by: 'test',
+      at,
+    }),
+  );
+}
+
+const later = () => new Date(Date.now() + 60_000).toISOString();
 
 let home: string | undefined;
 let written: string[];
@@ -155,11 +179,58 @@ describe('a continuation with nothing new to look at', () => {
     expect(out).toContain('--fresh');
   });
 
+  test('a ruling older than the review is nothing new', async () => {
+    const root = repo();
+    const id = reviewed(root);
+    rule(root, id, '2020-01-01T00:00:00.000Z');
+
+    expect(await review(root)).toBe(0);
+    expect(written.join('')).toContain(`No changes since review ${id}`);
+  });
+
+  test('a review with no findings stops whatever was ruled since', async () => {
+    // There is nothing for a ruling to change.
+    const root = repo();
+    const id = reviewed(root, true);
+    rule(root, id, later());
+
+    expect(await review(root)).toBe(0);
+    expect(written.join('')).toContain(`No changes since review ${id}`);
+  });
+
   test('a dry run stops there too', async () => {
     const root = repo();
     reviewed(root);
     expect(await review(root, { dryRun: true })).toBe(0);
     expect(written.join('')).toContain('No changes since review');
+  });
+
+  test('a ruling recorded since is something to re-review', async () => {
+    const root = repo();
+    const id = reviewed(root);
+    rule(root, id, later());
+
+    expect(await review(root, { dryRun: true, json: true })).toBe(0);
+    const json = JSON.parse(written.join(''));
+    expect(json.files).toEqual([]);
+    expect(json.carried).toMatchObject({ review: id, findings: 1, rulings: 1 });
+    expect(json.carried.rendered).toContain('# Rulings since the last review');
+    expect(json.carried.rendered).toContain('the total is a placeholder until the cart lands');
+
+    written = [];
+    await review(root, { dryRun: true });
+    expect(written.join('')).toMatch(/^re-review {3}no changes; 1 ruling\(s\) recorded since$/m);
+  });
+
+  test('--fresh is still a whole review, rulings or not', async () => {
+    const root = repo();
+    const id = reviewed(root);
+    rule(root, id, later());
+
+    await review(root, { dryRun: true, json: true, fresh: true });
+    const json = JSON.parse(written.join(''));
+    expect(json.carried).toBeUndefined();
+    expect(json.files.map((f: { path: string }) => f.path)).toEqual(['total.ts']);
   });
 
   test('a new commit is a change to review', async () => {
