@@ -132,6 +132,22 @@ export class Continuation {
     return new Continuation(this.prior, this._findings, rulings);
   }
 
+  /**
+   * The rulings in `rulings` a re-review could act on: an `intentional` or
+   * `incorrect` on one of these findings.
+   *
+   * Those are the only ones that need the model. A `wont-fix` or an
+   * `out-of-scope` is applied without a call. A `confirmed` changes no later
+   * review. A ruling on a finding this review did not report, from another
+   * branch say, cannot be what answers one of these: `answered` is only
+   * accepted on a finding someone ruled on. Paying for a re-review on any of
+   * them buys nothing, and risks the small findings a re-read turns up.
+   */
+  answerable(rulings: readonly Correction[]): Correction[] {
+    const known = new Set(this._findings.map((f) => f.id));
+    return rulings.filter((ruling) => ruling.grounds && known.has(ruling.fingerprint));
+  }
+
   /** The findings this review has to rule on. */
   get findings(): readonly Finding[] {
     return this._findings;

@@ -67,6 +67,18 @@ export class OutcomeSet {
         continue;
       }
 
+      if (continuation.isReReview && (ruling.status === 'fixed' || ruling.status === 'superseded')) {
+        // A re-review reads a commit that has not changed, so nothing in it can
+        // have fixed or moved a finding. The prompt says so; this is the same
+        // rule after the call. Otherwise a model that reread the code could
+        // remove a finding nobody ruled on by calling it fixed and citing a line.
+        outcomes.push(
+          new Outcome(finding, 'open', `called ${ruling.status} on a re-review, but the code has not changed — ${ruling.reason}`),
+        );
+        carried.push(finding);
+        continue;
+      }
+
       if (ruling.status === 'fixed') {
         // Downgraded rather than refused. The review is still a good review;
         // what it cannot do is remove a finding without showing the code that

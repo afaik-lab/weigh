@@ -18,8 +18,8 @@ Quote the message. A shell reads an unquoted `#3` as the start of a comment, so
 nothing, because the verb carries the intent and the text only carries the ruling.
 
 Nothing is re-reviewed and no model is called now. The next `weigh review` of the branch does
-that: with no new commits it would normally stop, but a ruling recorded since the last review
-sends it on to [re-review the same commit](stored-reviews.md#rulings-since-the-last-review).
+that: with no new commits it would normally stop, but an `intentional` or `incorrect` ruling on
+one of the last review's findings sends it on to [re-review the same commit](stored-reviews.md#rulings-since-the-last-review).
 `#3` means the finding the last review of this
 branch printed third, read back out of `~/.weigh/reviews`, and the ruling is recorded against
 that finding's fingerprint — the content anchor, so it still means the same finding after the

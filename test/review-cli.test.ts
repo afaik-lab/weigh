@@ -97,12 +97,18 @@ function hardCoded(): Finding {
 }
 
 /** A ruling on that finding, recorded at `at`. */
-function rule(root: string, review: string, at: string, label: CorrectionLabel = 'intentional'): void {
+function rule(
+  root: string,
+  review: string,
+  at: string,
+  label: CorrectionLabel = 'intentional',
+  finding: Finding = hardCoded(),
+): void {
   const target = resolveTarget({ repo: root });
   new Corrections().record(
     Correction.of({
       label,
-      finding: hardCoded(),
+      finding,
       reason: 'the total is a placeholder until the cart lands',
       review,
       target: target.root,
@@ -183,6 +189,44 @@ describe('a continuation with nothing new to look at', () => {
     const root = repo();
     const id = reviewed(root);
     rule(root, id, '2020-01-01T00:00:00.000Z');
+
+    expect(await review(root)).toBe(0);
+    expect(written.join('')).toContain(`No changes since review ${id}`);
+  });
+
+  test('a ruling that needs no judgement, or changes nothing, is no reason for a call', async () => {
+    // wont-fix is applied without the model, and confirmed changes no later review.
+    for (const label of ['confirmed', 'wont-fix', 'out-of-scope'] as const) {
+      const root = repo();
+      const id = reviewed(root);
+      rule(root, id, later(), label);
+
+      written = [];
+      expect(await review(root)).toBe(0);
+      expect(written.join('')).toContain(`No changes since review ${id}`);
+    }
+  });
+
+  test('a ruling on a finding this review did not report is no reason for a call', async () => {
+    // From another branch, say: intentional reaches every branch, but it
+    // cannot answer a finding nobody ruled on.
+    const root = repo();
+    const id = reviewed(root);
+    const elsewhere = Finding.from(
+      {
+        severity: 'medium',
+        category: 'security',
+        title: 'Unvalidated input',
+        body: 'It trusts the caller.',
+        path: 'other.ts',
+        line: 1,
+        evidence: [],
+        confidence: 0.8,
+        suggestion: null,
+      },
+      new StaticFiles({ 'other.ts': 'export const other = 1;\n' }),
+    );
+    rule(root, 'another-review', later(), 'intentional', elsewhere);
 
     expect(await review(root)).toBe(0);
     expect(written.join('')).toContain(`No changes since review ${id}`);

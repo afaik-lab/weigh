@@ -394,6 +394,47 @@ describe('re-reviewing a commit for rulings made since', () => {
     });
   const reReview = () => continuing().reReviewing([ruled()]);
 
+  test('only an intentional or incorrect ruling on one of its findings is worth a call', () => {
+    const on = (label: CorrectionLabel, over: Partial<ReportedFinding> = {}) =>
+      Correction.of({
+        label,
+        finding: finding(over),
+        reason: 'prices are integers in cents, validated at the edge',
+        review: 'r1',
+        target: '/repo',
+        branch: 'feature',
+        by: 'ricardo',
+      });
+    const answerable = (ruling: Correction) => continuing().answerable([ruling]).length;
+    expect(answerable(on('intentional'))).toBe(1);
+    expect(answerable(on('incorrect'))).toBe(1);
+    expect(answerable(on('confirmed'))).toBe(0);
+    expect(answerable(on('wont-fix'))).toBe(0);
+    expect(answerable(on('intentional', { line: 5, title: 'elsewhere' }))).toBe(0);
+  });
+
+  test('may not call a finding fixed or superseded: the code has not changed', () => {
+    // Otherwise a finding nobody ruled on leaves by the back door.
+    for (const status of ['fixed', 'superseded'] as const) {
+      const set = OutcomeSet.match(
+        [
+          {
+            fingerprint: finding().id,
+            status,
+            reason: 'reread it',
+            evidence: [{ path: PATH, line: 3, snippet: 'sum += parseInt(i.price) * i.qty;' }],
+          },
+        ],
+        reReview(),
+        new FindingSet([]),
+      );
+      const [outcome] = set.reconciliation().outcomes;
+      expect(outcome!.status).toBe('open');
+      expect(outcome!.reason).toContain(`called ${status} on a re-review, but the code has not changed`);
+      expect(set.applyTo(new FindingSet([])).size).toBe(1);
+    }
+  });
+
   test('is a mode of its own, and only with rulings to weigh', () => {
     expect(continuing().isReReview).toBe(false);
     expect(reReview().isReReview).toBe(true);

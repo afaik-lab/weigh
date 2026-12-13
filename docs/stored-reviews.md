@@ -114,13 +114,17 @@ If the working tree has changes the run left out, it also says to pass `--uncomm
 
 The exception is a [ruling](answering.md) recorded after that review. `weigh answer` can change
 what the review should say without any code changing: an `intentional` or `incorrect` reason may
-answer a finding, and the recommendation should follow. So when the last review has findings and
-someone has ruled since, the run re-reviews the same commit instead of stopping.
+answer a finding, and the recommendation should follow. So when someone has ruled one of the last
+review's findings `intentional` or `incorrect` since, the run re-reviews the same commit instead of
+stopping. Other rulings do not start one: a `wont-fix` or `out-of-scope` needs no judgement, a
+`confirmed` changes nothing, and a ruling on a finding this review did not report cannot answer
+one of its findings. The re-review is still shown every ruling recorded since.
 
 A re-review is not a fresh review. It is handed the last review's findings and the new rulings,
 and its job is to rule on those findings in the light of what was said. It may call a finding
 `answered`, and that takes the finding out only when someone did rule it `intentional` or
-`incorrect`. New findings are not expected. The few it may report are held to a higher bar:
+`incorrect`. It may not call a finding `fixed` or `superseded`, since the code has not changed; a
+ruling like that is kept as `still open`. New findings are not expected. The few it may report are held to a higher bar:
 
 - a new `low` or `nit` finding is held back, whatever its confidence;
 - any other new finding needs `rereviewConfidenceFloor` (default `0.8`,
@@ -133,7 +137,7 @@ run.
 
 An `--uncommitted` run does not re-review. The rulings are about the last reviewed commit, and a
 review of the working tree is not a review of that commit. With nothing changed it stops as
-above, and adds how many rulings are waiting and that a run without `--uncommitted` takes them.
+above, and adds how many of those rulings are waiting and that a run without `--uncommitted` takes them.
 
 A re-review writes a record like any other, so the next run continues from it. With no rulings
 since that one, the next run stops as above. The footer says which kind of run it was:

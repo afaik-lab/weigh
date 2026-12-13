@@ -131,13 +131,17 @@ export class ReviewCommand {
       // already reviewed, whether there is anything to run for.
       const answered = this._corrections(context);
       if (continuation && context.since && context.files.length === 0) {
-        const rulings = continuation.rulesOn ? answered.newerThan(continuation.prior.at) : [];
+        const rulings = answered.newerThan(continuation.prior.at);
+        // Only a ruling the model could act on is worth a call. The prompt is
+        // still handed every newer ruling, since one on another finding may
+        // bear on these.
+        const waiting = continuation.answerable(rulings).length;
         // Not on a run of the working tree. Its record names no commit, so the
         // next run would continue from the older review instead, find the same
         // rulings newer than it, and re-review again — every run, a call each.
         // The rulings are about a commit, and a run of that commit takes them.
-        if (rulings.length === 0 || context.repo.uncommitted) {
-          return await this._unchanged(continuation, context.since, prepared.leftOut, rulings.length);
+        if (waiting === 0 || context.repo.uncommitted) {
+          return await this._unchanged(continuation, context.since, prepared.leftOut, waiting);
         }
         continuation = continuation.reReviewing(rulings);
       }
@@ -274,10 +278,11 @@ export class ReviewCommand {
    * say. A record of that run would also become the next one's baseline,
    * standing in for the review that did the work.
    *
-   * Rulings recorded since that review are something to look at, so they
-   * send the run on as a re-review instead of here. A review with no findings
-   * comes here regardless: there is nothing for a ruling to change. So does
-   * an `--uncommitted` run, which says how to have them re-reviewed instead.
+   * An `intentional` or `incorrect` ruling on one of its findings, recorded
+   * since, is something to look at, so it sends the run on as a re-review
+   * instead of here. Other rulings come here: they need no judgement, or
+   * cannot change this review. So does an `--uncommitted` run, which says how
+   * to have the rulings re-reviewed instead.
    *
    * Exit 0 either way: the code says whether a review finished, and the one
    * this points at did. A dry run stops here too, since it previews what a
