@@ -222,6 +222,26 @@ describe('a continuation with nothing new to look at', () => {
     expect(written.join('')).toMatch(/^re-review {3}no changes; 1 ruling\(s\) recorded since$/m);
   });
 
+  test('an --uncommitted run does not re-review, and says how to', async () => {
+    // Its record names no commit, so the next run would continue from the
+    // older review, find the same rulings, and re-review again — every run.
+    const root = repo();
+    const id = reviewed(root);
+    rule(root, id, later());
+
+    expect(await review(root, { uncommitted: true })).toBe(0);
+    const out = written.join('');
+    expect(out).toContain(`No changes since review ${id}`);
+    expect(out).toContain('1 ruling(s) recorded since — run without --uncommitted to re-review them.');
+    expect(stored(root)).toEqual([id]);
+
+    written = [];
+    await review(root, { uncommitted: true, json: true });
+    expect(JSON.parse(written.join(''))).toEqual({
+      unchanged: { review: id, headSha: git(root, ['rev-parse', 'HEAD']), rulings: 1 },
+    });
+  });
+
   test('--fresh is still a whole review, rulings or not', async () => {
     const root = repo();
     const id = reviewed(root);

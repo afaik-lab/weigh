@@ -132,7 +132,13 @@ export class ReviewCommand {
       const answered = this._corrections(context);
       if (continuation && context.since && context.files.length === 0) {
         const rulings = continuation.rulesOn ? answered.newerThan(continuation.prior.at) : [];
-        if (rulings.length === 0) return await this._unchanged(continuation, context.since, prepared.leftOut);
+        // Not on a run of the working tree. Its record names no commit, so the
+        // next run would continue from the older review instead, find the same
+        // rulings newer than it, and re-review again — every run, a call each.
+        // The rulings are about a commit, and a run of that commit takes them.
+        if (rulings.length === 0 || context.repo.uncommitted) {
+          return await this._unchanged(continuation, context.since, prepared.leftOut, rulings.length);
+        }
         continuation = continuation.reReviewing(rulings);
       }
       if (this._options.dryRun) return await this._showContext(context, diff, config, continuation, refused);
@@ -270,16 +276,25 @@ export class ReviewCommand {
    *
    * Rulings recorded since that review are something to look at, so they
    * send the run on as a re-review instead of here. A review with no findings
-   * comes here regardless: there is nothing for a ruling to change.
+   * comes here regardless: there is nothing for a ruling to change. So does
+   * an `--uncommitted` run, which says how to have them re-reviewed instead.
    *
    * Exit 0 either way: the code says whether a review finished, and the one
    * this points at did. A dry run stops here too, since it previews what a
    * review would do.
    */
-  private async _unchanged(continuation: Continuation, since: Since, leftOut: boolean): Promise<number> {
+  private async _unchanged(
+    continuation: Continuation,
+    since: Since,
+    leftOut: boolean,
+    rulings: number,
+  ): Promise<number> {
     if (this._options.quiet) return 0;
     if (this._options.json) {
-      await writeOut(JSON.stringify({ unchanged: { review: since.review, headSha: since.sha } }) + '\n');
+      await writeOut(
+        JSON.stringify({ unchanged: { review: since.review, headSha: since.sha, ...(rulings > 0 && { rulings }) } }) +
+          '\n',
+      );
       return 0;
     }
     await writeOut(
@@ -287,6 +302,7 @@ export class ReviewCommand {
         `No changes since review ${since.review} at ${since.sha.slice(0, 8)}; ${
           continuation.rulesOn ? `its ${continuation.findings.length} finding(s) stand` : 'it reported no findings'
         }.`,
+        ...(rulings > 0 ? [`${rulings} ruling(s) recorded since — run without --uncommitted to re-review them.`] : []),
         ...(leftOut ? ['The working tree has uncommitted changes — pass --uncommitted to review them.'] : []),
         'Pass --fresh to review the whole branch again.',
         '',

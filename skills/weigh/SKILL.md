@@ -71,7 +71,8 @@ What stdout holds, one JSON object:
 - **`{"type": "error", "message": …}`**: show the message. Do not retry with other flags
   unless the message says what to change.
 - **`{"unchanged": {"review": …, "headSha": …}}`**: nothing changed since the last review,
-  and nobody has ruled on its findings since. Its findings still stand. Say so, do not re-run, and read that review with
+  and nobody has ruled on its findings since. Its findings still stand. With `rulings`, the
+  run was `--uncommitted`: people did rule since, and a run without that flag re-reviews. Say so, do not re-run, and read that review with
   `weigh show <review> --json` (section 3) if the user wants its findings.
 - **A review record**, with:
   - `id`: the review's name. Keep it — every `answer` about this review passes it.

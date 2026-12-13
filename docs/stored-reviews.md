@@ -131,6 +131,10 @@ footer counts them. The last review's findings are not held to either rule. `won
 `out-of-scope` rulings need no judgement and are applied without the model, as they are on any
 run.
 
+An `--uncommitted` run does not re-review. The rulings are about the last reviewed commit, and a
+review of the working tree is not a review of that commit. With nothing changed it stops as
+above, and adds how many rulings are waiting and that a run without `--uncommitted` takes them.
+
 A re-review writes a record like any other, so the next run continues from it. With no rulings
 since that one, the next run stops as above. The footer says which kind of run it was:
 
