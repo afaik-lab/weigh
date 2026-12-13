@@ -108,7 +108,37 @@ No changes since review 2026-10-19T20-52-32-604Z-c381 at fc7510ff; its 3 finding
 Pass --fresh to review the whole branch again.
 ```
 
-If the working tree has changes the run left out, it also says to pass `--uncommitted`. With
+If the working tree has changes the run left out, it also says to pass `--uncommitted`.
+
+### Rulings since the last review
+
+The exception is a [ruling](answering.md) recorded after that review. `weigh answer` can change
+what the review should say without any code changing: an `intentional` or `incorrect` reason may
+answer a finding, and the recommendation should follow. So when the last review has findings and
+someone has ruled since, the run re-reviews the same commit instead of stopping.
+
+A re-review is not a fresh review. It is handed the last review's findings and the new rulings,
+and its job is to rule on those findings in the light of what was said. It may call a finding
+`answered`, and that takes the finding out only when someone did rule it `intentional` or
+`incorrect`. New findings are not expected. The few it may report are held to a higher bar:
+
+- a new `low` or `nit` finding is held back, whatever its confidence;
+- any other new finding needs `rereviewConfidenceFloor` (default `0.8`,
+  `--rereview-confidence-floor`, `WEIGH_REREVIEW_CONFIDENCE_FLOOR`).
+
+Held back is not deleted. Those findings are listed as suppressed, with their rating, and the
+footer counts them. The last review's findings are not held to either rule. `wont-fix` and
+`out-of-scope` rulings need no judgement and are applied without the model, as they are on any
+run.
+
+A re-review writes a record like any other, so the next run continues from it. With no rulings
+since that one, the next run stops as above. The footer says which kind of run it was:
+
+```
+continued  2026-10-19T20-52-32-604Z-c381 · re-reviewed for 2 ruling(s) recorded since
+```
+
+With
 `--refute`, only the findings a continuation reported for the first time go to the second pass;
 the ones it carried from the last review are left as they were.
 

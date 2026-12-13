@@ -155,6 +155,18 @@ acting on depends on the repository, so run a few reviews, read what comes back 
 The floor is applied before the verdict is formed, so a finding too uncertain to report is
 also too uncertain to block a merge.
 
+A [re-review](stored-reviews.md#rulings-since-the-last-review) has a second, stricter floor for
+the findings it reports for the first time: `--rereview-confidence-floor` (or
+`WEIGH_REREVIEW_CONFIDENCE_FLOOR`), `0.8` by default, and new `low` and `nit` findings are held
+back whatever their rating. Unlike the floor above, this one is on by default. A re-review reads
+code that has not changed since the last review read it, so a new finding is the exception, and
+without a bar each re-review would report a fresh batch of small ones. What it holds back is
+listed as suppressed, and counted on its own footer line:
+
+```
+held back  2 new findings · low, nit, or below 0.80 · listed above
+```
+
 ## A second opinion on the findings
 
 `--refute` puts the findings a review produced to a second model call, told to kill them

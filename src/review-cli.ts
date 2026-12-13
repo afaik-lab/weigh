@@ -13,7 +13,7 @@ import { Knowledge, Recall, type Recalled } from './knowledge/index.js';
 import { createMemoryStore } from './memory/index.js';
 import { readProfile } from './profile.js';
 import { ReviewRecord, ReviewStore } from './record/index.js';
-import { Continuation } from './reconcile/index.js';
+import { Continuation, type Reconciliation } from './reconcile/index.js';
 import { Reviewer, type ReviewResult } from './reviewer.js';
 import { Refuter } from './refute.js';
 import { Spend } from './usage.js';
@@ -494,7 +494,7 @@ export class ReviewCommand {
       await writeOut(JSON.stringify(record.toJSON()) + '\n');
       return code;
     }
-    await writeOut(this._render(context, result, recalled, saved));
+    await writeOut(this._render(context, result, recalled, continuation, saved));
     return code;
   }
 
@@ -743,15 +743,28 @@ export class ReviewCommand {
     };
   }
 
+  /** The footer's account of the review this run continued. */
+  private _continued(reconciled: Reconciliation, continuation: Continuation | undefined): string {
+    // The same commit, so "shown changes since" would name the commit it
+    // was already at. What it was shown instead is the rulings.
+    if (continuation?.isReReview) {
+      return `${reconciled.against} · re-reviewed for ${continuation.rulings.length} ruling(s) recorded since`;
+    }
+    if (reconciled.since) return `${reconciled.against} · shown changes since ${reconciled.since.slice(0, 8)}`;
+    return reconciled.against;
+  }
+
   /** Layout lives in ReviewRenderer; this only supplies the facts. */
   private _render(
     context: ReviewContext,
     result: ReviewResult,
     recalled: Recalled | undefined,
+    continuation: Continuation | undefined,
     saved?: string,
   ): string {
     const config = this._config();
     const withheld = result.findings.suppressed.filter((s) => s.ground === 'confidence').length;
+    const heldBack = result.findings.suppressed.filter((s) => s.ground === 'rereview').length;
     const footer: RunFooter = {
       coverage: result.coverage.describe(),
       coverageRatio: result.coverage.ratio,
@@ -761,6 +774,7 @@ export class ReviewCommand {
       ...(result.stopped && { stopped: result.stopped.detail }),
       nudges: result.nudges,
       ...(withheld > 0 && { withheld: { count: withheld, floor: config.confidenceFloor } }),
+      ...(heldBack > 0 && { heldBack: { count: heldBack, floor: config.rereviewConfidenceFloor } }),
       ...(result.refuted && {
         refuted: {
           dropped: result.refuted.dropped,
@@ -779,11 +793,7 @@ export class ReviewCommand {
       baseSha: context.repo.baseSha,
       head: context.repo.uncommitted ? 'working tree' : (context.repo.headSha?.slice(0, 8) ?? '—'),
       ...(recalled && !recalled.isEmpty && { recalled: recalled.describe() }),
-      ...(result.reconciled && {
-        continued: result.reconciled.since
-          ? `${result.reconciled.against} · shown changes since ${result.reconciled.since.slice(0, 8)}`
-          : result.reconciled.against,
-      }),
+      ...(result.reconciled && { continued: this._continued(result.reconciled, continuation) }),
       ...(saved && { saved }),
     };
 

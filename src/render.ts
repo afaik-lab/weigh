@@ -167,6 +167,8 @@ export interface RunFooter {
   nudges?: number;
   /** Findings the confidence floor withheld, when it withheld any. */
   withheld?: { count: number; floor: number };
+  /** New findings a re-review held back, when it held any. */
+  heldBack?: { count: number; floor: number };
   /** What a refute pass did, when one ran. Absent means none did. */
   refuted?: {
     dropped: number;
@@ -581,6 +583,21 @@ export class ReviewRenderer {
     return `${findings} below the ${withheld.floor.toFixed(2)} confidence floor · listed above`;
   }
 
+  /**
+   * One line on what a re-review held back, or nothing when it held back nothing.
+   *
+   * Its own line rather than folded into `withheld`: the two are different
+   * bars, and a reader who set one floor would read the other's count as
+   * findings below the number they chose.
+   */
+  private _heldBack(held: RunFooter['heldBack']): string {
+    if (!held?.count) return '';
+    const findings = `${held.count} new finding${held.count === 1 ? '' : 's'}`;
+    // Short enough to stay on one line: the row label already says what held
+    // them back, and the `continued` row says the run was a re-review.
+    return `${findings} · low, nit, or below ${held.floor.toFixed(2)} · listed above`;
+  }
+
   private _refuted(refuted: RunFooter['refuted']): string {
     if (!refuted) return '';
     const total = refuted.dropped + refuted.kept;
@@ -636,6 +653,7 @@ export class ReviewRenderer {
       // Before `refuted`, because it happens first: the floor is the reviewer's
       // bar on its own output, and the pass is a second opinion on what clears it.
       ['withheld', this._withheld(f.withheld)],
+      ['held back', this._heldBack(f.heldBack)],
       ['refuted', this._refuted(f.refuted)],
       [
         'reported',

@@ -70,8 +70,8 @@ What stdout holds, one JSON object:
 
 - **`{"type": "error", "message": …}`**: show the message. Do not retry with other flags
   unless the message says what to change.
-- **`{"unchanged": {"review": …, "headSha": …}}`**: nothing changed since the last review.
-  Its findings still stand. Say so, do not re-run, and read that review with
+- **`{"unchanged": {"review": …, "headSha": …}}`**: nothing changed since the last review,
+  and nobody has ruled on its findings since. Its findings still stand. Say so, do not re-run, and read that review with
   `weigh show <review> --json` (section 3) if the user wants its findings.
 - **A review record**, with:
   - `id`: the review's name. Keep it — every `answer` about this review passes it.
@@ -162,7 +162,9 @@ switch labels to get past it.
   branch. `--all` shows every ruling ever made, including replaced ones.
 - **Run it again:** the next `weigh review` on the same branch continues from the last one.
   It reviews only what changed since, carries open findings forward, and applies the
-  rulings. Show the user `reconciled.outcomes` beside the new findings, so they can see
+  rulings. With no new commits but rulings recorded since, it re-reviews the same commit:
+  it rules on the last findings in the light of those rulings, and may mark one `answered`.
+  New findings are rare there; what it held back is in `suppressed` with ground `rereview`. Show the user `reconciled.outcomes` beside the new findings, so they can see
   what was fixed, what still stands, and what their rulings removed (in `suppressed` with
   ground `answered`).
 
