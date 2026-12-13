@@ -30,6 +30,7 @@ weigh doctor          checks credentials, Qdrant, Ollama, gh and git, with fixes
 | `WEIGH_EFFORT` | `high` — `low`, `medium`, `high`, `xhigh`, `max` |
 | `WEIGH_COVERAGE_FLOOR` | `0.6` — share of readable changed files a review must open; `0` disables |
 | `WEIGH_CONFIDENCE_FLOOR` | `0` — confidence a finding needs to be reported; what falls below is shown as suppressed |
+| `WEIGH_REREVIEW_CONFIDENCE_FLOOR` | `0.8` (`--rereview-confidence-floor`) — confidence a *new* finding needs when a commit is re-reviewed for rulings made since; new `low` and `nit` findings are held back whatever their confidence |
 | `WEIGH_KNOWLEDGE` | `1` — set `0` to review without what is remembered about the repository |
 | `WEIGH_KNOWLEDGE_THRESHOLD` | `0.45` — relevance a claim needs to be recalled by similarity |
 | `WEIGH_KNOWLEDGE_PER_FILE` | `3` — claims pulled per changed file |
@@ -78,7 +79,8 @@ their own work with their own quota. CI should bring its own settings as environ
 variables or flags, which outrank the file.
 
 It may set only what a team would recommend for a repository: `model`, `effort`,
-`maxCost`, `maxSteps`, `refute`, `continuation`, `confidenceFloor`, `coverageFloor` and the
+`maxCost`, `maxSteps`, `refute`, `continuation`, `confidenceFloor`, `rereviewConfidenceFloor`,
+`coverageFloor` and the
 `knowledge.*` settings. Any other key is refused with a warning, and the rest of the file
 still applies. That keeps out secrets; settings that belong to one machine or person, such
 as `sessionDir` or `memory.userId`, which would record everyone's rulings under one name;

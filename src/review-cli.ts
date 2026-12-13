@@ -36,6 +36,8 @@ export interface ReviewOptions {
   maxCost?: number;
   coverageFloor?: number;
   confidenceFloor?: number;
+  /** Confidence a new finding needs on a re-review. Left out, the setting decides. */
+  rereviewConfidenceFloor?: number;
   effort?: Effort;
   /**
    * Put the findings to a second call that tries to kill them.
@@ -300,6 +302,9 @@ export class ReviewCommand {
       ...(this._options.maxCost !== undefined && { maxCost: this._options.maxCost }),
       ...(this._options.coverageFloor !== undefined && { coverageFloor: this._options.coverageFloor }),
       ...(this._options.confidenceFloor !== undefined && { confidenceFloor: this._options.confidenceFloor }),
+      ...(this._options.rereviewConfidenceFloor !== undefined && {
+        rereviewConfidenceFloor: this._options.rereviewConfidenceFloor,
+      }),
       ...(this._options.effort !== undefined && { effort: this._options.effort }),
     }, this._repoRoot());
     // After loadConfig, as applyOverrides does for every other command, so a

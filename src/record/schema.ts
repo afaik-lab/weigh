@@ -36,7 +36,7 @@ const storedSuppressionSchema = z.object({
   // A bump would orphan all of them, so every branch would lose the baseline
   // its next review stands on — to guard a build that no longer exists. The
   // version is owed when a record gains or loses a field, not a value.
-  ground: z.enum([...GROUNDS, 'confidence', 'answered']),
+  ground: z.enum([...GROUNDS, 'confidence', 'answered', 'rereview']),
   reason: z.string().nullable(),
 });
 

@@ -577,8 +577,12 @@ export class Finding {
  * the same event. `corrected` is a refute pass killing a finding and citing a
  * ruling as what it stands on. `answered` is the ruling taking the finding out
  * by itself, with no pass involved and nothing to check.
+ *
+ * `rereview` is a new finding a re-review held back: below the re-review
+ * floor, or low or nit. It is not `confidence`, because a finding at 0.9 can be
+ * held back for its severity, and the footer counts the two apart.
  */
-export type SuppressionGround = Ground | 'confidence' | 'answered';
+export type SuppressionGround = Ground | 'confidence' | 'answered' | 'rereview';
 
 export interface SuppressionJson {
   finding: ReturnType<Finding['toJSON']>;
