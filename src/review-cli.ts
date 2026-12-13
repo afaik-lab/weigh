@@ -95,6 +95,17 @@ interface Refused {
   reason: string;
 }
 
+/**
+ * Rulings on the last review's findings, recorded since, that a run which
+ * stops has to mention.
+ */
+interface Pending {
+  /** `intentional` or `incorrect`: what a re-review would weigh. */
+  answerable: number;
+  /** `wont-fix` or `out-of-scope`: what the next review that runs takes out. */
+  silenced: number;
+}
+
 /** What `_prepare` assembles: the full change, and what it was read from. */
 interface Prepared {
   context: ReviewContext;
@@ -135,13 +146,16 @@ export class ReviewCommand {
         // Only a ruling the model could act on is worth a call. The prompt is
         // still handed every newer ruling, since one on another finding may
         // bear on these.
-        const waiting = continuation.answerable(rulings).length;
+        const pending: Pending = {
+          answerable: continuation.answerable(rulings).length,
+          silenced: continuation.silenced(rulings).length,
+        };
         // Not on a run of the working tree. Its record names no commit, so the
         // next run would continue from the older review instead, find the same
         // rulings newer than it, and re-review again — every run, a call each.
         // The rulings are about a commit, and a run of that commit takes them.
-        if (waiting === 0 || context.repo.uncommitted) {
-          return await this._unchanged(continuation, context.since, prepared.leftOut, waiting);
+        if (pending.answerable === 0 || context.repo.uncommitted) {
+          return await this._unchanged(continuation, context.since, prepared.leftOut, pending);
         }
         continuation = continuation.reReviewing(rulings);
       }
@@ -284,6 +298,10 @@ export class ReviewCommand {
    * cannot change this review. So does an `--uncommitted` run, which says how
    * to have the rulings re-reviewed instead.
    *
+   * A `wont-fix` or `out-of-scope` recorded since is not applied here. It
+   * takes effect at the next review that runs, which needs a new commit, so
+   * the message says so instead of listing those findings as standing.
+   *
    * Exit 0 either way: the code says whether a review finished, and the one
    * this points at did. A dry run stops here too, since it previews what a
    * review would do.
@@ -292,28 +310,46 @@ export class ReviewCommand {
     continuation: Continuation,
     since: Since,
     leftOut: boolean,
-    rulings: number,
+    pending: Pending,
   ): Promise<number> {
     if (this._options.quiet) return 0;
+    const { answerable, silenced } = pending;
     if (this._options.json) {
-      await writeOut(
-        JSON.stringify({ unchanged: { review: since.review, headSha: since.sha, ...(rulings > 0 && { rulings }) } }) +
-          '\n',
-      );
+      const unchanged = {
+        review: since.review,
+        headSha: since.sha,
+        ...(answerable > 0 && { rulings: answerable }),
+        ...(silenced > 0 && { silenced }),
+      };
+      await writeOut(JSON.stringify({ unchanged }) + '\n');
       return 0;
     }
     await writeOut(
       [
-        `No changes since review ${since.review} at ${since.sha.slice(0, 8)}; ${
-          continuation.rulesOn ? `its ${continuation.findings.length} finding(s) stand` : 'it reported no findings'
-        }.`,
-        ...(rulings > 0 ? [`${rulings} ruling(s) recorded since — run without --uncommitted to re-review them.`] : []),
+        `No changes since review ${since.review} at ${since.sha.slice(0, 8)}; ${this._standing(continuation, silenced)}.`,
+        ...(silenced > 0
+          ? [
+              `${silenced} ruled wont-fix or out-of-scope since — they drop out at the next review that runs, ` +
+                'once there is a new commit.',
+            ]
+          : []),
+        ...(answerable > 0
+          ? [`${answerable} ruling(s) recorded since — run without --uncommitted to re-review them.`]
+          : []),
         ...(leftOut ? ['The working tree has uncommitted changes — pass --uncommitted to review them.'] : []),
         'Pass --fresh to review the whole branch again.',
         '',
       ].join('\n'),
     );
     return 0;
+  }
+
+  /** What the stop message says of the last review's findings. */
+  private _standing(continuation: Continuation, silenced: number): string {
+    const total = continuation.findings.length;
+    if (!continuation.rulesOn) return 'it reported no findings';
+    if (silenced === 0) return `its ${total} finding(s) stand`;
+    return `${total - silenced} of its ${total} finding(s) stand`;
   }
 
   private _config(): AgentConfig {

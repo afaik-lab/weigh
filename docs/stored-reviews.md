@@ -120,6 +120,15 @@ stopping. Other rulings do not start one: a `wont-fix` or `out-of-scope` needs n
 `confirmed` changes nothing, and a ruling on a finding this review did not report cannot answer
 one of its findings. The re-review is still shown every ruling recorded since.
 
+A `wont-fix` or `out-of-scope` takes effect at the next review that runs, with no call of its own.
+On a commit already reviewed no review runs, so until there is a new commit the stop message says
+how many findings are waiting to drop out:
+
+```
+No changes since review 2026-10-19T20-52-32-604Z-c381 at fc7510ff; 2 of its 3 finding(s) stand.
+1 ruled wont-fix or out-of-scope since — they drop out at the next review that runs, once there is a new commit.
+```
+
 A re-review is not a fresh review. It is handed the last review's findings and the new rulings,
 and its job is to rule on those findings in the light of what was said. It may call a finding
 `answered`, and that takes the finding out only when someone did rule it `intentional` or
@@ -131,9 +140,8 @@ ruling like that is kept as `still open`. New findings are not expected. The few
   `--rereview-confidence-floor`, `WEIGH_REREVIEW_CONFIDENCE_FLOOR`).
 
 Held back is not deleted. Those findings are listed as suppressed, with their rating, and the
-footer counts them. The last review's findings are not held to either rule. `wont-fix` and
-`out-of-scope` rulings need no judgement and are applied without the model, as they are on any
-run.
+footer counts them. The last review's findings are not held to either rule. A re-review applies
+`wont-fix` and `out-of-scope` rulings without asking the model, as every review does.
 
 An `--uncommitted` run does not re-review. The rulings are about the last reviewed commit, and a
 review of the working tree is not a review of that commit. With nothing changed it stops as

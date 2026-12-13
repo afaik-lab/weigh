@@ -73,7 +73,8 @@ What stdout holds, one JSON object:
 - **`{"unchanged": {"review": …, "headSha": …}}`**: nothing changed since the last review,
   and nobody has ruled one of its findings `intentional` or `incorrect` since. Its findings
   still stand. With `rulings`, the run was `--uncommitted`: someone did, and a run without
-  that flag re-reviews. Say so, do not re-run, and read that review with
+  that flag re-reviews. With `silenced`, that many were ruled `wont-fix` or `out-of-scope`
+  since: they drop out at the next review that runs, once there is a new commit. Say so, do not re-run, and read that review with
   `weigh show <review> --json` (section 3) if the user wants its findings.
 - **A review record**, with:
   - `id`: the review's name. Keep it — every `answer` about this review passes it.

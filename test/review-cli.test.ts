@@ -195,7 +195,7 @@ describe('a continuation with nothing new to look at', () => {
   });
 
   test('a ruling that needs no judgement, or changes nothing, is no reason for a call', async () => {
-    // wont-fix is applied without the model, and confirmed changes no later review.
+    // wont-fix needs no judgement, and confirmed changes no later review.
     for (const label of ['confirmed', 'wont-fix', 'out-of-scope'] as const) {
       const root = repo();
       const id = reviewed(root);
@@ -205,6 +205,23 @@ describe('a continuation with nothing new to look at', () => {
       expect(await review(root)).toBe(0);
       expect(written.join('')).toContain(`No changes since review ${id}`);
     }
+  });
+
+  test('a stop says which findings a wont-fix since will take out', async () => {
+    // Not applied until a review runs, so listing them as standing would mislead.
+    const root = repo();
+    const id = reviewed(root);
+    rule(root, id, later(), 'wont-fix');
+
+    expect(await review(root)).toBe(0);
+    const out = written.join('');
+    expect(out).toContain(`No changes since review ${id} at`);
+    expect(out).toContain('0 of its 1 finding(s) stand.');
+    expect(out).toContain('1 ruled wont-fix or out-of-scope since — they drop out at the next review that runs');
+
+    written = [];
+    await review(root, { json: true });
+    expect(JSON.parse(written.join('')).unchanged.silenced).toBe(1);
   });
 
   test('a ruling on a finding this review did not report is no reason for a call', async () => {

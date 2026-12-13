@@ -137,8 +137,9 @@ export class Continuation {
    * `incorrect` on one of these findings.
    *
    * Those are the only ones that need the model. A `wont-fix` or an
-   * `out-of-scope` is applied without a call. A `confirmed` changes no later
-   * review. A ruling on a finding this review did not report, from another
+   * `out-of-scope` needs no judgement: it takes effect, with no call of its
+   * own, at the next review that runs (see `silenced`). A `confirmed` changes
+   * no later review. A ruling on a finding this review did not report, from another
    * branch say, cannot be what answers one of these: `answered` is only
    * accepted on a finding someone ruled on. Paying for a re-review on any of
    * them buys nothing, and risks the small findings a re-read turns up.
@@ -146,6 +147,18 @@ export class Continuation {
   answerable(rulings: readonly Correction[]): Correction[] {
     const known = new Set(this._findings.map((f) => f.id));
     return rulings.filter((ruling) => ruling.grounds && known.has(ruling.fingerprint));
+  }
+
+  /**
+   * The rulings in `rulings` that silence one of these findings: a `wont-fix`
+   * or an `out-of-scope`.
+   *
+   * Not a reason to re-review. They are counted so a run that stops can say
+   * the findings it lists as standing are not all going to be reported again.
+   */
+  silenced(rulings: readonly Correction[]): Correction[] {
+    const known = new Set(this._findings.map((f) => f.id));
+    return rulings.filter((ruling) => ruling.silences && known.has(ruling.fingerprint));
   }
 
   /** The findings this review has to rule on. */

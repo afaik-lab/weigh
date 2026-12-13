@@ -413,6 +413,12 @@ describe('re-reviewing a commit for rulings made since', () => {
     expect(answerable(on('intentional', { line: 5, title: 'elsewhere' }))).toBe(0);
   });
 
+  test('a wont-fix or out-of-scope on one of its findings is counted, not weighed', () => {
+    const on = (label: CorrectionLabel) =>
+      Correction.of({ label, finding: finding(), review: 'r1', target: '/repo', branch: 'feature', by: 'ricardo' });
+    expect(continuing().silenced([on('wont-fix'), on('out-of-scope'), on('confirmed')])).toHaveLength(2);
+  });
+
   test('may not call a finding fixed or superseded: the code has not changed', () => {
     // Otherwise a finding nobody ruled on leaves by the back door.
     for (const status of ['fixed', 'superseded'] as const) {
@@ -655,7 +661,7 @@ describe('joining the rulings back to the findings', () => {
     });
 
     test('a ruling that is not a ground does not answer it', () => {
-      // A wont-fix concedes the finding is real. It is applied without a call,
+      // A wont-fix concedes the finding is real. It needs no judgement,
       // but it is no reason to call the finding answered.
       const set = OutcomeSet.match([answering], continuing(), new FindingSet([]), ruled('wont-fix'));
       expect(set.reconciliation().outcomes[0]!.status).toBe('open');
