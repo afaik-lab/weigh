@@ -120,13 +120,21 @@ export class ReviewCommand {
       // Decided before anything is shown or sent, because it decides what is:
       // a continuation is handed only what changed since the review it
       // continues, and a dry run has to preview that same narrower bundle.
-      const { continuation, refused } = this._continuation(prepared.context, config);
+      const predecessor = this._continuation(prepared.context, config);
+      const { refused } = predecessor;
+      let { continuation } = predecessor;
       const { context, diff } = continuation ? this._sinceLast(prepared, continuation) : prepared;
+      // Read before the call, because what a human already said about a
+      // finding decides whether this run reports it at all — and, on a commit
+      // already reviewed, whether there is anything to run for.
+      const answered = this._corrections(context);
       if (continuation && context.since && context.files.length === 0) {
-        return await this._unchanged(continuation, context.since, prepared.leftOut);
+        const rulings = continuation.rulesOn ? answered.newerThan(continuation.prior.at) : [];
+        if (rulings.length === 0) return await this._unchanged(continuation, context.since, prepared.leftOut);
+        continuation = continuation.reReviewing(rulings);
       }
       if (this._options.dryRun) return await this._showContext(context, diff, config, continuation, refused);
-      return await this._review(context, diff, config, continuation, refused);
+      return await this._review(context, diff, config, continuation, refused, answered);
     } finally {
       prepared.workspace.cleanup();
     }
@@ -258,6 +266,10 @@ export class ReviewCommand {
    * say. A record of that run would also become the next one's baseline,
    * standing in for the review that did the work.
    *
+   * Rulings recorded since that review are something to look at, so they
+   * send the run on as a re-review instead of here. A review with no findings
+   * comes here regardless: there is nothing for a ruling to change.
+   *
    * Exit 0 either way: the code says whether a review finished, and the one
    * this points at did. A dry run stops here too, since it previews what a
    * review would do.
@@ -334,6 +346,7 @@ export class ReviewCommand {
             carried: {
               review: carried.continuation.prior.id,
               findings: carried.continuation.findings.length,
+              ...(carried.continuation.isReReview && { rulings: carried.continuation.rulings.length }),
               rendered: carried.brief,
             },
           }),
@@ -371,6 +384,9 @@ export class ReviewCommand {
       `head        ${repo.uncommitted ? 'working tree' : (repo.headSha?.slice(0, 8) ?? '—')}`,
       `merge base  ${repo.mergeBase.slice(0, 8)}`,
       ...(since ? [`since       ${since.sha.slice(0, 8)} (review ${since.review})`] : []),
+      ...(carried?.continuation.isReReview
+        ? [`re-review   no changes; ${carried.continuation.rulings.length} ruling(s) recorded since`]
+        : []),
       ...(since?.movedFrom
         ? [
             `base moved  from ${since.movedFrom.base} at ${since.movedFrom.mergeBase.slice(0, 8)}; ` +
@@ -407,6 +423,7 @@ export class ReviewCommand {
     config: AgentConfig,
     continuation: Continuation | undefined,
     refused: Refused | undefined,
+    answered: CorrectionSet,
   ): Promise<number> {
     // Minted before the call, so a run that stops early is still a run with a
     // name — and so the id never depends on what the model did.
@@ -415,11 +432,6 @@ export class ReviewCommand {
     // what it is about to do — and before the call, because the whole point of
     // a recalled convention is a finding that is never born.
     const recalled = await this._recall(context, diff, config);
-    // Before the call, for the same reason the recall is. What a human already
-    // said about a finding decides whether this run reports it at all, and the
-    // two labels a refute pass may stand on must be in hand before that pass
-    // is briefed.
-    const answered = this._corrections(context);
     const progress = ProgressReporter.for({
       ...(this._options.quiet !== undefined && { quiet: this._options.quiet }),
       ...(this._options.noProgress !== undefined && { noProgress: this._options.noProgress }),
@@ -433,13 +445,7 @@ export class ReviewCommand {
         // Worth saying before the run rather than after: it changes what the
         // model is asked for, and a reader watching a review of a branch they
         // have reviewed before should see which one it is standing on.
-        ...(continuation
-          ? [
-              `continuing ${continuation.prior.id} · ${
-                continuation.rulesOn ? `${continuation.findings.length} finding(s) to rule on` : 'nothing to rule on'
-              }`,
-            ]
-          : []),
+        ...(continuation ? [this._continuing(continuation)] : []),
         ...(refused ? [`fresh: last review ${refused.review} ${refused.reason}`] : []),
         ...(recalled && !recalled.isEmpty ? [recalled.describe()] : []),
         ...(answered.isEmpty ? [] : [answered.describe()]),
@@ -485,6 +491,15 @@ export class ReviewCommand {
     }
     await writeOut(this._render(context, result, recalled, saved));
     return code;
+  }
+
+  /** The progress line's account of the review this run continues. */
+  private _continuing(continuation: Continuation): string {
+    const { id } = continuation.prior;
+    if (!continuation.rulesOn) return `continuing ${id} · nothing to rule on`;
+    const findings = `${continuation.findings.length} finding(s) to rule on`;
+    if (!continuation.isReReview) return `continuing ${id} · ${findings}`;
+    return `re-reviewing ${id} · ${findings} · ${continuation.rulings.length} ruling(s) since`;
   }
 
   /**
