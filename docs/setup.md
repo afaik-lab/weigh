@@ -4,7 +4,7 @@ New to Weigh? [Get started](get-started.md) walks through a first review. This p
 details behind it.
 
 ```bash
-npm install -g @afaik-lab/weigh    # or: bun add -g @afaik-lab/weigh
+npm install -g @afaik-lab/weigh    # node 22 or later
 weigh doctor                       # says what is still missing
 ```
 
