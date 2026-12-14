@@ -261,6 +261,12 @@ export class Continuation {
    * every time, and the loop of ruling and re-reviewing never settles. So it
    * is told that new findings are not expected, and the few it may report are
    * held to a higher bar after the call as well as before it.
+   *
+   * It is also told which findings will not be reported, because it is shown
+   * the rulings that take them out. A `wont-fix` finding is still there, so
+   * its outcome is `open`, but `CorrectionSet.applyTo` suppresses it after the
+   * call. Told only that it is open, a re-review wrote "it stays open" into a
+   * summary printed above a report that did not list it.
    */
   private _reReviewInstructions(): string {
     return [
@@ -276,7 +282,8 @@ export class Continuation {
       'The findings are listed after the change, each under its fingerprint. Do not report them again',
       'as findings — rule on them instead, one entry per fingerprint, in `outcomes`:',
       '- open: the defect is still there, as described. A ruling that agrees with it or puts it off',
-      '  does not change that.',
+      '  does not change that. But a finding someone ruled wont-fix or out-of-scope is not reported',
+      '  again: rule it open, and leave it out of the summary and the recommendation.',
       '- answered: someone ruled it intentional or incorrect, and the reason holds up against the',
       '  code. Quote the ruling or the fact you rely on in the reason, and cite the code it is about.',
       '  Only a finding someone ruled intentional or incorrect can be answered; any other stays open.',
@@ -291,7 +298,8 @@ export class Continuation {
       'An empty list of new findings is the expected outcome. Do not look for something to report.',
       '',
       'The summary and the recommendation are still about the branch as a whole: weigh the findings',
-      'you leave open alongside anything new.',
+      'you leave open alongside anything new. Do not describe a finding you answered, or one ruled',
+      'wont-fix or out-of-scope, as still standing: none of them is reported.',
     ].join('\n');
   }
 

@@ -453,6 +453,8 @@ describe('re-reviewing a commit for rulings made since', () => {
     expect(text).toContain('New findings are not expected');
     expect(text).toContain('Do not report low or nit findings');
     expect(text).toContain('- answered:');
+    // It is shown the wont-fix rulings, so it must know those findings are not reported.
+    expect(text).toContain('leave it out of the summary and the recommendation');
     expect(text).not.toContain('regression');
   });
 
