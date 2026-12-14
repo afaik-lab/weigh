@@ -11,7 +11,10 @@
 // Credentials come from the environment, or from ~/.weigh/.env. The `dev` and
 // `start` scripts keep the bun flag so running from source behaves the same.
 //
-// Must be first: quiet.js silences a dependency's stdout banner, and only works
+// Must be first: node-version.js stops an unsupported Node with a clear message
+// before any dependency loads. See src/node-version.ts.
+import './node-version.js';
+// Must come next: quiet.js silences a dependency's stdout banner, and only works
 // if it runs before the modules below are evaluated. See src/quiet.ts.
 import './quiet.js';
 import { parseArgs } from 'util';

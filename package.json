@@ -63,9 +63,6 @@
     "docker-compose.yml",
     "LICENSE"
   ],
-  "engines": {
-    "node": ">=22"
-  },
   "publishConfig": {
     "access": "public"
   }
