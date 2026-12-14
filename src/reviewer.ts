@@ -20,6 +20,7 @@ import { Spend, type MessageSpend, type ReviewUsage } from './usage.js';
 import type { ReviewEvent } from './events.js';
 import {
   Continuation,
+  NewFindingBar,
   OutcomeSet,
   continuationOutputSchema,
   type ContinuationOutput,
@@ -600,16 +601,24 @@ export class Reviewer {
     // finding too uncertain to report is also too uncertain to compel a
     // recommendation — a `high` the model rated 0.3 should not be the reason a
     // change is blocked while going unmentioned in the report.
-    const reported = FindingSet.from(output?.findings ?? [], new WorkspaceFiles(context.repo.root))
+    const floored = FindingSet.from(output?.findings ?? [], new WorkspaceFiles(context.repo.root))
       .deduped()
       .atLeastConfident(this._config.confidenceFloor);
+    // A re-review holds new findings to a higher bar, before they are matched
+    // to the prior ones, so what it holds back is not counted as new either.
+    const reported = continuation?.isReReview
+      ? new NewFindingBar(this._config.rereviewConfidenceFloor).applyTo(
+          floored,
+          new Set(continuation.findings.map((f) => f.id)),
+        )
+      : floored;
 
     // A continuation was told not to restate what it was handed, so what it
     // reported is not the whole review. Whatever it did not resolve goes back
     // in before anything downstream counts findings — the verdict below is
     // formed from this set, and a carried critical finding has to reach it.
     const outcomes = continuation
-      ? OutcomeSet.match(this._rulings(output), continuation, reported)
+      ? OutcomeSet.match(this._rulings(output), continuation, reported, options.corrections)
       : undefined;
     const reconciled = outcomes ? outcomes.applyTo(reported) : reported;
 

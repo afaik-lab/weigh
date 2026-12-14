@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { FindingSet, type Finding } from '../findings.js';
+import { CorrectionSet } from '../corrections/index.js';
+import { FindingSet, Suppression, type Finding } from '../findings.js';
 import type { Continuation } from './continuation.js';
 import { Outcome } from './outcome.js';
 import { Reconciliation } from './reconciliation.js';
@@ -20,7 +21,8 @@ import type { ReportedOutcome } from './schema.js';
  * this tool could do, and it is one missing branch away.
  *
  * So the rule is: only `fixed`, and only a `fixed` that cites something, takes
- * a finding out. Everything else is carried.
+ * a finding out — or `answered`, and only an `answered` a human's ruling stands
+ * behind. Everything else is carried.
  */
 export class OutcomeSet {
   private constructor(
@@ -28,6 +30,7 @@ export class OutcomeSet {
     private readonly _carried: readonly Finding[],
     private readonly _fresh: readonly Finding[],
     private readonly _continuation: Continuation,
+    private readonly _answered: readonly Suppression[] = [],
   ) {}
 
   /**
@@ -38,16 +41,21 @@ export class OutcomeSet {
    * recovered from prose. That is not a failure needing its own path: no ruling
    * means unverified, which means carried, which is what the review would have
    * reported if it had never been a continuation.
+   *
+   * `corrections` is what an `answered` ruling is checked against. Left out,
+   * nobody has ruled, so no finding can be answered.
    */
   static match(
     rulings: readonly ReportedOutcome[] | undefined,
     continuation: Continuation,
     reported: FindingSet,
+    corrections: CorrectionSet = CorrectionSet.empty(),
   ): OutcomeSet {
     const byFingerprint = new Map((rulings ?? []).map((r) => [r.fingerprint, r]));
     const current = [...reported];
     const outcomes: Outcome[] = [];
     const carried: Finding[] = [];
+    const answered: Suppression[] = [];
     const restated = new Set<string>();
 
     for (const finding of continuation.findings) {
@@ -55,6 +63,18 @@ export class OutcomeSet {
 
       if (!ruling) {
         outcomes.push(new Outcome(finding, 'unverified', 'this review did not rule on it'));
+        carried.push(finding);
+        continue;
+      }
+
+      if (continuation.isReReview && (ruling.status === 'fixed' || ruling.status === 'superseded')) {
+        // A re-review reads a commit that has not changed, so nothing in it can
+        // have fixed or moved a finding. The prompt says so; this is the same
+        // rule after the call. Otherwise a model that reread the code could
+        // remove a finding nobody ruled on by calling it fixed and citing a line.
+        outcomes.push(
+          new Outcome(finding, 'open', `called ${ruling.status} on a re-review, but the code has not changed — ${ruling.reason}`),
+        );
         carried.push(finding);
         continue;
       }
@@ -99,6 +119,24 @@ export class OutcomeSet {
         continue;
       }
 
+      if (ruling.status === 'answered') {
+        // Taken out only on a human's word. The model may say a ruling settles
+        // a finding; it may not settle one nobody ruled on. The suppression
+        // quotes the ruling rather than the model, because the ruling is what
+        // the finding was taken out on.
+        const ground = corrections.grounds(finding.id);
+        if (ground) {
+          outcomes.push(new Outcome(finding, 'answered', ruling.reason, undefined, ruling.evidence));
+          answered.push(new Suppression(finding, 'answered', ground.oneLine()));
+        } else {
+          outcomes.push(
+            new Outcome(finding, 'open', `called answered, but nobody ruled it intentional or incorrect — ${ruling.reason}`),
+          );
+          carried.push(finding);
+        }
+        continue;
+      }
+
       // `open` and `unverified`: the finding stays in the report either way.
       // The difference is what the section says about it, not whether it is
       // shown — one is a claim that it is still there, the other an admission
@@ -109,7 +147,7 @@ export class OutcomeSet {
 
     const known = new Set(continuation.findings.map((f) => f.id));
     const fresh = current.filter((f) => !known.has(f.id) && !restated.has(f.id));
-    return new OutcomeSet(outcomes, carried, fresh, continuation);
+    return new OutcomeSet(outcomes, carried, fresh, continuation, answered);
   }
 
   /**
@@ -122,10 +160,14 @@ export class OutcomeSet {
    * these are last run's assertions, already reported once.
    */
   applyTo(findings: FindingSet): FindingSet {
-    if (this._carried.length === 0) return findings;
+    if (this._carried.length === 0 && this._answered.length === 0) return findings;
+    // An answered finding the model reported again anyway stays out: the
+    // ruling is about the finding, whichever copy of it arrives.
+    const answered = new Set(this._answered.map((s) => s.finding.id));
+    const kept = [...findings].filter((f) => !answered.has(f.id));
     // Deduped, in case the model restated a known finding anyway — ignoring an
     // instruction is not a reason to print the same thing twice.
-    return new FindingSet([...findings, ...this._carried], findings.suppressed).deduped();
+    return new FindingSet([...kept, ...this._carried], [...findings.suppressed, ...this._answered]).deduped();
   }
 
   /**

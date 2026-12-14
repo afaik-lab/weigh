@@ -132,6 +132,7 @@ try {
       'max-cost': { type: 'string' },
       'coverage-floor': { type: 'string' },
       'confidence-floor': { type: 'string' },
+      'rereview-confidence-floor': { type: 'string' },
       refute: { type: 'boolean' },
       'no-refute': { type: 'boolean', default: false },
       review: { type: 'string' },
@@ -358,6 +359,9 @@ if (command === 'review') {
         }),
         ...(values['confidence-floor'] !== undefined && {
           confidenceFloor: parseShare('--confidence-floor', values['confidence-floor']),
+        }),
+        ...(values['rereview-confidence-floor'] !== undefined && {
+          rereviewConfidenceFloor: parseShare('--rereview-confidence-floor', values['rereview-confidence-floor']),
         }),
         // A review reads the memory store, so the flags that point it at a
         // store reach it too — the same three applyOverrides applies elsewhere.

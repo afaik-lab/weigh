@@ -29,6 +29,10 @@ How it runs:
       --confidence-floor <n>
                             Confidence a finding needs to be reported. What falls
                             below is shown as suppressed, not dropped (0 disables)
+      --rereview-confidence-floor <n>
+                            Confidence a new finding needs when a commit is
+                            re-reviewed for rulings made since. New low and nit
+                            findings are held back regardless (default 0.8)
       --refute              Put the findings to a second call that tries to kill them.
                             Fewer false positives, roughly twice the calls
                             (config: refute)

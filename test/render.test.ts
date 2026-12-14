@@ -418,6 +418,22 @@ describe('the footer line about the confidence floor', () => {
   });
 });
 
+describe('the footer line about what a re-review held back', () => {
+  const withHeld = (heldBack: RunFooter['heldBack']) =>
+    render(plain(), 'Summary.', [finding()], heldBack ? { heldBack } : {});
+
+  test('nothing held back, nothing said', () => {
+    expect(withHeld(undefined)).not.toContain('held back');
+    expect(withHeld({ count: 0, floor: 0.8 })).not.toContain('held back');
+  });
+
+  test('says how many, and against which bar', () => {
+    const out = withHeld({ count: 2, floor: 0.8 });
+    expect(out).toMatch(/^held back {2}2 new findings · low, nit, or below 0\.80 · listed above$/m);
+    expect(withHeld({ count: 1, floor: 0.8 })).toContain('1 new finding ·');
+  });
+});
+
 describe('the footer line about the second pass', () => {
   const withRefuted = (refuted: RunFooter['refuted']) =>
     render(plain(), 'Summary.', [finding()], refuted ? { refuted } : {});

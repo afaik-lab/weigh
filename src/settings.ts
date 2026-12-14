@@ -85,6 +85,8 @@ export const SETTINGS: readonly Setting[] = [
   // the schema caps confidence at 1, so every finding would fall below it.
   { key: 'confidenceFloor', env: 'WEIGH_CONFIDENCE_FLOOR', type: 'number', shared: true, max: 1,
     describe: 'Confidence a finding needs to be reported. 0 reports every one.' },
+  { key: 'rereviewConfidenceFloor', env: 'WEIGH_REREVIEW_CONFIDENCE_FLOOR', type: 'number', shared: true, max: 1,
+    describe: 'Confidence a new finding needs on a re-review of a commit already reviewed. Prior findings are not held to it.' },
   { key: 'continuation', env: 'WEIGH_CONTINUATION', type: 'boolean', shared: true,
     describe: 'Let a second review of a branch rule on the last one\'s findings. Off reviews every run fresh.' },
   { key: 'refute', env: 'WEIGH_REFUTE', type: 'boolean', shared: true,

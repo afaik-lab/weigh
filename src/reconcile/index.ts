@@ -24,6 +24,7 @@
 export { RECONCILED, continuationOutputSchema, outcomeSchema, reconciledSchema, reportedOutcomeSchema } from './schema.js';
 export type { ContinuationOutput, OutcomeJson, ReconciledJson, ReconciledStatus, ReportedOutcome } from './schema.js';
 export { Continuation } from './continuation.js';
+export { NewFindingBar } from './new-finding-bar.js';
 export { Outcome } from './outcome.js';
 export { OutcomeSet } from './outcome-set.js';
 export { Reconciliation } from './reconciliation.js';

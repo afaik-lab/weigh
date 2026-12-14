@@ -171,6 +171,14 @@ describe("a repository's shared config", () => {
     return root;
   }
 
+  test('a re-review holds new findings to 0.8 unless the repository says otherwise', () => {
+    withCleanHome(() => {
+      expect(loadConfigDetailed({}, { skipApiKey: true }).config.rereviewConfidenceFloor).toBe(0.8);
+      const repoRoot = shared({ rereviewConfidenceFloor: 0.9 });
+      expect(loadConfigDetailed({}, { skipApiKey: true, repoRoot }).config.rereviewConfidenceFloor).toBe(0.9);
+    });
+  });
+
   test('sets what the repository recommends, and says where it came from', () => {
     withCleanHome(() => {
       const repoRoot = shared({ refute: true, confidenceFloor: 0.4, knowledge: { budget: 4000 } });

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { ReviewContext } from '../context.js';
+import type { Correction } from '../corrections/index.js';
 import type { Finding } from '../findings.js';
 import type { StoredReview } from '../record/index.js';
 
@@ -34,6 +35,7 @@ export class Continuation {
     /** The review this one continues. */
     readonly prior: StoredReview,
     private readonly _findings: readonly Finding[],
+    private readonly _rulings: readonly Correction[] = [],
   ) {}
 
   /**
@@ -117,9 +119,61 @@ export class Continuation {
     return undefined;
   }
 
+  /**
+   * This continuation, run again on the commit it already read because people
+   * have ruled on its findings since.
+   *
+   * A different job from a continuation over new commits. The code is the
+   * same, so there is no fix to confirm and no regression to catch. What
+   * changed is what was said about the findings, and the review is there to
+   * weigh that, not to read the branch again.
+   */
+  reReviewing(rulings: readonly Correction[]): Continuation {
+    return new Continuation(this.prior, this._findings, rulings);
+  }
+
+  /**
+   * The rulings in `rulings` a re-review could act on: an `intentional` or
+   * `incorrect` on one of these findings.
+   *
+   * Those are the only ones that need the model. A `wont-fix` or an
+   * `out-of-scope` needs no judgement: it takes effect, with no call of its
+   * own, at the next review that runs (see `silenced`). A `confirmed` changes
+   * no later review. A ruling on a finding this review did not report, from another
+   * branch say, cannot be what answers one of these: `answered` is only
+   * accepted on a finding someone ruled on. Paying for a re-review on any of
+   * them buys nothing, and risks the small findings a re-read turns up.
+   */
+  answerable(rulings: readonly Correction[]): Correction[] {
+    const known = new Set(this._findings.map((f) => f.id));
+    return rulings.filter((ruling) => ruling.grounds && known.has(ruling.fingerprint));
+  }
+
+  /**
+   * The rulings in `rulings` that silence one of these findings: a `wont-fix`
+   * or an `out-of-scope`.
+   *
+   * Not a reason to re-review. They are counted so a run that stops can say
+   * the findings it lists as standing are not all going to be reported again.
+   */
+  silenced(rulings: readonly Correction[]): Correction[] {
+    const known = new Set(this._findings.map((f) => f.id));
+    return rulings.filter((ruling) => ruling.silences && known.has(ruling.fingerprint));
+  }
+
   /** The findings this review has to rule on. */
   get findings(): readonly Finding[] {
     return this._findings;
+  }
+
+  /** The rulings recorded since the last review, when this run re-reviews its commit. */
+  get rulings(): readonly Correction[] {
+    return this._rulings;
+  }
+
+  /** Whether this run re-reviews the last review's commit for rulings made since. */
+  get isReReview(): boolean {
+    return this._rulings.length > 0;
   }
 
   /**
@@ -151,6 +205,7 @@ export class Continuation {
    * reviews as usual.
    */
   instructions(context: ReviewContext): string {
+    if (this.isReReview) return this._reReviewInstructions();
     const narrowed = Boolean(context.since);
     // Nothing to rule on. Shown the whole branch, this is a fresh review and
     // the standing instructions are all of it; shown only what changed, it is
@@ -195,6 +250,56 @@ export class Continuation {
       ...(narrowed
         ? this._regressionsOnly()
         : ['Review the rest of the change exactly as you would otherwise, and report anything new.']),
+    ].join('\n');
+  }
+
+  /**
+   * The instructions for a re-review of the same commit.
+   *
+   * Most of the words are about what not to do. Handed code it has already
+   * read and told to review it, a model finds a fresh batch of small things
+   * every time, and the loop of ruling and re-reviewing never settles. So it
+   * is told that new findings are not expected, and the few it may report are
+   * held to a higher bar after the call as well as before it.
+   *
+   * It is also told which findings will not be reported, because it is shown
+   * the rulings that take them out. A `wont-fix` finding is still there, so
+   * its outcome is `open`, but `CorrectionSet.applyTo` suppresses it after the
+   * call. Told only that it is open, a re-review wrote "it stays open" into a
+   * summary printed above a report that did not list it.
+   */
+  private _reReviewInstructions(): string {
+    return [
+      '',
+      'This branch has been reviewed before, at this same commit. The code has not changed since.',
+      'What is new is what people said about that review’s findings. Their rulings are listed after',
+      'the findings. What they taught about this repository is part of what Weigh knows, above.',
+      '',
+      'This review has a narrower job than the one described above. It is not a second look at the',
+      'branch: the whole of it was read last time. Your job is to rule on the findings from that',
+      'review in the light of what was said.',
+      '',
+      'The findings are listed after the change, each under its fingerprint. Do not report them again',
+      'as findings — rule on them instead, one entry per fingerprint, in `outcomes`:',
+      '- open: the defect is still there, as described. A ruling that agrees with it or puts it off',
+      '  does not change that. But a finding someone ruled wont-fix or out-of-scope is not reported',
+      '  again: rule it open, and leave it out of the summary and the recommendation.',
+      '- answered: someone ruled it intentional or incorrect, and the reason holds up against the',
+      '  code. Quote the ruling or the fact you rely on in the reason, and cite the code it is about.',
+      '  Only a finding someone ruled intentional or incorrect can be answered; any other stays open.',
+      '- unverified: you could not tell. Say why.',
+      'Do not rule a finding fixed or superseded. Nothing in the code has changed.',
+      '',
+      'A finding you leave open is still shown to the reader and still counts towards the',
+      'recommendation. Rule on every fingerprint: one you leave out is treated as unverified.',
+      '',
+      'New findings are not expected. Report one only if it really matters: a medium or worse',
+      'defect you are confident of, that the last review missed. Do not report low or nit findings.',
+      'An empty list of new findings is the expected outcome. Do not look for something to report.',
+      '',
+      'The summary and the recommendation are still about the branch as a whole: weigh the findings',
+      'you leave open alongside anything new. Do not describe a finding you answered, or one ruled',
+      'wont-fix or out-of-scope, as still standing: none of them is reported.',
     ].join('\n');
   }
 
@@ -263,7 +368,9 @@ export class Continuation {
   render(context: ReviewContext): string {
     // Nothing to hand over. An empty heading would read as findings lost.
     if (!this.rulesOn) return '';
-    const changed = context.since ? this._changed(context) : undefined;
+    // A re-review has no changes to mark against: every finding would read
+    // "not touched", which says nothing the instructions did not.
+    const changed = context.since && !this.isReReview ? this._changed(context) : undefined;
     const out = [
       '# Findings from the last review',
       '',
@@ -277,7 +384,26 @@ export class Continuation {
     }
     out.push('Rule on each one in `outcomes`, keyed by the fingerprint above it.');
     for (const finding of this._findings) out.push('', ...this._describe(finding, changed));
+    if (this.isReReview) out.push('', ...this._renderRulings());
     return out.join('\n');
+  }
+
+  /**
+   * The rulings made since the last review, as people recorded them.
+   *
+   * Each one says the finding it is about by fingerprint, so the model can
+   * join a ruling to the finding above without guessing. A ruling on a
+   * finding from another review is listed too: the reason may bear on one of
+   * these.
+   */
+  private _renderRulings(): string[] {
+    const out = [
+      '# Rulings since the last review',
+      '',
+      `${this._rulings.length} ruling${this._rulings.length === 1 ? '' : 's'}, oldest first.`,
+    ];
+    for (const ruling of this._rulings) out.push('', ruling.describe());
+    return out;
   }
 
   /** The base the last review was against, in words that say whether it has moved since. */

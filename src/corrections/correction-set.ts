@@ -58,6 +58,22 @@ export class CorrectionSet {
     return this._byFingerprint.size === 0;
   }
 
+  /**
+   * The rulings recorded after `at`, oldest first.
+   *
+   * What a review of a commit already reviewed has not yet heard. Promoted
+   * claims need no check of their own: promotion happens when a ruling is
+   * recorded, and the claim carries the ruling's time, so a claim newer than
+   * a review always comes with a ruling newer than it.
+   *
+   * Both sides are ISO 8601 in UTC, so comparing the strings compares the times.
+   */
+  newerThan(at: string): Correction[] {
+    return [...this._byFingerprint.values()]
+      .filter((c) => c.at > at)
+      .sort((a, b) => a.at.localeCompare(b.at));
+  }
+
   /** For the line a run prints before it starts. */
   describe(): string {
     return `${this.size} ruling(s) in force`;

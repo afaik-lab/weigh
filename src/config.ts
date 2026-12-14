@@ -118,6 +118,16 @@ export interface AgentConfig {
    */
   confidenceFloor: number;
   /**
+   * Confidence a new finding needs on a re-review: the same commit reviewed
+   * again because people ruled on its findings since.
+   *
+   * Only new findings are held to it. A re-review is there to weigh what was
+   * said about the last review's findings, and code read once already yields
+   * a fresh batch of small findings every time it is read again. Withheld
+   * findings are shown as suppressed, like the confidence floor's.
+   */
+  rereviewConfidenceFloor: number;
+  /**
    * Whether a review of a branch that has been reviewed before continues it.
    *
    * On, a second review is handed the last one's findings and rules on them
@@ -248,6 +258,12 @@ const DEFAULTS: AgentConfig = {
   // from the repository it will run on — a number picked here would be a
   // guess applied to everyone.
   confidenceFloor: 0,
+  // On, unlike the confidence floor. That floor is a judgement about the
+  // model's doubts on a first reading, and has to be set per repository. This
+  // one is about a second reading of code that has not changed, where a new
+  // finding is the exception, and without a bar the loop of ruling and
+  // re-reviewing never settles.
+  rereviewConfidenceFloor: 0.8,
   // On. A review of a branch nobody has reviewed before is unaffected, and one
   // that has is worth less without it: the reader wants to know what became of
   // the findings they already read.

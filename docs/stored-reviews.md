@@ -72,8 +72,12 @@ whatever is still open counted in:
 | `superseded` | still there, but the code moved — reported again as a new finding under a new fingerprint |
 | `fixed` | this change removed it, **and** the review cited the lines that did |
 | `unverified` | the review could not tell, or did not rule on that fingerprint at all |
+| `answered` | someone ruled it `intentional` or `incorrect`, and the review found their reason holds |
 
-Only a `fixed` that cites the code which fixed it takes a finding out of the report. Everything
+Only a `fixed` that cites the code which fixed it takes a finding out of the report, or an
+`answered` on a finding someone did rule `intentional` or `incorrect`. An `answered` with no
+such ruling on record is kept as `still open`, and an answered finding is listed under suppressed
+with the ruling it was taken out on. Everything
 else is carried back in, in its own words and under its own fingerprint, and that matters more
 than it sounds. The model is told not to restate what it was handed, so a continuation whose
 findings are all known has nothing to report and will answer `approve` — the run above did
@@ -104,7 +108,53 @@ No changes since review 2026-10-19T20-52-32-604Z-c381 at fc7510ff; its 3 finding
 Pass --fresh to review the whole branch again.
 ```
 
-If the working tree has changes the run left out, it also says to pass `--uncommitted`. With
+If the working tree has changes the run left out, it also says to pass `--uncommitted`.
+
+### Rulings since the last review
+
+The exception is a [ruling](answering.md) recorded after that review. `weigh answer` can change
+what the review should say without any code changing: an `intentional` or `incorrect` reason may
+answer a finding, and the recommendation should follow. So when someone has ruled one of the last
+review's findings `intentional` or `incorrect` since, the run re-reviews the same commit instead of
+stopping. Other rulings do not start one: a `wont-fix` or `out-of-scope` needs no judgement, a
+`confirmed` changes nothing, and a ruling on a finding this review did not report cannot answer
+one of its findings. The re-review is still shown every ruling recorded since.
+
+A `wont-fix` or `out-of-scope` takes effect at the next review that runs, with no call of its own.
+On a commit already reviewed no review runs, so until there is a new commit the stop message says
+how many findings are waiting to drop out:
+
+```
+No changes since review 2026-10-19T20-52-32-604Z-c381 at fc7510ff; 2 of its 3 finding(s) stand.
+1 ruled wont-fix or out-of-scope since — they drop out at the next review that runs, once there is a new commit.
+```
+
+A re-review is not a fresh review. It is handed the last review's findings and the new rulings,
+and its job is to rule on those findings in the light of what was said. It may call a finding
+`answered`, and that takes the finding out only when someone did rule it `intentional` or
+`incorrect`. It may not call a finding `fixed` or `superseded`, since the code has not changed; a
+ruling like that is kept as `still open`. New findings are not expected. The few it may report are held to a higher bar:
+
+- a new `low` or `nit` finding is held back, whatever its confidence;
+- any other new finding needs `rereviewConfidenceFloor` (default `0.8`,
+  `--rereview-confidence-floor`, `WEIGH_REREVIEW_CONFIDENCE_FLOOR`).
+
+Held back is not deleted. Those findings are listed as suppressed, with their rating, and the
+footer counts them. The last review's findings are not held to either rule. A re-review applies
+`wont-fix` and `out-of-scope` rulings without asking the model, as every review does.
+
+An `--uncommitted` run does not re-review. The rulings are about the last reviewed commit, and a
+review of the working tree is not a review of that commit. With nothing changed it stops as
+above, and adds how many of those rulings are waiting and that a run without `--uncommitted` takes them.
+
+A re-review writes a record like any other, so the next run continues from it. With no rulings
+since that one, the next run stops as above. The footer says which kind of run it was:
+
+```
+continued  2026-10-19T20-52-32-604Z-c381 · re-reviewed for 2 ruling(s) recorded since
+```
+
+With
 `--refute`, only the findings a continuation reported for the first time go to the second pass;
 the ones it carried from the last review are left as they were.
 
