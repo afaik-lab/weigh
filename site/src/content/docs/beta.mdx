@@ -39,8 +39,8 @@ claude plugin install weigh@afaik-lab
 `ANTHROPIC_API_KEY` is not set, in your shell or in `~/.weigh/.env`. If it is, Weigh uses the
 key and bills it instead of your subscription.
 
-**Start memory.** Memory is how Weigh learns your repository. It runs on your machine, and
-nothing in it leaves:
+**Start memory.** The beta needs it: memory is how Weigh learns your repository. It runs on your
+machine, and nothing in it leaves:
 
 ```bash
 weigh memory compose | docker compose -f - up -d
@@ -57,10 +57,25 @@ weigh doctor
 
 [Self-hosting memory](/docs/self-hosting/) explains the containers and how to stop them.
 
-## 2. Prime the repository
+**Set the model and the second pass.** For the beta, review with Opus, and have a second pass
+try to disprove every finding before you see it:
 
-Priming tells Weigh how your repository works before it reviews anything. In Claude Code, from
-inside the repository:
+```bash
+weigh config set model opus
+weigh config set refute true
+```
+
+The second pass drops findings the code shows are wrong, so you see fewer false ones. It makes
+about twice the calls, and Opus uses your plan's limits faster than the default model.
+`--no-refute` skips the pass for one run.
+
+## 2. Prime the repository (optional)
+
+Priming tells Weigh how your repository works before it reviews anything. It is optional, and we
+want to see Weigh both with and without it. If you can, skip it at first: do steps 3 to 5, then
+come back here.
+
+To prime, in Claude Code, from inside the repository:
 
 ```text
 /weigh:prime
@@ -75,36 +90,47 @@ Then see which claims reach your branch:
 weigh context recall --base main
 ```
 
+Then review again and compare: a new branch, or the same branch from scratch. In Claude Code, ask
+`/weigh` to review the branch from scratch. In a terminal, add `--fresh`. Tell us what changed.
+
 A wrong claim is worth reporting. So is a claim it missed.
 
 ## 3. Review a real branch
 
-On the branch you want reviewed:
+Use Claude Code. You will rule on the findings there too, in the same conversation. On the branch
+you want reviewed:
 
-```bash
-weigh review --base main
+```text
+/weigh review this branch
 ```
 
-`--base` is the branch to compare against. The review prints a verdict (`APPROVE`, `NEEDS WORK`
-or `BLOCK`), then numbered findings. It never edits a file or runs a command.
+It shows a verdict (`APPROVE`, `NEEDS WORK` or `BLOCK`), then numbered findings. A review takes
+a few minutes, sometimes more than ten. Weigh never edits a file or runs a command.
 
-In Claude Code, `/weigh` does the same, and you can ask in plain words: "review this branch".
+In a terminal, the same review is `weigh review --base main`. `--base` is the branch to compare
+against. Without it, Weigh uses the repository's default branch.
 
 A review stops at $5 by default (`--max-cost`). On a subscription the cost Weigh prints is what
 the run would cost at API prices. You pay nothing extra, but the review uses your plan's limits.
 
 ## 4. Rule on the findings
 
-Go through each finding and rule on it, with your reason:
+Go through each finding and rule on it, with your reason. In Claude Code, say it in plain words,
+in the same conversation as the review:
 
-```bash
-weigh answer "#3 is intentional, we validate at the edge src/api/dto.ts:12"
-weigh answer "#1 is incorrect, the guard is at src/cart.ts:40"
-weigh answer "#2 is out of scope"
+```text
+#3 is intentional, we validate at the edge in src/api/dto.ts
+#1 is incorrect, the guard is at src/cart.ts:40
+#2 is out of scope
 ```
 
-Quote the message. Without quotes, the shell reads `#3` as the start of a comment. In Claude
-Code you can say it in plain words instead: "#3 is intentional, we validate at the edge".
+Claude records each ruling with `weigh answer`, and keeps your reason in your words. It works
+for a review you ran in a terminal too: it reads that review back and tells you which finding
+`#3` is before it records anything.
+
+In a terminal, the same ruling is `weigh answer "#3 is intentional, we validate at the edge
+src/api/dto.ts"`. Quote the message: without quotes, the shell reads `#3` as the start of a
+comment.
 
 There are five rulings:
 
@@ -118,7 +144,8 @@ There are five rulings:
 
 **Why this matters.** Rulings are what Weigh learns from. The reason you give for `intentional`
 or `incorrect` becomes a fact about your repository. The next review is told it before it
-starts. It is kept in your words, so write it as a fact about the code.
+starts. It is kept in your words, so write it as a fact about the code. And when a later review
+reports the same finding as new, the second pass can drop it because of your ruling.
 
 Rule on the right findings too. A `confirmed` tells us what Weigh gets right.
 
@@ -126,15 +153,15 @@ Rule on the right findings too. A `confirmed` tells us what Weigh gets right.
 
 ## 5. Run the review again
 
-Run the same command again, on the same commit:
+Ask for the review again, on the same commit:
 
-```bash
-weigh review --base main
+```text
+/weigh review this branch again
 ```
 
 Without rulings, Weigh would stop here: nothing changed. With an `intentional` or `incorrect`
 ruling since the last review, it reviews the same commit again, in the light of what you said.
-The footer says so:
+In a terminal, the footer of `weigh review --base main` says so:
 
 ```text
 continued  2026-10-19T20-52-32-604Z-c381 · re-reviewed for 2 ruling(s) recorded since
@@ -165,6 +192,7 @@ A good report has:
 - **What it printed.** Copy the part that matters, not the whole review.
 - **What you expected.** One sentence is enough.
 - **Your ruling.** If it is about a finding, rule on it first, and say what you ruled.
+- **Whether you primed.** And whether it was before or after your first review.
 - **Versions.** `weigh --version`, and the plugin version in Claude Code's `/plugin`.
 
 These help us most:
