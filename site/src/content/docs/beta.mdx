@@ -72,10 +72,14 @@ about twice the calls, and Opus uses your plan's limits faster than the default 
 ## 2. Prime the repository (optional)
 
 Priming tells Weigh how your repository works before it reviews anything. It is optional, and we
-want to see Weigh both with and without it. If you can, skip it at first: do steps 3 to 5, then
+want to see Weigh both with and without it. If you can, skip it at first: do steps 3 to 6, then
 come back here.
 
-To prime, in Claude Code, from inside the repository:
+If you are coming back, start with a "before" review. On the same commit, ask `/weigh` to review
+the branch from scratch. In a terminal, add `--fresh` to `weigh review`. A review from scratch
+reads the whole branch again, instead of picking up where the last review stopped.
+
+Then prime. In Claude Code, from inside the repository:
 
 ```text
 /weigh:prime
@@ -90,8 +94,9 @@ Then see which claims reach your branch:
 weigh context recall --base main
 ```
 
-Then review again and compare: a new branch, or the same branch from scratch. In Claude Code, ask
-`/weigh` to review the branch from scratch. In a terminal, add `--fresh`. Tell us what changed.
+If you came back, finish with the "after" review: on the same commit, ask for a review from
+scratch again. Priming is now the only difference between the two. Tell us what changed:
+findings that went away, new ones, and whether the claims helped.
 
 A wrong claim is worth reporting. So is a claim it missed.
 
@@ -177,10 +182,32 @@ Look for three things:
 A `wont-fix` or `out-of-scope` alone does not start a re-review. Those take effect at the next
 review that runs, once there is a new commit.
 
-Then keep working. Fix something, commit, and review again. Each review picks up where the last
-one stopped.
+## 6. Fix the findings and review again
 
-## 6. Send feedback
+Fix the findings you agree with, commit, and ask for the review again:
+
+```text
+/weigh review this branch again
+```
+
+Commit first. Weigh reviews commits, so it does not see a fix you have not committed.
+
+The review picks up where the last one stopped. It reads only what changed since then, and says
+what happened to each finding it left open:
+
+| Status | Means |
+|---|---|
+| `fixed` | Your change removed it. Weigh cites the lines that did. |
+| `still open` | It is still there. |
+| `superseded` | It is still there, but the code moved. It is reported again as a new finding. |
+| `unverified` | Weigh could not tell. |
+
+Only a `fixed` finding leaves the report. Weigh may also report something new that your fix
+introduced.
+
+Repeat until you are happy with the branch. Then try another one.
+
+## 7. Send feedback
 
 :::caution[To fill in]
 Where to send feedback is not decided yet.
@@ -200,12 +227,13 @@ These help us most:
 - A finding that was wrong, and why.
 - A real bug Weigh missed. Point at the lines.
 - A re-review that ignored a ruling.
+- A fix Weigh did not see, or a finding it called `fixed` that was not.
 - A claim from priming that was wrong.
 - Anything that was hard to install or to understand.
 
 Leave out secrets. Leave out code you cannot share.
 
-## 7. Export your rulings
+## 8. Export your rulings
 
 :::caution[To fill in]
 The export command is not built yet.
