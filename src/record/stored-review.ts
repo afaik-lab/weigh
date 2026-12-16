@@ -63,6 +63,11 @@ export class StoredReview {
     return this._data.coverage;
   }
 
+  /** How the run went: model, effort, spend. Passed through as stored. */
+  get run(): ReviewRecordJson['run'] {
+    return this._data.run;
+  }
+
   /** Why the run stopped early, when it did. A record of an unfinished review. */
   get stopped(): ReviewRecordJson['stopped'] {
     return this._data.stopped;
