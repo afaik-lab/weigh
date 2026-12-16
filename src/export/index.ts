@@ -12,8 +12,9 @@
  * The file is the eval harness's golden set, in the harness's own format, so
  * nothing has to convert it.
  *
- * One class each: `ExportedRuling` is one entry, `RulingExport` is the file,
- * and `schema.ts` is the format both of them and the harness agree on.
+ * One class each: `ExportedRuling` is one entry, `RulingCollector` joins the
+ * ledger to the stored reviews, `RulingExport` is the file, and `schema.ts`
+ * is the format they and the harness agree on.
  */
 export {
   RULINGS_FORMAT,
@@ -24,4 +25,5 @@ export {
 export type { ExportedCodeJson, ExportedRulingJson, RulingExportJson } from './schema.js';
 export { ExportedRuling } from './exported-ruling.js';
 export { RulingExport } from './ruling-export.js';
+export { RulingCollector } from './ruling-collector.js';
 export type { RulingExportOptions } from './ruling-export.js';
