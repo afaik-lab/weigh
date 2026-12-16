@@ -468,6 +468,13 @@ describe('weigh corrections export', () => {
     expect(existsSync(join(cwd, 'weigh-rulings.json'))).toBe(false);
   }, 20_000);
 
+  test('with no rulings, --json prints the same keys as when a file is written', () => {
+    const out = weigh(['--all-repos', '--json', '--include-code'], tempDir(), tempDir());
+
+    expect(out.status).toBe(0);
+    expect(JSON.parse(out.stdout)).toEqual({ type: 'export', path: null, count: 0, unfound: 0, code: true, notes: [] });
+  }, 20_000);
+
   test('exports only the repository it is pointed at', () => {
     // A real repository, through realpath, as the command resolves it.
     const root = realpathSync(tempDir());
