@@ -11,6 +11,7 @@ weigh answer "#2 is out of scope. #4 wont fix"
 weigh answer "#1 is confirmed" --review 2026-10-20T11-01-55-419Z-b315
 weigh corrections list [--all]
 weigh corrections promote [--dry-run]
+weigh corrections export [--include-code] [--all-repos]
 ```
 
 Quote the message. A shell reads an unquoted `#3` as the start of a comment, so
@@ -132,3 +133,38 @@ with the GitHub work.
 
 Ruling again on a finding is how you change your mind: both lines stay, the later one is in
 force, and `--all` shows everything ever said.
+
+## Sharing your rulings
+
+Your rulings are the best data there is on whether a review is right. If you want to share them,
+`weigh corrections export` writes them to a file. It sends nothing. Read the file, and send it if
+you are happy with what is in it.
+
+```bash
+weigh corrections export                       # this repository, to ./weigh-rulings.json
+weigh corrections export --all-repos           # every repository you have ruled in
+weigh corrections export --out rulings.json -y # another file, replacing it if it exists
+weigh corrections export --include-code        # add file, line, body, evidence and suggestion
+```
+
+The file has one entry per finding, with the latest ruling on it from any branch:
+
+```json
+{
+  "fingerprint": "6c349617bd72d368",
+  "repo": "3f9a1c27b0e4",
+  "ruling": { "label": "incorrect", "reason": "qty is validated at src/dto.ts:12", "at": "2026-12-10T14:02:11.000Z" },
+  "finding": { "title": "Missing null guard on item.price", "severity": "high", "confidence": 0.8, "category": "correctness" },
+  "review": { "id": "2026-12-10T13-55-02-118Z-b315", "weigh": "0.7.0", "model": "claude-sonnet-5-5", "found": true }
+}
+```
+
+What is never in it: who ruled, branch names, and the path of your checkout. `repo` is a hash of
+that path, so entries from one repository stay together without naming it. Code is left out
+unless you pass `--include-code`. Your reasons are copied as you typed them, so read them too.
+
+The finding is read from the stored review the ruling was made against. If that review is gone,
+or cannot be read, the entry is written from the ledger's own copy of the finding. That copy has
+no confidence and no body, so those are `null`, `found` is `false`, and the command says which
+reviews it could not read.
+

@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { afterEach, describe, expect, test } from 'bun:test';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { ReviewContext } from '../src/context.js';
@@ -376,4 +377,115 @@ describe('RulingCollector', () => {
 
     expect(() => collector.of(TARGET)).toThrow(`${ledger.fileFor(TARGET)}:2: not a correction`);
   });
+});
+
+describe('weigh corrections export', () => {
+  const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
+
+  /** A WEIGH_HOME with one stored review and one ruling on it, and a directory to run in. */
+  function home(target = TARGET): { home: string; cwd: string; one: Finding } {
+    const home = tempDir();
+    const cwd = tempDir();
+    const one = finding();
+    new ReviewStore(join(home, 'reviews')).save(record([one], target));
+    new Corrections(join(home, 'corrections')).record(ruling(one, 'incorrect', 'the guard is at src/dto.ts:12', { target }));
+    return { home, cwd, one };
+  }
+
+  function weigh(args: string[], home: string, cwd: string) {
+    return spawnSync('bun', ['--env-file=/dev/null', cli, 'corrections', 'export', ...args], {
+      cwd,
+      encoding: 'utf-8',
+      env: { ...process.env, WEIGH_HOME: home },
+    });
+  }
+
+  test('writes the file, says what is in it, and that nothing was sent', () => {
+    const { home: dir, cwd, one } = home();
+    const out = weigh(['--all-repos'], dir, cwd);
+
+    expect(out.status).toBe(0);
+    const path = join(cwd, 'weigh-rulings.json');
+    expect(out.stdout).toContain(`Wrote 1 ruling(s) to `);
+    expect(out.stdout).toContain('Nothing has been sent.');
+    expect(out.stdout).toContain('Left out: code, file paths, who ruled');
+
+    const file = RulingExport.parse(readFileSync(path, 'utf-8'), path);
+    expect(file.code).toBe(false);
+    expect(file.rulings.map((entry) => entry.fingerprint)).toEqual([one.id]);
+    expect(file.rulings[0]!.found).toBe(true);
+  }, 20_000);
+
+  test('adds the code with --include-code', () => {
+    const { home: dir, cwd } = home();
+    expect(weigh(['--all-repos', '--include-code', '--out', 'mine.json'], dir, cwd).status).toBe(0);
+
+    const json = JSON.parse(readFileSync(join(cwd, 'mine.json'), 'utf-8'));
+    expect(json.code).toBe(true);
+    expect(json.rulings[0].finding.code.path).toBe(PATH);
+  }, 20_000);
+
+  test('does not replace a file without -y', () => {
+    const { home: dir, cwd } = home();
+    const path = join(cwd, 'weigh-rulings.json');
+    writeFileSync(path, 'edited by hand\n');
+
+    const refused = weigh(['--all-repos'], dir, cwd);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain('already exists. Pass -y to replace it');
+    expect(readFileSync(path, 'utf-8')).toBe('edited by hand\n');
+
+    expect(weigh(['--all-repos', '-y'], dir, cwd).status).toBe(0);
+    expect(RulingExport.parse(readFileSync(path, 'utf-8')).size).toBe(1);
+  }, 20_000);
+
+  test('--json prints a summary, and warnings stay on stderr', () => {
+    const { home: dir, cwd } = home();
+    rmSync(join(dir, 'reviews'), { recursive: true });
+
+    const out = weigh(['--all-repos', '--json'], dir, cwd);
+    expect(out.status).toBe(0);
+    expect(JSON.parse(out.stdout)).toEqual({
+      type: 'export',
+      // Through realpath: macOS hands a temp directory back as /private/var/...
+      path: join(realpathSync(cwd), 'weigh-rulings.json'),
+      count: 1,
+      unfound: 1,
+      code: false,
+      notes: [`review ${REVIEW_ID}: No review ${REVIEW_ID} for ${TARGET}`],
+    });
+    expect(out.stderr).toContain(`Warning: review ${REVIEW_ID}: No review`);
+    expect(out.stderr).toContain('1 ruling(s) have no confidence in the file');
+  }, 20_000);
+
+  test('with no rulings, says how to make one and writes nothing', () => {
+    const dir = tempDir();
+    const cwd = tempDir();
+    const out = weigh(['--all-repos'], dir, cwd);
+
+    expect(out.status).toBe(0);
+    expect(out.stdout).toContain('Nobody has ruled on a finding on this machine yet');
+    expect(existsSync(join(cwd, 'weigh-rulings.json'))).toBe(false);
+  }, 20_000);
+
+  test('exports only the repository it is pointed at', () => {
+    // A real repository, through realpath, as the command resolves it.
+    const root = realpathSync(tempDir());
+    spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
+    mkdirSync(join(root, 'src'));
+    const { home: dir, cwd } = home(root);
+    new Corrections(join(dir, 'corrections')).record(ruling(finding(), 'confirmed', '', { target: TARGET }));
+
+    expect(weigh(['--repo', root], dir, cwd).status).toBe(0);
+    const file = RulingExport.parse(readFileSync(join(cwd, 'weigh-rulings.json'), 'utf-8'));
+    expect(file.rulings.map((entry) => entry.repo)).toEqual([ExportedRuling.repoOf(root)]);
+  }, 20_000);
+
+  test('refuses --all-repos with --repo', () => {
+    const { home: dir, cwd } = home();
+    const out = weigh(['--all-repos', '--repo', cwd], dir, cwd);
+
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain('--all-repos and --repo contradict each other');
+  }, 20_000);
 });
