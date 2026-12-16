@@ -20,6 +20,7 @@ import { Reconciliation } from '../src/reconcile/index.js';
 import { ReviewRecord, ReviewStore, StoredReview } from '../src/record/index.js';
 import { CoverageLedger, type ReviewResult } from '../src/reviewer.js';
 import { Spend } from '../src/usage.js';
+import { VERSION } from '../src/version.js';
 
 const PATH = 'src/total.ts';
 const FILE = ['export function total(items: Item[]): number {', '  let sum = 0;', '  return sum;', '}'].join('\n');
@@ -134,6 +135,18 @@ describe('the stored shape', () => {
     expect(Object.keys(json)).toContain('summary');
     expect(json.coverage).toEqual({ changed: 2, opened: [PATH], unopened: ['bun.lock'], ratio: 0.5 });
     expect(json.run.model).toBe('claude-sonnet-5');
+  });
+
+  test('says which weigh ran the review', () => {
+    expect(record().toJSON().run.weigh).toBe(VERSION);
+  });
+
+  test('a record from before the weigh version was kept still reads', () => {
+    const json = record().toJSON();
+    const { weigh: _, ...run } = json.run;
+    const review = StoredReview.parse(JSON.stringify({ ...json, run }));
+    expect(review.id).toBe('run-1');
+    expect(review.run.weigh).toBeUndefined();
   });
 
   test('says which repository the review is about, not which workspace it read', () => {
