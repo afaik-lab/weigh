@@ -122,7 +122,7 @@ export async function runDoctor(options: { json: boolean }): Promise<number> {
             name: 'auth',
             status: 'fail',
             detail: 'no API key and no Claude Code binary',
-            fix: `run \`claude setup-token\`, or add ANTHROPIC_API_KEY to ${paths.envFile()}`,
+            fix: `install Claude Code and sign in, or add ANTHROPIC_API_KEY to ${paths.envFile()}`,
           },
     );
   }

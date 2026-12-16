@@ -24,9 +24,11 @@ export ANTHROPIC_API_KEY=sk-ant-...   # from platform.claude.com
 ```
 
 The SDK calls Claude through the Claude Code binary, which resolves a login of its own, so on
-your own machine a Claude Code login (`claude setup-token`) works too. To keep a key without
-exporting it in every shell, put it in `~/.weigh/.env`, which you create yourself (see
-[`.env.example`](../.env.example)).
+your own machine a Claude Code login works too. If you are signed in to Claude Code, there is
+nothing more to set up. A key wins over the login, so leave `ANTHROPIC_API_KEY` unset to use it.
+`claude setup-token` is only for a machine with no login, such as CI: it prints a token to
+export as `CLAUDE_CODE_OAUTH_TOKEN`. To keep a key without exporting it in every shell, put it
+in `~/.weigh/.env`, which you create yourself (see [`.env.example`](../.env.example)).
 
 The cost Weigh reports is priced at API rates whichever way you log in. With an API key it is
 what you are billed; with a subscription it is what the run would have cost, not what you pay.
