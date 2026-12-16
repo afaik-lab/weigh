@@ -18,6 +18,11 @@ already read, and refuting one without re-running it. Each is keyed to the findi
 which is a function of the code the finding points at, so a stored finding is the same finding by
 name. That is what the record exists to preserve.
 
+`weigh corrections export` reads them too. Each ruling is joined to the finding in the review it
+was made against, which is where its confidence comes from. The record's `run.weigh` says which
+weigh ran the review, and the export carries it. Reviews written before that field was added
+export it as `null`. See [Sharing your rulings](answering.md#sharing-your-rulings).
+
 It lives under `~/.weigh` rather than the cache beside the worktrees. A clone can be deleted
 and fetched again; a review is the only copy of what a run found.
 
