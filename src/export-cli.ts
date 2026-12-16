@@ -53,7 +53,17 @@ export class RulingExportCommand {
 
     if (rulings.length === 0) {
       if (this._options.json) {
-        await writeOut(JSON.stringify({ type: 'export', path: null, count: 0 }) + '\n');
+        // The same keys as when a file is written, so a script reads one shape.
+        await writeOut(
+          JSON.stringify({
+            type: 'export',
+            path: null,
+            count: 0,
+            unfound: 0,
+            code: Boolean(this._options.includeCode),
+            notes: [],
+          }) + '\n',
+        );
         return 0;
       }
       const where = this._options.allRepos ? 'on this machine' : 'in this repository';
