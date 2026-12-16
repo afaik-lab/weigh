@@ -14,6 +14,7 @@ import type { RepoProfile } from '../src/profile.js';
 import { ReviewRecord, ReviewStore, StoredReview } from '../src/record/index.js';
 import { CoverageLedger, type ReviewResult } from '../src/reviewer.js';
 import { Spend } from '../src/usage.js';
+import { VERSION } from '../src/version.js';
 
 const PATH = 'src/cart.ts';
 const FILE = ['export function total(items: Item[]): number {', '  let sum = 0;', '  return sum;', '}'].join('\n');
@@ -193,7 +194,21 @@ describe('ExportedRuling', () => {
 
     expect(entry.found).toBe(false);
     // The run is still the review's, even when the finding is not in it.
-    expect(entry.toJSON(false).review).toEqual({ id: REVIEW_ID, weigh: null, model: 'claude-sonnet-5-5', found: false });
+    expect(entry.toJSON(false).review).toEqual({ id: REVIEW_ID, weigh: VERSION, model: 'claude-sonnet-5-5', found: false });
+  });
+
+  test('a review from before the weigh version was kept exports it as null', () => {
+    const one = finding();
+    const json = record([one]).toJSON();
+    const { weigh: _, ...run } = json.run;
+    const old = StoredReview.parse(JSON.stringify({ ...json, run }));
+
+    expect(ExportedRuling.of(ruling(one), old).toJSON(false).review).toEqual({
+      id: REVIEW_ID,
+      weigh: null,
+      model: 'claude-sonnet-5-5',
+      found: true,
+    });
   });
 
   test('the repository hash is stable and does not contain the path', () => {
