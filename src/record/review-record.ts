@@ -5,6 +5,7 @@
 import { randomBytes } from 'crypto';
 import type { ReviewContext } from '../context.js';
 import type { ReviewResult } from '../reviewer.js';
+import { VERSION } from '../version.js';
 import { RECORD_VERSION, type ReviewRecordJson } from './schema.js';
 
 /** One review, on its way to disk or to `--json`. */
@@ -67,6 +68,11 @@ export class ReviewRecord {
         ratio: result.coverage.ratio,
       },
       run: {
+        // Which weigh found these. An exported ruling carries it, so the eval
+        // can tell a finding from an old prompt from one from a new prompt.
+        // Added to version 1: `run` is passed through on load, so records
+        // without it still read.
+        weigh: VERSION,
         model: result.model,
         effort: result.effort,
         channel: result.channel,

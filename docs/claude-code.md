@@ -9,6 +9,9 @@ skill runs a review, shows you the findings, and turns what you say about one in
 A review you ran yourself in a terminal works too. The skill reads it back with `weigh show`
 and tells you which finding your `#2` is before it records anything, so nothing is re-run.
 
+Ask it to export your rulings and it runs `weigh corrections export`, which writes them to a
+file you can read and then choose to send. The skill sends nothing.
+
 ```bash
 claude plugin marketplace add afaik-lab/weigh   # or the path of a checkout
 claude plugin install weigh@afaik-lab

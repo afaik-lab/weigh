@@ -69,6 +69,13 @@ src/
   follow-up-cli.ts  `weigh answer "#3 is intentional"`
   show-cli.ts     `weigh show <review>`, a stored review read back
   corrections-cli.ts  `weigh corrections list`, `weigh corrections promote`
+  export/         rulings, in a file a tester can read and send
+    schema.ts     the file format, which the eval harness reads as its golden set
+    exported-ruling.ts  one ruling, joined to its finding
+    ruling-collector.ts  reads the ledger and the stored reviews, and joins them
+    ruling-export.ts  the file: written pretty, read back strictly
+    index.ts      what the rest of weigh imports
+  export-cli.ts   `weigh corrections export`
   memory/
     types.ts      backend-neutral MemoryStore contract
     scope.ts      the three scopes, as ids the store filters on
@@ -107,6 +114,7 @@ test/
   staleness.test.ts   which claims are worth reading again, against a real repository
   corrections.test.ts the grammar, the taxonomy, the ledger, what it does to a review
   promotion.test.ts   what each label teaches, and writing it where recall finds it
+  export.test.ts      the export format, the join, a missing review, and the command
   memory.test.ts      adapters, wire format, tools, CLI
   compose-file.test.ts  the shipped Compose file: one copy, named project, pinned images
   memory-oss.test.ts  live Qdrant round-trip (skips without Docker)
