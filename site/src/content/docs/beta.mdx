@@ -235,9 +235,21 @@ Leave out secrets. Leave out code you cannot share.
 
 ## 8. Export your rulings
 
-:::caution[To fill in]
-The export command is not built yet.
-:::
+We may ask you for your rulings. They are the best measure of how often Weigh is right. This
+writes them to a file. It sends nothing:
 
-We may ask you for your rulings. They are the best measure of how often Weigh is right. Nothing
-leaves your machine unless you send it. You can read the file before you do.
+```bash
+weigh corrections export --all-repos --out ~/weigh-rulings.json
+```
+
+`--all-repos` takes the rulings from every repository you reviewed. Without it, you get only the
+repository you are in. `--out` writes the file outside your repository, so you do not commit it
+by mistake. To write it again, add `-y` to replace the old file.
+
+The file has one entry per finding: its title, severity, confidence and category, your ruling
+and reason, and the Weigh version and model that ran the review. It leaves out who ruled, branch
+names, the repository path, and your code. Your reasons are copied as you typed them, file paths
+and all, so read the file before you send it.
+
+Send it the same way as your feedback. Add `--include-code` only if we ask for it: it adds each
+finding's file, line, body, evidence and suggestion.
