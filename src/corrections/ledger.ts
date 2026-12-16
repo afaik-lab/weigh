@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { appendFileSync, existsSync, readFileSync } from 'fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { ensureDir, paths } from '../paths.js';
 import { repoSlug } from '../target.js';
@@ -85,13 +85,21 @@ export class Corrections {
    * degrade, and they do it where a reader can see the warning.
    */
   all(target: string): Correction[] {
-    const path = this.fileFor(target);
-    if (!existsSync(path)) return [];
-    return readFileSync(path, 'utf-8')
-      .split('\n')
-      .map((line, i) => ({ line: line.trim(), at: i + 1 }))
-      .filter(({ line }) => line.length > 0)
-      .map(({ line, at }) => Correction.parse(line, `${path}:${at}`));
+    return this._read(this.fileFor(target));
+  }
+
+  /**
+   * Every ruling in every repository's file.
+   *
+   * For an export that covers all of them. Strict, as `all` is: a line that
+   * will not parse is named rather than skipped.
+   */
+  everywhere(): Correction[] {
+    if (!existsSync(this._dir)) return [];
+    return readdirSync(this._dir)
+      .filter((name) => name.endsWith('.jsonl'))
+      .sort()
+      .flatMap((name) => this._read(join(this._dir, name)));
   }
 
   /**
@@ -114,5 +122,14 @@ export class Corrections {
   /** The ruling in force on one finding, if a human has made one. */
   forFinding(target: string, branch: string | null, fingerprint: string): Correction | undefined {
     return this.inForce(target, branch).find((one) => one.fingerprint === fingerprint);
+  }
+
+  private _read(path: string): Correction[] {
+    if (!existsSync(path)) return [];
+    return readFileSync(path, 'utf-8')
+      .split('\n')
+      .map((line, i) => ({ line: line.trim(), at: i + 1 }))
+      .filter(({ line }) => line.length > 0)
+      .map(({ line, at }) => Correction.parse(line, `${path}:${at}`));
   }
 }
