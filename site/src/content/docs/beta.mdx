@@ -1,0 +1,255 @@
+---
+title: Beta tester guide
+description: From installing Weigh to useful feedback, for the people testing it before release.
+# Unlisted: the page is in neither the sidebar nor the docs list, and it is kept out of the
+# site search and out of search engines. Testers reach it by its link.
+pagefind: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+Thank you for testing Weigh. This page takes you from nothing to feedback we can use.
+
+You need Weigh 0.7 or later. Older versions miss step 5.
+
+## Before you start
+
+You need:
+
+- Node 22 or later, and git.
+- [Claude Code](https://code.claude.com), signed in with your Claude subscription.
+- Docker, with about 5 GB of free disk. Weigh's memory runs in it.
+- A repository you know well, with a real branch to review. Your own code is best: you can
+  tell when Weigh is right.
+
+## 1. Install
+
+Install the command line tool, then the Claude Code plugin. You need both.
+
+```bash
+npm install -g @afaik-lab/weigh
+claude plugin marketplace add afaik-lab/weigh
+claude plugin install weigh@afaik-lab
+```
+
+**Sign in.** Weigh uses your Claude Code login, so there is nothing more to set up. Check that
+`ANTHROPIC_API_KEY` is not set, in your shell or in `~/.weigh/.env`. If it is, Weigh uses the
+key and bills it instead of your subscription.
+
+**Start memory.** The beta needs it: memory is how Weigh learns your repository. It runs on your
+machine, and nothing in it leaves:
+
+```bash
+weigh memory compose | docker compose -f - up -d
+```
+
+It downloads about 5 GB the first time. Then check the install:
+
+```bash
+weigh doctor
+```
+
+`auth`, `memory`, `qdrant` and `ollama` must show ✓. A `!` on `github` or `linear` is fine. The
+`auth` line only checks that Claude Code is installed. Your first review proves the login works.
+
+[Self-hosting memory](/docs/self-hosting/) explains the containers and how to stop them.
+
+**Set the model and the second pass.** For the beta, review with Opus, and have a second pass
+try to disprove every finding before you see it:
+
+```bash
+weigh config set model opus
+weigh config set refute true
+```
+
+The second pass drops findings the code shows are wrong, so you see fewer false ones. It makes
+about twice the calls, and Opus uses your plan's limits faster than the default model.
+`--no-refute` skips the pass for one run.
+
+## 2. Prime the repository (optional)
+
+Priming tells Weigh how your repository works before it reviews anything. It is optional, and we
+want to see Weigh both with and without it. If you can, skip it at first: do steps 3 to 6, then
+come back here.
+
+If you are coming back, start with a "before" review. On the same commit, ask `/weigh` to review
+the branch from scratch. In a terminal, add `--fresh` to `weigh review`. A review from scratch
+reads the whole branch again, instead of picking up where the last review stopped.
+
+Then prime. In Claude Code, from inside the repository:
+
+```text
+/weigh:prime
+```
+
+It reads the repository without changing it, then shows you 10 to 25 claims. Each one cites the
+lines it read. Keep only the claims you agree with. It writes nothing until you say yes.
+
+Then see which claims reach your branch:
+
+```bash
+weigh context recall --base main
+```
+
+If you came back, finish with the "after" review: on the same commit, ask for a review from
+scratch again. Priming is now the only difference between the two. Tell us what changed:
+findings that went away, new ones, and whether the claims helped.
+
+A wrong claim is worth reporting. So is a claim it missed.
+
+## 3. Review a real branch
+
+Use Claude Code. You will rule on the findings there too, in the same conversation. On the branch
+you want reviewed:
+
+```text
+/weigh review this branch
+```
+
+It shows a verdict (`APPROVE`, `NEEDS WORK` or `BLOCK`), then numbered findings. A review takes
+a few minutes, sometimes more than ten. Weigh never edits a file or runs a command.
+
+In a terminal, the same review is `weigh review --base main`. `--base` is the branch to compare
+against. Without it, Weigh uses the repository's default branch.
+
+A review stops at $5 by default (`--max-cost`). On a subscription the cost Weigh prints is what
+the run would cost at API prices. You pay nothing extra, but the review uses your plan's limits.
+
+## 4. Rule on the findings
+
+Go through each finding and rule on it, with your reason. In Claude Code, say it in plain words,
+in the same conversation as the review:
+
+```text
+#3 is intentional, we validate at the edge in src/api/dto.ts
+#1 is incorrect, the guard is at src/cart.ts:40
+#2 is out of scope
+```
+
+Claude records each ruling with `weigh answer`, and keeps your reason in your words. It works
+for a review you ran in a terminal too: it reads that review back and tells you which finding
+`#3` is before it records anything.
+
+In a terminal, the same ruling is `weigh answer "#3 is intentional, we validate at the edge
+src/api/dto.ts"`. Quote the message: without quotes, the shell reads `#3` as the start of a
+comment.
+
+There are five rulings:
+
+| Ruling | Use it when |
+|---|---|
+| `incorrect` | Weigh misread the code. Give the reason and a file path. |
+| `intentional` | The code is deliberate. Say how the repository does it. |
+| `wont-fix` | The bug is real, but you will not fix it. |
+| `out-of-scope` | The bug is real, but not part of this change. |
+| `confirmed` | The finding is right. |
+
+**Why this matters.** Rulings are what Weigh learns from. The reason you give for `intentional`
+or `incorrect` becomes a fact about your repository. The next review is told it before it
+starts. It is kept in your words, so write it as a fact about the code. And when a later review
+reports the same finding as new, the second pass can drop it because of your ruling.
+
+Rule on the right findings too. A `confirmed` tells us what Weigh gets right.
+
+[Answering a review](/docs/answering/) has the details.
+
+## 5. Run the review again
+
+Ask for the review again, on the same commit:
+
+```text
+/weigh review this branch again
+```
+
+Without rulings, Weigh would stop here: nothing changed. With an `intentional` or `incorrect`
+ruling since the last review, it reviews the same commit again, in the light of what you said.
+In a terminal, the footer of `weigh review --base main` says so:
+
+```text
+continued  2026-10-19T20-52-32-604Z-c381 · re-reviewed for 2 ruling(s) recorded since
+```
+
+Look for three things:
+
+- A finding your `intentional` or `incorrect` reason answers is marked `answered` and leaves the
+  report.
+- Findings you ruled `wont-fix` or `out-of-scope` are listed under `suppressed`.
+- The verdict can change once your rulings answer the findings behind it.
+
+A `wont-fix` or `out-of-scope` alone does not start a re-review. Those take effect at the next
+review that runs, once there is a new commit.
+
+## 6. Fix the findings and review again
+
+Fix the findings you agree with, commit, and ask for the review again:
+
+```text
+/weigh review this branch again
+```
+
+Commit first. Weigh reviews commits, so it does not see a fix you have not committed.
+
+The review picks up where the last one stopped. It reads only what changed since then, and says
+what happened to each finding it left open:
+
+| Status | Means |
+|---|---|
+| `fixed` | Your change removed it. Weigh cites the lines that did. |
+| `still open` | It is still there. |
+| `superseded` | It is still there, but the code moved. It is reported again as a new finding. |
+| `unverified` | Weigh could not tell. |
+
+Only a `fixed` finding leaves the report. Weigh may also report something new that your fix
+introduced.
+
+Repeat until you are happy with the branch. Then try another one.
+
+## 7. Send feedback
+
+:::caution[To fill in]
+Where to send feedback is not decided yet.
+:::
+
+A good report has:
+
+- **What you ran.** The command, and the review id from its footer.
+- **What it printed.** Copy the part that matters, not the whole review.
+- **What you expected.** One sentence is enough.
+- **Your ruling.** If it is about a finding, rule on it first, and say what you ruled.
+- **Whether you primed.** And whether it was before or after your first review.
+- **Versions.** `weigh --version`, and the plugin version in Claude Code's `/plugin`.
+
+These help us most:
+
+- A finding that was wrong, and why.
+- A real bug Weigh missed. Point at the lines.
+- A re-review that ignored a ruling.
+- A fix Weigh did not see, or a finding it called `fixed` that was not.
+- A claim from priming that was wrong.
+- Anything that was hard to install or to understand.
+
+Leave out secrets. Leave out code you cannot share.
+
+## 8. Export your rulings
+
+We may ask you for your rulings. They are the best measure of how often Weigh is right. This
+writes them to a file. It sends nothing:
+
+```bash
+weigh corrections export --all-repos --out ~/weigh-rulings.json
+```
+
+`--all-repos` takes the rulings from every repository you reviewed. Without it, you get only the
+repository you are in. `--out` writes the file outside your repository, so you do not commit it
+by mistake. To write it again, add `-y` to replace the old file.
+
+The file has one entry per finding: its title, severity, confidence and category, your ruling
+and reason, and the Weigh version and model that ran the review. It leaves out who ruled, branch
+names, the repository path, and your code. Your reasons are copied as you typed them, file paths
+and all, so read the file before you send it.
+
+Send it the same way as your feedback. Add `--include-code` only if we ask for it: it adds each
+finding's file, line, body, evidence and suggestion.
