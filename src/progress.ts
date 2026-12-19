@@ -17,7 +17,7 @@
  * Everything here goes to stderr, so `weigh review --json | jq` keeps working
  * untouched.
  */
-import { Palette } from './render.js';
+import { Palette } from './format/index.js';
 import type { ReviewEvent } from './events.js';
 
 /** How a tool call reads as one line: the verb, then what it was pointed at. */

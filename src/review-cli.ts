@@ -4,7 +4,7 @@
 
 import { loadConfig, type AgentConfig, type Effort, type MemoryBackendName } from './config.js';
 import { ProgressReporter } from './progress.js';
-import { ReviewRenderer, type RunFooter } from './render.js';
+import { ReviewRenderer, type RunFooter } from './format/index.js';
 import { buildContext, renderContext, type ReviewContext, type Since } from './context.js';
 import { collectDiff, isAncestor as isAncestorOf, resolveCommit, workingState, type Diff } from './diff.js';
 import type { FindingSet, Severity } from './findings.js';

@@ -11,8 +11,10 @@
  * evidence is set apart from the claim so a reader can check one against the
  * other without parsing prose.
  */
-import type { Finding, Severity, Suppression, Verdict, VerdictLevel } from './findings.js';
-import type { Outcome, Reconciliation, ReconciledStatus } from './reconcile/index.js';
+import type { Finding, Severity, Suppression, Verdict } from '../findings.js';
+import type { Outcome, Reconciliation, ReconciledStatus } from '../reconcile/index.js';
+import { ellipsise, packSegments, wrap } from './layout.js';
+import { Palette } from './palette.js';
 
 /** How a status reads on the page. `open` is a sentence, not a state name. */
 const RECONCILED_LABEL: Record<ReconciledStatus, string> = {
@@ -29,129 +31,6 @@ const LOW_COVERAGE = 0.5;
 /** Widest line we will produce, regardless of how wide the terminal is. */
 const MAX_WIDTH = 96;
 const MIN_WIDTH = 48;
-
-/**
- * ANSI styling, or nothing at all.
- *
- * Every method is a no-op on a plain palette, so callers never branch on
- * whether colour is in play — the decision is made once, here.
- */
-export class Palette {
-  private constructor(private readonly _enabled: boolean) {}
-
-  /**
-   * Colour when a human is watching and has not asked us not to.
-   *
-   * NO_COLOR is honoured whatever its value, per the convention; FORCE_COLOR
-   * wins over a non-TTY so `weigh review | less -R` still has colour when
-   * asked for.
-   */
-  static for(stream: { isTTY?: boolean }, env: NodeJS.ProcessEnv = process.env): Palette {
-    if (env.NO_COLOR !== undefined) return new Palette(false);
-    if (env.FORCE_COLOR !== undefined && env.FORCE_COLOR !== '0') return new Palette(true);
-    return new Palette(Boolean(stream.isTTY));
-  }
-
-  static plain(): Palette {
-    return new Palette(false);
-  }
-
-  private _wrap(code: string, text: string): string {
-    return this._enabled ? `\u001b[${code}m${text}\u001b[0m` : text;
-  }
-
-  bold(text: string): string {
-    return this._wrap('1', text);
-  }
-
-  dim(text: string): string {
-    return this._wrap('2', text);
-  }
-
-  path(text: string): string {
-    return this._wrap('36', text);
-  }
-
-  good(text: string): string {
-    return this._wrap('32', text);
-  }
-
-  /** The recommendation, in the colour of what it recommends. */
-  verdict(level: VerdictLevel, text: string): string {
-    const code: Record<VerdictLevel, string> = { block: '1;31', needs_work: '1;33', approve: '1;32' };
-    return this._wrap(code[level], text);
-  }
-
-  /** Consequence, not decoration: the colour is the severity. */
-  severity(severity: Severity, text: string): string {
-    const code: Record<Severity, string> = {
-      critical: '1;31',
-      high: '31',
-      medium: '33',
-      low: '34',
-      nit: '2',
-    };
-    return this._wrap(code[severity], text);
-  }
-}
-
-/**
- * Greedy pack of pre-formed segments.
- *
- * A footer row is several facts joined by a separator, not prose. Folding it
- * on spaces puts the break inside "2,171 out"; folding it on the separator
- * keeps each fact whole.
- */
-export function packSegments(segments: readonly string[], width: number, separator = ' · '): string[] {
-  // A continued line ends with the separator, so it has to leave room for one
-  // — the width was checked before that was appended, which put the line one
-  // or two columns over whenever the break landed exactly on the boundary.
-  // Only the last line, which is never continued, may use the full width.
-  const trailing = separator.trimEnd();
-  const lines: string[] = [];
-  let line = '';
-
-  segments.forEach((segment, i) => {
-    const candidate = line === '' ? segment : line + separator + segment;
-    const budget = i === segments.length - 1 ? width : width - trailing.length;
-    if (line !== '' && candidate.length > budget) {
-      lines.push(line + trailing);
-      line = segment;
-    } else line = candidate;
-  });
-
-  if (line) lines.push(line);
-  return lines;
-}
-
-/** Greedy wrap. Words longer than the width are left alone rather than cut. */
-export function wrap(text: string, width: number): string[] {
-  const lines: string[] = [];
-  for (const paragraph of text.split(/\n{2,}/)) {
-    const words = paragraph.split(/\s+/).filter(Boolean);
-    if (words.length === 0) continue;
-    let line = '';
-    for (const word of words) {
-      if (line === '') line = word;
-      else if (line.length + 1 + word.length <= width) line += ` ${word}`;
-      else {
-        lines.push(line);
-        line = word;
-      }
-    }
-    if (line) lines.push(line);
-    lines.push('');
-  }
-  if (lines[lines.length - 1] === '') lines.pop();
-  return lines;
-}
-
-/** Trims to fit, keeping the end — the tail of a path is what identifies it. */
-export function ellipsise(text: string, width: number, keep: 'head' | 'tail' = 'head'): string {
-  if (text.length <= width) return text;
-  if (width <= 1) return '…';
-  return keep === 'head' ? text.slice(0, width - 1) + '…' : '…' + text.slice(text.length - width + 1);
-}
 
 export interface RunFooter {
   coverage: string;

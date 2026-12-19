@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 import { Finding, FindingSet, StaticFiles, Suppression, Verdict, type ReportedFinding } from '../src/findings.js';
 import { Outcome, Reconciliation } from '../src/reconcile/index.js';
-import { Palette, ReviewRenderer, ellipsise, packSegments, wrap, type RunFooter } from '../src/render.js';
+import { Palette, ReviewRenderer, ellipsise, packSegments, wrap, type RunFooter } from '../src/format/index.js';
 
 const PATH = 'src/total.ts';
 const FILE = ['export function total(items: Item[]): number {', '  let sum = 0;', '  return sum;', '}'].join('\n');

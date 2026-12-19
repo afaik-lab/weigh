@@ -18,7 +18,11 @@ src/
   usage.ts        what a run spent, and how two calls become one account
   events.ts       what a run tells its watcher while it runs
   review-cli.ts   `weigh review`
-  render.ts       how a finished review reads on a terminal
+  format/         how a finished review reads
+    palette.ts    terminal colour, or none
+    review-renderer.ts  the terminal report
+    layout.ts     wrapping and trimming plain text to a width
+    index.ts      what the rest of weigh imports
   progress.ts     what the run is doing, while it does it, on stderr
   stdout.ts       writes that survive a pipe
   paths.ts        where config, credentials, sessions, reviews and cache live
