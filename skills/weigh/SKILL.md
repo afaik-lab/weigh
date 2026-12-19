@@ -164,12 +164,13 @@ switch labels to get past it.
 - **What is in force:** `weigh corrections list --json` lists the rulings that apply to this
   branch. `--all` shows every ruling ever made, including replaced ones.
 - **Sharing rulings:** when the user asks to export or share their rulings, run
-  `weigh corrections export --json`. It writes `weigh-rulings.json` in the working directory
-  and sends nothing. Add `--all-repos` for every repository they have ruled in,
-  `--out <file>` for another path, and `--include-code` only if they ask for the code. If the
-  file exists the command refuses, since they may have edited it: never pass `-y`, offer
-  `--out <file>` with another name instead. Tell them the path, how many rulings it holds (`count`), and any `notes`. Never send, upload
-  or attach the file yourself: they read it first and send it if they choose.
+  `weigh corrections export --out ~/weigh-rulings.json --json`. It sends nothing. The path is
+  outside the repository, so the file is not committed by mistake; use another one if they
+  name it. Add `--all-repos` for every repository they have ruled in, and `--include-code`
+  only if they ask for the code. If the file exists the command refuses, since they may have
+  edited it: never pass `-y`, and offer `--out <file>` with another name instead. Tell them
+  the path, how many rulings it holds (`count`), and any `notes`. Never send, upload or
+  attach the file yourself: they read it first and send it if they choose.
 - **Run it again:** the next `weigh review` on the same branch continues from the last one.
   It reviews only what changed since, carries open findings forward, and applies the
   rulings. With no new commits but an `intentional` or `incorrect` ruling on one of its

@@ -13,7 +13,7 @@ head:
 
 Thank you for testing Weigh. This page takes you from nothing to feedback we can use.
 
-You need Weigh 0.7 or later. Older versions miss step 5.
+You need Weigh 0.7 or later. Older versions miss steps 5 and 8.
 
 ## Before you start
 
@@ -235,16 +235,27 @@ Leave out secrets. Leave out code you cannot share.
 
 ## 8. Export your rulings
 
-We may ask you for your rulings. They are the best measure of how often Weigh is right. This
-writes them to a file. It sends nothing:
+We may ask you for your rulings. They are the best measure of how often Weigh is right. In
+Claude Code, ask:
+
+```text
+/weigh export my rulings from every repository
+```
+
+In a terminal, the same export is:
 
 ```bash
 weigh corrections export --all-repos --out ~/weigh-rulings.json
 ```
 
-`--all-repos` takes the rulings from every repository you reviewed. Without it, you get only the
+Either way it writes a file and sends nothing.
+
+`--all-repos` takes the rulings from every repository you ruled in. Without it, you get only the
 repository you are in. `--out` writes the file outside your repository, so you do not commit it
 by mistake. To write it again, add `-y` to replace the old file.
+
+If a review was deleted, the file is still written. Weigh warns which reviews it could not read,
+and their entries have no confidence.
 
 The file has one entry per finding: its title, severity, confidence and category, your ruling
 and reason, and the Weigh version and model that ran the review. It leaves out who ruled, branch
