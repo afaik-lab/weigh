@@ -12,9 +12,11 @@
  * other without parsing prose.
  */
 import type { Finding, Severity, Suppression, Verdict } from '../findings.js';
-import type { Outcome, Reconciliation, ReconciledStatus } from '../reconcile/index.js';
+import type { ReconciledStatus } from '../reconcile/index.js';
 import { ellipsise, packSegments, wrap } from './layout.js';
 import { Palette } from './palette.js';
+import type { ReconciledLine, ReconciledView } from './reconciled-view.js';
+import type { ReviewView } from './review-view.js';
 
 /** How a status reads on the page. `open` is a sentence, not a state name. */
 const RECONCILED_LABEL: Record<ReconciledStatus, string> = {
@@ -37,17 +39,18 @@ export interface RunFooter {
   /** Changed files opened, over changed files. Qualifies the recommendation. */
   coverageRatio: number;
   model: string;
-  channel: string;
+  /** How the findings arrived. Absent on a record that did not say. */
+  channel?: string;
   /** Reasoning depth the run was given. */
   effort?: string;
   /** Why the run stopped early, when it did. */
   stopped?: string;
   /** Times the run was sent back for reading too little. Absent means none. */
   nudges?: number;
-  /** Findings the confidence floor withheld, when it withheld any. */
-  withheld?: { count: number; floor: number };
-  /** New findings a re-review held back, when it held any. */
-  heldBack?: { count: number; floor: number };
+  /** Findings the confidence floor withheld, when it withheld any. The floor is absent on an older record. */
+  withheld?: { count: number; floor?: number };
+  /** New findings a re-review held back, when it held any. The floor is absent on an older record. */
+  heldBack?: { count: number; floor?: number };
   /** What a refute pass did, when one ran. Absent means none did. */
   refuted?: {
     dropped: number;
@@ -113,21 +116,10 @@ export class ReviewRenderer {
     return new ReviewRenderer(Palette.for(stream), stream.columns);
   }
 
-  review(
-    summary: string,
-    groups: Map<Severity, Finding[]>,
-    verdict: Verdict,
-    footer: RunFooter,
-    /** What a refute pass took out, listed after what survived it. */
-    suppressed: readonly Suppression[] = [],
-    /** This review against the last one, when there was a last one. */
-    reconciled?: Reconciliation,
-  ): string {
-    // Numbered once, here, so the index and the detail below cannot disagree
-    // about which finding is #3.
-    const numbered: Array<[number, Finding]> = [];
-    for (const findings of groups.values()) for (const finding of findings) numbered.push([numbered.length + 1, finding]);
-
+  review(view: ReviewView): string {
+    // Numbered once, by the view, so the index and the detail below cannot
+    // disagree about which finding is #3.
+    const { summary, groups, verdict, footer, suppressed, reconciled, numbered } = view;
     const out: string[] = [this._banner(verdict, numbered.length, groups, footer), ''];
 
     if (summary.trim()) {
@@ -159,14 +151,13 @@ export class ReviewRenderer {
       for (const [severity, findings] of groups) {
         out.push(this._severityHeading(severity, findings.length), '');
         for (const finding of findings) {
-          const n = numbered.find(([, f]) => f === finding)![0];
-          out.push(...this._finding(finding, n), '');
+          out.push(...this._finding(finding, view.numberOf(finding)), '');
         }
       }
     }
 
     if (suppressed.length) out.push(...this._suppressed(suppressed), '');
-    if (reconciled) out.push(...this._reconciled(reconciled, numbered), '');
+    if (reconciled) out.push(...this._reconciled(reconciled), '');
 
     out.push(...this._footer(footer, verdict));
     return out.join('\n') + '\n';
@@ -224,11 +215,11 @@ export class ReviewRenderer {
    * the index uses, so "still open → #2" and "#2" below cannot disagree about
    * which finding they mean.
    */
-  private _reconciled(reconciled: Reconciliation, numbered: ReadonlyArray<[number, Finding]>): string[] {
+  private _reconciled(reconciled: ReconciledView): string[] {
     const indent = '  ';
     const label = Math.max(...Object.values(RECONCILED_LABEL).map((l) => l.length));
     const gutter = indent.length + label + 2;
-    const outcomes = reconciled.ordered();
+    const outcomes = reconciled.lines;
     const lines = [this._heading('since the last review', reconciled.describe()), ''];
 
     // The last review reported nothing, so there is nothing to have become of
@@ -236,7 +227,7 @@ export class ReviewRenderer {
     // itself is worth a line: a clean review before this one is context for
     // whatever is above.
     if (outcomes.length === 0) {
-      const said = reconciled.fresh.length
+      const said = reconciled.fresh
         ? 'The last review reported no findings, so every finding above is new.'
         : 'The last review reported no findings.';
       for (const line of wrap(said, this._width - indent.length)) {
@@ -249,14 +240,13 @@ export class ReviewRenderer {
     // fixed column pads a short path out to 34 and charges the title for it.
     const locationWidth = Math.min(
       34,
-      Math.max(...outcomes.map((o) => `${o.finding.path}:${o.finding.line}`.length)),
+      Math.max(...outcomes.map((o) => `${o.path}:${o.line}`.length)),
     );
 
     for (const outcome of outcomes) {
-      const { finding } = outcome;
-      const pointer = this._pointer(outcome, numbered);
-      const where = ellipsise(`${finding.path}:${finding.line}`, locationWidth, 'tail');
-      const title = ellipsise(finding.title, Math.max(8, this._width - gutter - locationWidth - 2 - pointer.length));
+      const pointer = outcome.pointer ? `  → #${outcome.pointer}` : '';
+      const where = ellipsise(`${outcome.path}:${outcome.line}`, locationWidth, 'tail');
+      const title = ellipsise(outcome.title, Math.max(8, this._width - gutter - locationWidth - 2 - pointer.length));
       lines.push(
         indent +
           this._status(outcome, RECONCILED_LABEL[outcome.status].padEnd(label)) +
@@ -273,14 +263,6 @@ export class ReviewRenderer {
     return lines;
   }
 
-  /** `  → #2`, when this run reported the same problem and numbered it. */
-  private _pointer(outcome: Outcome, numbered: ReadonlyArray<[number, Finding]>): string {
-    const restated = outcome.restatedAs;
-    if (!restated) return '';
-    const entry = numbered.find(([, f]) => f.id === restated.id);
-    return entry ? `  → #${entry[0]}` : '';
-  }
-
   /**
    * A status, coloured by what it means for the reader.
    *
@@ -288,19 +270,21 @@ export class ReviewRenderer {
    * the finding's own severity, because that is what it costs to leave. An
    * `unverified` is dim: it is the absence of an answer, and colouring it would
    * give it a weight it has not earned. An `answered` is dim too: it is out of
-   * the report, but nothing was fixed, so it is not good news either.
+   * the report, but nothing was fixed, so it is not good news either. A line
+   * from an older record with no severity is dim rather than painted a guess.
    */
-  private _status(outcome: Outcome, text: string): string {
+  private _status(outcome: ReconciledLine, text: string): string {
     if (outcome.status === 'fixed') return this._palette.good(text);
     if (outcome.status === 'unverified' || outcome.status === 'answered') return this._palette.dim(text);
-    return this._palette.severity(outcome.finding.severity, text);
+    if (!outcome.severity) return this._palette.dim(text);
+    return this._palette.severity(outcome.severity, text);
   }
 
   /** `BLOCK · 1 high, 2 medium` — the recommendation, and what it rests on. */
   private _banner(
     verdict: Verdict,
     total: number,
-    groups: Map<Severity, Finding[]>,
+    groups: ReadonlyMap<Severity, Finding[]>,
     footer: RunFooter,
   ): string {
     const counts = [...groups].map(([severity, findings]) => `${findings.length} ${severity}`).join(', ');
@@ -459,7 +443,8 @@ export class ReviewRenderer {
   private _withheld(withheld: RunFooter['withheld']): string {
     if (!withheld?.count) return '';
     const findings = `${withheld.count} finding${withheld.count === 1 ? '' : 's'}`;
-    return `${findings} below the ${withheld.floor.toFixed(2)} confidence floor · listed above`;
+    const floor = withheld.floor === undefined ? 'the' : `the ${withheld.floor.toFixed(2)}`;
+    return `${findings} below ${floor} confidence floor · listed above`;
   }
 
   /**
@@ -474,7 +459,8 @@ export class ReviewRenderer {
     const findings = `${held.count} new finding${held.count === 1 ? '' : 's'}`;
     // Short enough to stay on one line: the row label already says what held
     // them back, and the `continued` row says the run was a re-review.
-    return `${findings} · low, nit, or below ${held.floor.toFixed(2)} · listed above`;
+    const floor = held.floor === undefined ? 'the floor' : held.floor.toFixed(2);
+    return `${findings} · low, nit, or below ${floor} · listed above`;
   }
 
   private _refuted(refuted: RunFooter['refuted']): string {
@@ -496,6 +482,19 @@ export class ReviewRenderer {
     if (refuted.stopped) return [refuted.stopped, 'nothing dropped'].join(' · ');
     if (refuted.dropped === 0) return [`a second pass kept all ${total}`, ...carried].join(' · ');
     return [`a second pass dropped ${refuted.dropped} of ${total}`, 'listed above', ...carried].join(' · ');
+  }
+
+  /** How the findings arrived, or nothing when the record did not say. */
+  private _reported(f: RunFooter): string {
+    if (!f.channel) return '';
+    let via = 'recovered prose';
+    if (f.channel === 'structured') via = 'the review schema';
+    else if (f.channel === 'none') via = 'nothing — the run stopped before it reported';
+    // A run that was sent back and still came up short read what it read
+    // under protest. That is worth knowing before trusting the verdict.
+    if (!f.nudges) return `via ${via}`;
+    const times = f.nudges === 1 ? 'once' : `${f.nudges} times`;
+    return `via ${via} · sent back ${times} for coverage`;
   }
 
   private _footer(f: RunFooter, verdict: Verdict): string[] {
@@ -534,20 +533,7 @@ export class ReviewRenderer {
       ['withheld', this._withheld(f.withheld)],
       ['held back', this._heldBack(f.heldBack)],
       ['refuted', this._refuted(f.refuted)],
-      [
-        'reported',
-        `via ${
-          f.channel === 'structured'
-            ? 'the review schema'
-            : f.channel === 'none'
-              ? 'nothing — the run stopped before it reported'
-              : 'recovered prose'
-        }${
-          // A run that was sent back and still came up short read what it read
-          // under protest. That is worth knowing before trusting the verdict.
-          f.nudges ? ` · sent back ${f.nudges === 1 ? 'once' : `${f.nudges} times`} for coverage` : ''
-        }`,
-      ],
+      ['reported', this._reported(f)],
       ['reviewed', `${f.base} ${f.baseSha.slice(0, 8)} → ${f.head}`],
       ['continued', f.continued ?? ''],
       // Last, and a whole path: it is the one line here meant to be copied

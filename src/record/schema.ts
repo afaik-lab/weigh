@@ -77,12 +77,24 @@ const stoppedSchema = z.object({
 });
 
 /**
+ * What a refute pass did. Typed loosely for the reason `run` is: it was stored
+ * untyped, and older records have to keep loading.
+ */
+const refutedSchema = z.looseObject({
+  dropped: z.number().optional(),
+  kept: z.number().optional(),
+  /** Findings carried from the last review, which the pass was not shown. */
+  carried: z.number().optional(),
+  stopped: stoppedSchema.optional(),
+});
+
+/**
  * What a stored review has to contain to be one.
  *
- * Validated on the way in. The verdict and what a refute pass did are checked
- * for being objects and otherwise passed through: see `StoredReview.toJSON`.
- * The verdict is checked when it is read, by `Verdict.fromJSON`, so a record
- * with a damaged one still loads as a baseline.
+ * Validated on the way in. The verdict is checked for being an object and
+ * otherwise passed through: see `StoredReview.toJSON`. It is checked when it is
+ * read, by `Verdict.fromJSON`, so a record with a damaged one still loads as a
+ * baseline.
  */
 export const reviewRecordSchema = z.object({
   version: z.literal(RECORD_VERSION),
@@ -121,7 +133,7 @@ export const reviewRecordSchema = z.object({
     sinceLastReview: z.boolean().optional(),
   }),
   run: runSchema,
-  refuted: z.record(z.string(), z.unknown()).optional(),
+  refuted: refutedSchema.optional(),
   /** This review set against the one before it. Absent when there was none. */
   reconciled: reconciledSchema.optional(),
 });

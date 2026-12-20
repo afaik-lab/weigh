@@ -6,6 +6,9 @@ import { readFileSync } from 'fs';
 import { CodeAnchor, Finding, Suppression, Verdict } from '../findings.js';
 import { RECORD_VERSION, reviewRecordSchema, type ReviewRecordJson } from './schema.js';
 
+/** The path of a review parsed from text rather than read from a file. */
+const IN_MEMORY = '<memory>';
+
 /** A review read back from disk. */
 export class StoredReview {
   private constructor(
@@ -15,7 +18,7 @@ export class StoredReview {
     private readonly _data: ReviewRecordJson,
   ) {}
 
-  static parse(text: string, path = '<memory>'): StoredReview {
+  static parse(text: string, path = IN_MEMORY): StoredReview {
     let raw: unknown;
     try {
       raw = JSON.parse(text);
@@ -42,6 +45,12 @@ export class StoredReview {
     return StoredReview.parse(readFileSync(path, 'utf-8'), path);
   }
 
+  /** The file it was read from, or undefined when it was parsed from text. */
+  get file(): string | undefined {
+    if (this.path === IN_MEMORY) return undefined;
+    return this.path;
+  }
+
   get id(): string {
     return this._data.id;
   }
@@ -66,6 +75,16 @@ export class StoredReview {
   /** How the run went: model, effort, spend. Passed through as stored. */
   get run(): ReviewRecordJson['run'] {
     return this._data.run;
+  }
+
+  /** What a refute pass did, when one ran. */
+  get refuted(): ReviewRecordJson['refuted'] {
+    return this._data.refuted;
+  }
+
+  /** This review against the one before it, when there was one. */
+  get reconciled(): ReviewRecordJson['reconciled'] {
+    return this._data.reconciled;
   }
 
   /** Why the run stopped early, when it did. A record of an unfinished review. */

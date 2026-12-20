@@ -89,8 +89,17 @@ export type { ReviewResult, ReviewRunOptions } from './reviewer.js';
 export type { ReviewEvent } from './events.js';
 export type { ReviewOptions } from './review-cli.js';
 export { writeOut } from './stdout.js';
-export { Palette, ReviewRenderer, wrap, packSegments, ellipsise } from './format/index.js';
-export type { RunFooter } from './format/index.js';
+export {
+  Palette,
+  ReconciledView,
+  ReviewRenderer,
+  ReviewView,
+  TextFormat,
+  wrap,
+  packSegments,
+  ellipsise,
+} from './format/index.js';
+export type { ReconciledLine, ReviewFormat, RunFooter } from './format/index.js';
 export { ProgressReporter } from './progress.js';
 export type { ProgressOptions } from './progress.js';
 export { collectDiff, defaultBase, workingState } from './diff.js';

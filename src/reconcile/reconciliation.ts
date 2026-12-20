@@ -69,6 +69,19 @@ export class Reconciliation {
 
   /** `1 still open · 2 fixed · 1 new`, leaving out whatever is zero. */
   describe(): string {
+    return Reconciliation.summarise(
+      this._outcomes.map((o) => o.status),
+      this._fresh.length,
+    );
+  }
+
+  /**
+   * The same line, from the statuses alone.
+   *
+   * Static so a reconciliation read back from a record says it the same way,
+   * without the findings a live one holds.
+   */
+  static summarise(statuses: readonly ReconciledStatus[], fresh: number): string {
     const labels: Record<ReconciledStatus, string> = {
       open: 'still open',
       superseded: 'superseded',
@@ -76,8 +89,9 @@ export class Reconciliation {
       fixed: 'fixed',
       answered: 'answered',
     };
-    const parts = RECONCILED.filter((s) => this.count(s) > 0).map((s) => `${this.count(s)} ${labels[s]}`);
-    if (this._fresh.length) parts.push(`${this._fresh.length} new`);
+    const count = (status: ReconciledStatus) => statuses.filter((s) => s === status).length;
+    const parts = RECONCILED.filter((s) => count(s) > 0).map((s) => `${count(s)} ${labels[s]}`);
+    if (fresh) parts.push(`${fresh} new`);
     return parts.join(' · ');
   }
 
