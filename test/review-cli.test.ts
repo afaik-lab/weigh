@@ -493,3 +493,71 @@ describe('the refute flags', () => {
     expect(JSON.parse(proc.stdout).message).toMatch(/contradict/);
   }, 20_000);
 });
+
+describe('the format a review is printed in', () => {
+  // No model: the review hands back one finding, and nothing is refuted.
+  function stubbed() {
+    const findings = new FindingSet([hardCoded()]);
+    return spyOn(Reviewer.prototype, 'review').mockResolvedValue({
+      findings,
+      summary: 'One problem.',
+      verdict: Verdict.from('needs_work', findings),
+      coverage: new CoverageLedger(['total.ts']),
+      nudges: 0,
+      usage: Spend.none(),
+      durationMs: 1,
+      model: 'claude-sonnet-5',
+      effort: 'high',
+      channel: 'structured',
+    });
+  }
+
+  async function printed(over: Partial<ReviewOptions>): Promise<string> {
+    const previous = process.env.WEIGH_REFUTE;
+    delete process.env.WEIGH_REFUTE;
+    const reviewer = stubbed();
+    try {
+      await review(repo(), over);
+      return written.join('');
+    } finally {
+      reviewer.mockRestore();
+      if (previous !== undefined) process.env.WEIGH_REFUTE = previous;
+    }
+  }
+
+  test('is text by default', async () => {
+    const out = await printed({});
+    expect(out).toContain('BLOCK');
+    expect(out).not.toContain('**BLOCK**');
+  });
+
+  test('markdown is the same report for a page', async () => {
+    const out = await printed({ format: 'markdown' });
+    expect(out.split('\n')[0]).toMatch(/^### 🔴 Block · 1 finding · /);
+    expect(out).toContain('**Total is hard-coded**');
+  });
+
+  test('--format json prints the stored record, as --json does', async () => {
+    const long = JSON.parse(await printed({ format: 'json' }));
+    written.length = 0;
+    const short = JSON.parse(await printed({ json: true }));
+    expect(long.findings[0].title).toBe('Total is hard-coded');
+    expect(Object.keys(long)).toEqual(Object.keys(short));
+  });
+
+  test('--quiet prints nothing, whatever the format', async () => {
+    expect(await printed({ format: 'markdown', quiet: true })).toBe('');
+  });
+
+  test('a bad flag is refused before the review runs', async () => {
+    const reviewer = stubbed();
+    try {
+      // Refused as the command is built, before it can start anything.
+      expect(() => review(repo(), { json: true, format: 'markdown' })).toThrow('Pass one of them.');
+      expect(() => review(repo(), { format: 'pdf' })).toThrow('Unknown format "pdf"');
+      expect(reviewer).not.toHaveBeenCalled();
+    } finally {
+      reviewer.mockRestore();
+    }
+  });
+});

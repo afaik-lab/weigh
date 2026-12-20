@@ -51,7 +51,7 @@ describe('what became of one finding', () => {
     expect(new Outcome(finding(), 'unverified', 'this run never opened it').stands).toBe(false);
   });
 
-  test('the stored shape carries the fingerprint, the reason and where it was', () => {
+  test('the stored shape carries the fingerprint, the reason, where it was and how bad', () => {
     const json = new Outcome(finding(), 'fixed', 'the hunk at line 3 replaced it').toJSON();
     expect(json).toEqual({
       id: finding().id,
@@ -60,6 +60,7 @@ describe('what became of one finding', () => {
       path: PATH,
       line: 3,
       title: 'parseInt() truncates decimal prices',
+      severity: finding().severity,
     });
   });
 

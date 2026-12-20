@@ -76,7 +76,7 @@ export type { ReviewContext, ContextFile, ContextInput } from './context.js';
 export { ReviewCommand, runReviewCommand } from './review-cli.js';
 export { Reviewer, CoverageLedger, ReviewOutputParser } from './reviewer.js';
 export { RECORD_VERSION, ReviewRecord, ReviewStore, StoredReview, reviewRecordSchema } from './record/index.js';
-export type { ReviewRecordJson } from './record/index.js';
+export type { ReviewRecordJson, RunNotes } from './record/index.js';
 export { RECONCILED, Outcome, Reconciliation, outcomeSchema, reconciledSchema } from './reconcile/index.js';
 export type { OutcomeJson, ReconciledJson, ReconciledStatus } from './reconcile/index.js';
 export { RefuteBrief, RefuteOutcome, Refuter, RulingSet } from './refute.js';
@@ -89,8 +89,35 @@ export type { ReviewResult, ReviewRunOptions } from './reviewer.js';
 export type { ReviewEvent } from './events.js';
 export type { ReviewOptions } from './review-cli.js';
 export { writeOut } from './stdout.js';
-export { Palette, ReviewRenderer, wrap, packSegments, ellipsise } from './render.js';
-export type { RunFooter } from './render.js';
+export {
+  FORMAT_NAMES,
+  FooterRows,
+  Formats,
+  JsonFormat,
+  MarkdownFormat,
+  MarkdownText,
+  Palette,
+  PlainLocator,
+  ReconciledView,
+  ReviewRenderer,
+  ReviewView,
+  RunDetails,
+  TextFormat,
+  wrap,
+  packSegments,
+  ellipsise,
+} from './format/index.js';
+export type {
+  CoverageFiles,
+  FormatName,
+  Locator,
+  MarkdownSection,
+  MarkdownSectionKind,
+  ReconciledLine,
+  ReviewFormat,
+  RunDetailRow,
+  RunFooter,
+} from './format/index.js';
 export { ProgressReporter } from './progress.js';
 export type { ProgressOptions } from './progress.js';
 export { collectDiff, defaultBase, workingState } from './diff.js';

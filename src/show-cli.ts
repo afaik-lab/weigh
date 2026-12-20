@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { Formats, type ReviewFormat } from './format/index.js';
 import { ReviewStore, type StoredReview } from './record/index.js';
 import { writeOut } from './stdout.js';
 import { resolveTarget } from './target.js';
@@ -10,36 +11,39 @@ export interface ShowOptions {
   /** An id or a path. Default: the last review of this branch. */
   review?: string;
   repo?: string;
+  /** The same as `format: 'json'`. */
   json: boolean;
+  /** `text`, `markdown` or `json`. Default: text. */
+  format?: string;
 }
 
 /**
- * `weigh show <review> --json` — a stored review, read back.
+ * `weigh show <review>` — a stored review, printed again.
  *
  * Until this, a review could be read only by the run that wrote it: `answer
  * --review <id>` could target one and nothing could print one. So anything
  * driving Weigh from outside had to run a review to see one, and running a
  * review renumbers the findings under the person who is reading them.
  *
- * It prints the record exactly as stored, which is the shape `review --json`
- * printed when the run ended. One shape, so a reader written against either
- * reads both.
- *
- * JSON only, for now. Text is a presentation of the record, and the formatter
- * that draws one from a stored review is owed to the PR comment, the format
- * that decides its interface. Without `--json` this refuses rather than
- * improvising a text form, so adding the real one later changes nobody's
- * output.
+ * Every format is drawn from the record, the same way `weigh review` draws its
+ * own report. So `--format text` prints what the run printed, and `--json`
+ * prints the record exactly as stored, which is what `review --json` printed.
  */
 export class ShowCommand {
   constructor(private readonly _options: ShowOptions) {}
 
   async run(): Promise<number> {
-    if (!this._options.json) {
-      throw new Error('weigh show prints a stored review as JSON, and has no text form yet. Pass --json.');
-    }
-    await writeOut(JSON.stringify(this._review().toJSON()) + '\n');
+    // Settled before the review is looked up, so a bad flag is refused
+    // whether or not there is anything to show.
+    const format = this._format();
+    await writeOut(format.render(this._review()));
     return 0;
+  }
+
+  /** The format asked for, by the rule every command that prints a review shares. */
+  private _format(): ReviewFormat {
+    const { json, format } = this._options;
+    return Formats.named(Formats.resolve(json, format), process.stdout);
   }
 
   /**

@@ -22,5 +22,6 @@
 export { RECORD_VERSION, reviewRecordSchema } from './schema.js';
 export type { ReviewRecordJson } from './schema.js';
 export { ReviewRecord } from './review-record.js';
+export type { RunNotes } from './review-record.js';
 export { StoredReview } from './stored-review.js';
 export { ReviewStore } from './store.js';

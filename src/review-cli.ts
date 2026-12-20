@@ -4,7 +4,7 @@
 
 import { loadConfig, type AgentConfig, type Effort, type MemoryBackendName } from './config.js';
 import { ProgressReporter } from './progress.js';
-import { ReviewRenderer, type RunFooter } from './render.js';
+import { Formats, type FormatName } from './format/index.js';
 import { buildContext, renderContext, type ReviewContext, type Since } from './context.js';
 import { collectDiff, isAncestor as isAncestorOf, resolveCommit, workingState, type Diff } from './diff.js';
 import type { FindingSet, Severity } from './findings.js';
@@ -12,8 +12,8 @@ import { CorrectionSet, Corrections } from './corrections/index.js';
 import { Knowledge, Recall, type Recalled } from './knowledge/index.js';
 import { createMemoryStore } from './memory/index.js';
 import { readProfile } from './profile.js';
-import { ReviewRecord, ReviewStore } from './record/index.js';
-import { Continuation, type Reconciliation } from './reconcile/index.js';
+import { ReviewRecord, ReviewStore, StoredReview } from './record/index.js';
+import { Continuation } from './reconcile/index.js';
 import { Reviewer, type ReviewResult } from './reviewer.js';
 import { Refuter } from './refute.js';
 import { Spend } from './usage.js';
@@ -30,7 +30,15 @@ export interface ReviewOptions {
   head?: string;
   uncommitted?: boolean;
   dryRun: boolean;
+  /** The same as `format: 'json'`. */
   json: boolean;
+  /**
+   * How the report is printed: `text`, `markdown` or `json`. Default: text.
+   *
+   * Markdown is for the report alone. A dry run and the line saying nothing
+   * changed since the last review are text unless JSON is asked for.
+   */
+  format?: string;
   model?: string;
   maxSteps?: number;
   maxCost?: number;
@@ -124,7 +132,12 @@ interface Prepared {
  * it, the same bundle goes to the reviewer.
  */
 export class ReviewCommand {
-  constructor(private readonly _options: ReviewOptions) {}
+  /** How the review is printed. Settled here, so a bad flag is refused before anything is spent. */
+  private readonly _format: FormatName;
+
+  constructor(private readonly _options: ReviewOptions) {
+    this._format = Formats.resolve(_options.json, _options.format);
+  }
 
   async run(): Promise<number> {
     const prepared = this._prepare();
@@ -314,7 +327,7 @@ export class ReviewCommand {
   ): Promise<number> {
     if (this._options.quiet) return 0;
     const { answerable, silenced } = pending;
-    if (this._options.json) {
+    if (this._format === 'json') {
       const unchanged = {
         review: since.review,
         headSha: since.sha,
@@ -399,7 +412,7 @@ export class ReviewCommand {
     // text nor its size, and the size is most of what a dry run is for.
     const carried = continuation?.rulesOn ? { continuation, brief: continuation.render(context) } : undefined;
 
-    if (this._options.json) {
+    if (this._format === 'json') {
       await writeOut(
         JSON.stringify({
           ...context,
@@ -535,7 +548,12 @@ export class ReviewCommand {
     // Written before anything is printed, and in every output mode. The record
     // is not a presentation of the review — it is the review, and `--quiet`
     // asks for no output rather than for no run.
-    const record = new ReviewRecord(runId, context, result);
+    const record = new ReviewRecord(runId, context, result, new Date(), {
+      confidenceFloor: config.confidenceFloor,
+      rereviewConfidenceFloor: config.rereviewConfidenceFloor,
+      ...(recalled && !recalled.isEmpty && { recalled: recalled.describe() }),
+      ...(continuation?.isReReview && { rulings: continuation.rulings.length }),
+    });
     const saved = this._save(record, config);
 
     // A review that stopped on its ceilings is not a review that passed. It
@@ -547,11 +565,7 @@ export class ReviewCommand {
     // `--quiet` documents itself as no output and an exit code; the review
     // still runs, so a caller using it as a gate gets the same answer.
     if (this._options.quiet) return code;
-    if (this._options.json) {
-      await writeOut(JSON.stringify(record.toJSON()) + '\n');
-      return code;
-    }
-    await writeOut(this._render(context, result, recalled, continuation, saved));
+    await writeOut(this._render(record, saved));
     return code;
   }
 
@@ -800,68 +814,18 @@ export class ReviewCommand {
     };
   }
 
-  /** The footer's account of the review this run continued. */
-  private _continued(reconciled: Reconciliation, continuation: Continuation | undefined): string {
-    // The same commit, so "shown changes since" would name the commit it
-    // was already at. What it was shown instead is the rulings.
-    if (continuation?.isReReview) {
-      return `${reconciled.against} · re-reviewed for ${continuation.rulings.length} ruling(s) recorded since`;
-    }
-    if (reconciled.since) return `${reconciled.against} · shown changes since ${reconciled.since.slice(0, 8)}`;
-    return reconciled.against;
-  }
-
-  /** Layout lives in ReviewRenderer; this only supplies the facts. */
-  private _render(
-    context: ReviewContext,
-    result: ReviewResult,
-    recalled: Recalled | undefined,
-    continuation: Continuation | undefined,
-    saved?: string,
-  ): string {
-    const config = this._config();
-    const withheld = result.findings.suppressed.filter((s) => s.ground === 'confidence').length;
-    const heldBack = result.findings.suppressed.filter((s) => s.ground === 'rereview').length;
-    const footer: RunFooter = {
-      coverage: result.coverage.describe(),
-      coverageRatio: result.coverage.ratio,
-      model: result.model,
-      effort: result.effort,
-      channel: result.channel,
-      ...(result.stopped && { stopped: result.stopped.detail }),
-      nudges: result.nudges,
-      ...(withheld > 0 && { withheld: { count: withheld, floor: config.confidenceFloor } }),
-      ...(heldBack > 0 && { heldBack: { count: heldBack, floor: config.rereviewConfidenceFloor } }),
-      ...(result.refuted && {
-        refuted: {
-          dropped: result.refuted.dropped,
-          kept: result.refuted.kept,
-          ...(result.refuted.carried && { carried: result.refuted.carried }),
-          ...(result.refuted.stopped && { stopped: result.refuted.stopped.detail }),
-        },
-      }),
-      modelCalls: result.usage.modelCalls,
-      inputTokens: result.usage.inputTokens,
-      outputTokens: result.usage.outputTokens,
-      cachedTokens: result.usage.cachedTokens,
-      ...(result.usage.cost !== undefined && { cost: result.usage.cost }),
-      durationMs: result.durationMs,
-      base: context.repo.base,
-      baseSha: context.repo.baseSha,
-      head: context.repo.uncommitted ? 'working tree' : (context.repo.headSha?.slice(0, 8) ?? '—'),
-      ...(recalled && !recalled.isEmpty && { recalled: recalled.describe() }),
-      ...(result.reconciled && { continued: this._continued(result.reconciled, continuation) }),
-      ...(saved && { saved }),
-    };
-
-    return ReviewRenderer.for(process.stdout).review(
-      result.summary,
-      result.findings.bySeverity(),
-      result.verdict,
-      footer,
-      result.findings.suppressed,
-      result.reconciled,
-    );
+  /**
+   * The report in the format asked for, drawn from the record rather than the
+   * live result.
+   *
+   * The record is the review, so every format is a presentation of it — the
+   * same one `weigh show` prints from the file later, and JSON is the record
+   * itself. Read back under the path it was saved to, so the footer can say
+   * where.
+   */
+  private _render(record: ReviewRecord, saved?: string): string {
+    const stored = StoredReview.parse(JSON.stringify(record.toJSON()), saved);
+    return Formats.named(this._format, process.stdout).render(stored);
   }
 }
 

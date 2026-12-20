@@ -11,14 +11,31 @@ src/
   profile.ts      what kind of repository this is, read from files on disk
   context.ts      the bundle a review is handed, and how it renders
   findings.ts     what a review returns, and how a finding identifies itself
-  reviewer.ts     the review loop, coverage accounting, reading the answer
+  reviewer.ts     the review loop, the coverage gate, reading the answer
+  coverage-ledger.ts  which changed files the review opened
   refute.ts       the second pass: what it is told, what it rules, what it kills
   harness.ts      the SDK options every run shares — and the isolation in them
   ceilings.ts     reading a budget or turn ceiling back out of a run that hit one
   usage.ts        what a run spent, and how two calls become one account
   events.ts       what a run tells its watcher while it runs
   review-cli.ts   `weigh review`
-  render.ts       how a finished review reads on a terminal
+  format/         how a finished review reads, drawn from its record
+    review-format.ts  what a format is: a stored review in, a string out
+    review-view.ts  the facts every format shows, read from the record once
+    reconciled-view.ts  this review against the last one, as printed
+    footer-rows.ts  the terminal footer's wording
+    text-format.ts  the terminal format
+    markdown-format.ts  the markdown format, in sections
+    json-format.ts  the record as stored
+    formats.ts    a format found by the name --format takes
+    markdown-text.ts  the model's prose, made safe to put in markdown
+    locator.ts    where a location in markdown leads
+    plain-locator.ts  `path:line` as code, for markdown read off the forge
+    run-details.ts  the run as labelled facts, in the Orca panel's words
+    palette.ts    terminal colour, or none
+    review-renderer.ts  the terminal report's layout
+    layout.ts     wrapping and trimming plain text to a width
+    index.ts      what the rest of weigh imports
   progress.ts     what the run is doing, while it does it, on stderr
   stdout.ts       writes that survive a pipe
   paths.ts        where config, credentials, sessions, reviews and cache live

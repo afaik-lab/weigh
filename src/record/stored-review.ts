@@ -3,8 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { readFileSync } from 'fs';
-import { CodeAnchor, Finding, Suppression } from '../findings.js';
+import { CodeAnchor, Finding, Suppression, Verdict } from '../findings.js';
 import { RECORD_VERSION, reviewRecordSchema, type ReviewRecordJson } from './schema.js';
+
+/** The path of a review parsed from text rather than read from a file. */
+const IN_MEMORY = '<memory>';
 
 /** A review read back from disk. */
 export class StoredReview {
@@ -15,7 +18,7 @@ export class StoredReview {
     private readonly _data: ReviewRecordJson,
   ) {}
 
-  static parse(text: string, path = '<memory>'): StoredReview {
+  static parse(text: string, path = IN_MEMORY): StoredReview {
     let raw: unknown;
     try {
       raw = JSON.parse(text);
@@ -40,6 +43,12 @@ export class StoredReview {
 
   static read(path: string): StoredReview {
     return StoredReview.parse(readFileSync(path, 'utf-8'), path);
+  }
+
+  /** The file it was read from, or undefined when it was parsed from text. */
+  get file(): string | undefined {
+    if (this.path === IN_MEMORY) return undefined;
+    return this.path;
   }
 
   get id(): string {
@@ -68,9 +77,34 @@ export class StoredReview {
     return this._data.run;
   }
 
+  /** What a refute pass did, when one ran. */
+  get refuted(): ReviewRecordJson['refuted'] {
+    return this._data.refuted;
+  }
+
+  /** This review against the one before it, when there was one. */
+  get reconciled(): ReviewRecordJson['reconciled'] {
+    return this._data.reconciled;
+  }
+
   /** Why the run stopped early, when it did. A record of an unfinished review. */
   get stopped(): ReviewRecordJson['stopped'] {
     return this._data.stopped;
+  }
+
+  /**
+   * The recommendation the run printed.
+   *
+   * Read when asked for rather than on load. A damaged verdict should refuse
+   * the report that needs it, not the reconciliation that only needs the
+   * findings.
+   */
+  verdict(): Verdict {
+    try {
+      return Verdict.fromJSON(this._data.verdict);
+    } catch (err: any) {
+      throw new Error(`${this.path}: ${err?.message ?? err}`);
+    }
   }
 
   /**

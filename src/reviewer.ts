@@ -29,64 +29,10 @@ import {
 import { CorrectionSet } from './corrections/index.js';
 import type { Recalled } from './knowledge/index.js';
 import type { RefutePass } from './refute.js';
+import { CoverageLedger } from './coverage-ledger.js';
 
-/**
- * Which changed files the reviewer actually opened.
- *
- * One loop reading what it chooses is cheaper and reasons across files, but it
- * gives up the guarantee that every changed file was looked at. This is the
- * accounting taken in exchange: a number printed beside the review, rather than
- * a promise nobody can check. A run that read four of forty files and said
- * nothing is not a clean review, and without this it would read like one.
- */
-export class CoverageLedger {
-  private readonly _changed: Set<string>;
-  private readonly _opened = new Set<string>();
-
-  /**
-   * `sinceLastReview` says the changed files are those since the last review,
-   * not the whole branch. Said in the line rather than left implied: "3 of 3"
-   * on a fifty-file branch reads as a thorough review of all of it.
-   */
-  constructor(
-    changed: readonly string[],
-    private readonly _sinceLastReview = false,
-  ) {
-    this._changed = new Set(changed);
-  }
-
-  /** Records a path the reviewer asked for. Paths it invented are ignored. */
-  record(path: string | undefined): void {
-    if (!path) return;
-    const normalised = path.replace(/^\.\//, '');
-    if (this._changed.has(normalised)) this._opened.add(normalised);
-  }
-
-  get opened(): string[] {
-    return [...this._opened].sort();
-  }
-
-  get unopened(): string[] {
-    return [...this._changed].filter((p) => !this._opened.has(p)).sort();
-  }
-
-  get changedCount(): number {
-    return this._changed.size;
-  }
-
-  /** Nothing changed is full coverage, not a division by zero. */
-  get ratio(): number {
-    return this._changed.size === 0 ? 1 : this._opened.size / this._changed.size;
-  }
-
-  describe(): string {
-    if (this._changed.size === 0) return 'no changed files';
-    const unopened = this.unopened;
-    const files = this._sinceLastReview ? 'files changed since the last review' : 'changed files';
-    const head = `read ${this._opened.size} of ${this._changed.size} ${files}`;
-    return unopened.length === 0 ? head : `${head} · unread: ${unopened.join(', ')}`;
-  }
-}
+// Kept here so existing imports of it from the reviewer still work.
+export { CoverageLedger };
 
 /**
  * What the reviewer is held to, as opposed to what it was shown.

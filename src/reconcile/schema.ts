@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { z } from 'zod';
-import { evidenceSchema, reviewOutputSchema } from '../findings.js';
+import { evidenceSchema, reviewOutputSchema, SEVERITIES } from '../findings.js';
 
 /**
  * What a reconciliation says, as a stored review carries it.
@@ -45,6 +45,13 @@ export const outcomeSchema = z.object({
   path: z.string(),
   line: z.number().int().positive(),
   title: z.string(),
+  /**
+   * The prior finding's severity, so a report printed again can colour it.
+   *
+   * Optional, like `since`: older records lack it, and a reader falls back to
+   * the finding that restated it.
+   */
+  severity: z.enum(SEVERITIES).optional(),
   /** What this run reported in its place, when the claim moved. */
   restatedAs: z.string().optional(),
   /**
@@ -72,6 +79,12 @@ export const reconciledSchema = z.object({
   outcomes: z.array(outcomeSchema),
   /** Fingerprints reported for the first time this run. */
   new: z.array(z.string()),
+  /**
+   * How many rulings this run re-reviewed the same commit for, when it did.
+   *
+   * Absent on any other continuation. Optional for the reason `since` is.
+   */
+  rulings: z.number().int().positive().optional(),
 });
 
 export type OutcomeJson = z.infer<typeof outcomeSchema>;

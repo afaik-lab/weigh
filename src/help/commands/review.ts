@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { CommandHelp } from '../command-help.js';
-import { MEMORY_OPTIONS, JSON_OPTION } from './options.js';
+import { FORMAT_OPTION, JSON_OPTION, MEMORY_OPTIONS } from './options.js';
 
 export const reviewHelp = new CommandHelp('review', 'Review the current branch against its base', () => `Usage: weigh review [options]
 
@@ -42,6 +42,7 @@ How it runs:
 ${MEMORY_OPTIONS}
 
 Output:
+${FORMAT_OPTION}
 ${JSON_OPTION}
   -q, --quiet               No output; exit 0 on success, 1 on error
       --no-progress         Silence the running commentary a review writes to stderr
@@ -52,4 +53,5 @@ Examples:
   weigh review --uncommitted
   weigh review --base main --refute
   weigh review --base main --json | jq .findings
+  weigh review --base main --format markdown > review.md
   weigh review --base main --dry-run --json | jq .estimate`);

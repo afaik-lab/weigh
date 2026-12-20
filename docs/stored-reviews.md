@@ -34,21 +34,36 @@ silently deleting the thing a later run reconciles against is not a default anyo
 ## Reading one back
 
 ```bash
-weigh show --json                                  # the last review of this branch
-weigh show 2026-10-20T11-01-55-419Z-b315 --json    # one review, by the id its footer printed
-weigh show ~/.weigh/reviews/…/<id>.json --json    # or by its path
+weigh show                                         # the last review of this branch, as the run printed it
+weigh show 2026-10-20T11-01-55-419Z-b315           # one review, by the id its footer printed
+weigh show ~/.weigh/reviews/…/<id>.json            # or by its path
+weigh show --format markdown > review.md           # the same review as markdown
+weigh show --json                                  # the record as stored
 ```
 
-`weigh show` prints a stored review without running anything. It prints the record as stored,
-which is the JSON `review --json` printed when the run ended, so `#3` is `findings[2]` in both
-and a reader written against one reads the other. With no review named it picks the review
-`weigh answer` would rule on: the last one of this branch, refused on a detached HEAD. An id
-is looked up across every repository unless `--repo` narrows it, because the id is what you
-were handed and should be enough to find the review.
+`weigh show` prints a stored review without running anything. With no review named it picks
+the review `weigh answer` would rule on: the last one of this branch, refused on a detached
+HEAD. An id is looked up across every repository unless `--repo` narrows it, because the id is
+what you were handed and should be enough to find the review.
 
-It is JSON only for now, and refuses without `--json`. A text form is a presentation of the
-record, and it is drawn by the same formatter the PR comment needs, so it arrives with that.
-Refusing until then means adding it changes nobody's output.
+`--format` picks how it is printed:
+
+- `text`, the default, is the report the run printed. `weigh review` draws its report from the
+  record it has just written, so the two are the same. It is coloured on a terminal and plain
+  in a pipe.
+- `markdown` is the same review for an issue, a file, or anywhere markdown is read. It is laid
+  out like the Weigh panel in Orca: the verdict, the summary, each finding with its severity and
+  confidence, then earlier findings, what was not reported, coverage, and the run details under
+  the panel's labels. It is plain CommonMark with GFM tables and fences, and no HTML, so it reads
+  the same rendered or as raw text. Nothing is wrapped to a width. The model's prose has its HTML
+  escaped and its `@mentions` and `#12` references broken, so pasting it on GitHub notifies
+  nobody and links nothing. The run details name the review's id rather than the local path it
+  was saved to.
+- `json` is the record as stored, which is the JSON `review --json` printed when the run ended.
+  So `#3` is `findings[2]` in both, and a reader written against one reads the other. `--json`
+  is the short way to ask for it, and asking for both `--json` and another format is refused.
+
+Every format numbers the findings the same way, so `#3` means one finding whichever you read.
 
 ## A second review of the same branch
 

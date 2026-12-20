@@ -3,9 +3,26 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { describe, expect, test } from 'bun:test';
-import { Finding, FindingSet, StaticFiles, Suppression, Verdict, type ReportedFinding } from '../src/findings.js';
+import {
+  Finding,
+  FindingSet,
+  StaticFiles,
+  Suppression,
+  Verdict,
+  type ReportedFinding,
+  type Severity,
+} from '../src/findings.js';
 import { Outcome, Reconciliation } from '../src/reconcile/index.js';
-import { Palette, ReviewRenderer, ellipsise, packSegments, wrap, type RunFooter } from '../src/render.js';
+import {
+  Palette,
+  ReconciledView,
+  ReviewRenderer,
+  ReviewView,
+  ellipsise,
+  packSegments,
+  wrap,
+  type RunFooter,
+} from '../src/format/index.js';
 
 const PATH = 'src/total.ts';
 const FILE = ['export function total(items: Item[]): number {', '  let sum = 0;', '  return sum;', '}'].join('\n');
@@ -49,9 +66,36 @@ const plain = (columns = 80) => new ReviewRenderer(Palette.plain(), columns);
 const groups = (...findings: Finding[]) => new FindingSet(findings).bySeverity();
 const verdictOf = (...findings: Finding[]) => Verdict.from(undefined, new FindingSet(findings));
 
+/**
+ * `review()` over a view built from its parts, the way a record would supply them.
+ *
+ * A live reconciliation goes through its stored shape, which is all a printed
+ * report ever has of one.
+ */
+function draw(
+  renderer: ReviewRenderer,
+  summary: string,
+  grouped: Map<Severity, Finding[]>,
+  verdict: Verdict,
+  facts: RunFooter,
+  suppressed: readonly Suppression[] = [],
+  reconciled?: Reconciliation,
+) {
+  const findings = [...grouped.values()].flat();
+  const view = new ReviewView(
+    summary,
+    findings,
+    verdict,
+    facts,
+    suppressed,
+    reconciled && ReconciledView.of(reconciled.toJSON(), findings),
+  );
+  return renderer.review(view);
+}
+
 /** `review()` with the verdict the findings themselves imply. */
 function render(renderer: ReviewRenderer, summary: string, findings: Finding[], over: Partial<RunFooter> = {}) {
-  return renderer.review(summary, groups(...findings), verdictOf(...findings), { ...footer, ...over });
+  return draw(renderer, summary, groups(...findings), verdictOf(...findings), { ...footer, ...over });
 }
 
 describe('colour, and when to use it', () => {
@@ -156,7 +200,7 @@ describe('the recommendation', () => {
     // Nobody can act on "approve" printed above a high-severity finding.
     const set = new FindingSet([finding()]);
     const verdict = Verdict.from('approve', set);
-    const out = plain().review('', set.bySeverity(), verdict, footer);
+    const out = draw(plain(), '', set.bySeverity(), verdict, footer);
     expect(out).toContain('BLOCK');
     expect(out).toContain('raised from "approve"');
   });
@@ -164,7 +208,7 @@ describe('the recommendation', () => {
   test('a recommendation harsher than the findings is left alone', () => {
     // The model may know something the severities do not carry.
     const set = new FindingSet([finding({ severity: 'nit', title: 'Naming' })]);
-    const out = plain().review('', set.bySeverity(), Verdict.from('block', set), footer);
+    const out = draw(plain(), '', set.bySeverity(), Verdict.from('block', set), footer);
     expect(out).toContain('BLOCK');
     expect(out).not.toContain('raised from');
   });
@@ -213,7 +257,7 @@ describe('the headline and the index', () => {
 
 describe('a recommendation reached without reading', () => {
   test('is qualified, because an approval is the answer that ends the conversation', () => {
-    const out = plain().review('', groups(), verdictOf(), {
+    const out = draw(plain(), '', groups(), verdictOf(), {
       ...footer,
       coverage: 'read 0 of 11 changed files',
       coverageRatio: 0,
@@ -295,7 +339,7 @@ describe('rendering a review', () => {
     // "nothing to fix" is a claim about the code. A run that stopped early has
     // not earned it.
     const stopped = Verdict.stopped(FindingSet.from([], new StaticFiles({})));
-    const out = plain().review('cut short', groups(), stopped, { ...footer, stopped: 'it ran out of budget.' });
+    const out = draw(plain(), 'cut short', groups(), stopped, { ...footer, stopped: 'it ran out of budget.' });
 
     expect(out).toContain('INCOMPLETE');
     expect(out).toContain('nothing reported');
@@ -317,7 +361,7 @@ describe('rendering a review', () => {
 
   test('an unreported cost is absent, not $0.0000', () => {
     const { cost, ...withoutCost } = footer;
-    expect(plain().review('', groups(), verdictOf(), withoutCost)).toContain('cost unreported');
+    expect(draw(plain(), '', groups(), verdictOf(), withoutCost)).toContain('cost unreported');
   });
 });
 
@@ -329,7 +373,7 @@ describe('what a second pass took out', () => {
   );
 
   const withSuppressed = (suppressed: Suppression[], over: Partial<RunFooter> = {}) =>
-    plain().review('Summary.', groups(finding()), verdictOf(finding()), { ...footer, ...over }, suppressed);
+    draw(plain(), 'Summary.', groups(finding()), verdictOf(finding()), { ...footer, ...over }, suppressed);
 
   test('the dropped finding is shown, not merely counted', () => {
     // A finding that vanishes between the review and the report is
@@ -358,7 +402,7 @@ describe('what a second pass took out', () => {
       'src/reviewer.ts:57 already guards the zero case with a ternary on the same line as the ' +
         'division, so the NaN this finding describes is not reachable from any input.',
     );
-    const out = plain(88).review('Summary.', new Map(), verdictOf(), footer, [wordy]);
+    const out = draw(plain(88), 'Summary.', new Map(), verdictOf(), footer, [wordy]);
     expect(out).toContain('not reachable from any input');
     for (const line of out.split('\n')) expect(line.length).toBeLessThanOrEqual(88);
   });
@@ -391,7 +435,7 @@ describe('what a second pass took out', () => {
 describe('the footer line about the verdict', () => {
   test('repeats the recommendation the banner opened with', () => {
     const set = new FindingSet([finding()]);
-    const out = plain().review('', set.bySeverity(), Verdict.from('block', set), footer);
+    const out = draw(plain(), '', set.bySeverity(), Verdict.from('block', set), footer);
     expect(out).toMatch(/^verdict\s+BLOCK$/m);
   });
 });
@@ -489,7 +533,7 @@ describe('a recommendation the second pass undercut', () => {
   test('names the level it came down from, not what the model said', () => {
     const before = new FindingSet([finding({ severity: 'high' })]);
     const verdict = Verdict.from('approve', before).afterRefute(before, new FindingSet());
-    const out = plain().review('Summary.', new Map(), verdict, { ...footer, refuted: { dropped: 1, kept: 0 } });
+    const out = draw(plain(), 'Summary.', new Map(), verdict, { ...footer, refuted: { dropped: 1, kept: 0 } });
     expect(out).toContain('APPROVE');
     expect(out).toContain('lowered from "block"');
   });
@@ -500,7 +544,7 @@ describe('a recommendation the second pass undercut', () => {
     const before = new FindingSet([finding({ severity: 'high' }), finding({ severity: 'medium', line: 2 })]);
     const after = new FindingSet([finding({ severity: 'medium', line: 2 })]);
     const verdict = Verdict.from('approve', before).afterRefute(before, after);
-    const out = plain().review('Summary.', after.bySeverity(), verdict, { ...footer, refuted: { dropped: 1, kept: 1 } });
+    const out = draw(plain(), 'Summary.', after.bySeverity(), verdict, { ...footer, refuted: { dropped: 1, kept: 1 } });
     expect(out).toContain('NEEDS WORK');
     expect(out).toContain('raised from "approve"');
     expect(out).toContain('lowered from "block"');
@@ -532,7 +576,7 @@ describe('this review against the last one', () => {
 
   /** `review()` with a reconciliation attached. */
   const withSince = (reconciliation: Reconciliation, findings: Finding[] = []) =>
-    plain().review(
+    draw(plain(), 
       'A summary.',
       groups(...findings),
       verdictOf(...findings),
@@ -592,7 +636,7 @@ describe('this review against the last one', () => {
       'the code it rested on changed, and this run did not open src/total.ts',
     );
     for (const columns of [40, 60, 100]) {
-      const out = plain(columns).review('A summary.', groups(), verdictOf(), footer, [], since([outcome]));
+      const out = draw(plain(columns), 'A summary.', groups(), verdictOf(), footer, [], since([outcome]));
       const widest = Math.max(...out.split('\n').map((l) => l.length));
       expect(widest).toBeLessThanOrEqual(Math.max(48, Math.min(96, columns)));
     }
