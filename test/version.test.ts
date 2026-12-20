@@ -22,7 +22,11 @@ describe('the version a skill checks', () => {
 
   // Each skill refuses a CLI older than itself. A floor left behind lets an
   // older CLI through to a command it does not have.
-  const skills = readdirSync(new URL('../skills/', import.meta.url));
+  // Directories only: a file beside them, like the .DS_Store Finder writes,
+  // is not a skill.
+  const skills = readdirSync(new URL('../skills/', import.meta.url), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
   test.each(skills)('is the floor in the %s skill', (name) => {
     const text = readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), 'utf-8');
     const floors = [...text.matchAll(/older than (\d+\.\d+\.\d+) \(this skill's version\)/g)];

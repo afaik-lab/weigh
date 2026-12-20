@@ -32,7 +32,11 @@ console.log(`plugin.json -> ${version}`);
 // Matches the check's wording in every skill: "older than 0.6.1 (this skill's version)".
 const check = /(older than )\d+\.\d+\.\d+( \(this skill's version\))/g;
 const skills = new URL('skills/', root);
-for (const name of readdirSync(skills)) {
+// Directories only: a file beside them, like the .DS_Store Finder writes, is not a skill.
+const names = readdirSync(skills, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name);
+for (const name of names) {
   const file = new URL(`${name}/SKILL.md`, skills);
   const text = readFileSync(file, 'utf-8');
   if (text.match(check)?.length !== 1) {
