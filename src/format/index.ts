@@ -5,8 +5,8 @@
 /**
  * Turning a stored review into something a person reads.
  *
- * `ReviewView` reads the facts out of a record once, and `FooterRows` words
- * the footer. Each format lays them out: `TextFormat` for a terminal, through
+ * `ReviewView` reads the facts out of a record once. `FooterRows` words the
+ * terminal's footer, and `RunDetails` words the run the way the Orca panel does. Each format lays them out: `TextFormat` for a terminal, through
  * `ReviewRenderer` and its `Palette`, `MarkdownFormat` for a page, with a
  * `Locator` deciding where each location leads, and `JsonFormat` for the
  * record itself. `Formats` finds one by the name `--format` takes. `layout.ts` fits plain text to
@@ -14,6 +14,9 @@
  */
 export type { ReviewFormat } from './review-format.js';
 export { ReviewView } from './review-view.js';
+export type { CoverageFiles } from './review-view.js';
+export { RunDetails } from './run-details.js';
+export type { RunDetailRow } from './run-details.js';
 export { ReconciledView } from './reconciled-view.js';
 export type { ReconciledLine } from './reconciled-view.js';
 export { TextFormat } from './text-format.js';

@@ -7,6 +7,13 @@ import type { Finding, Severity, Suppression, Verdict } from '../findings.js';
 import type { StoredReview } from '../record/index.js';
 import { ReconciledView } from './reconciled-view.js';
 import type { RunFooter } from './footer-rows.js';
+import { RunDetails } from './run-details.js';
+
+/** The changed files the review opened, and the ones it did not. */
+export interface CoverageFiles {
+  opened: readonly string[];
+  unopened: readonly string[];
+}
 
 /** Below this share of changed files read, a recommendation is qualified. */
 const LOW_COVERAGE = 0.5;
@@ -37,6 +44,12 @@ export class ReviewView {
     readonly reconciled?: ReconciledView,
     /** The review's id, which is how `weigh show` and `weigh answer` reach it again. */
     readonly id?: string,
+    /** When the review was written, as an ISO time. */
+    readonly at?: string,
+    /** Which changed files were read. Absent when the view was not built from a record. */
+    readonly files?: CoverageFiles,
+    /** The run behind the review, in the panel's words. */
+    readonly details?: RunDetails,
   ) {
     this.numbered = findings.map((finding, i) => [i + 1, finding]);
     const groups = new Map<Severity, Finding[]>();
@@ -59,6 +72,9 @@ export class ReviewView {
       review.suppressed(),
       reconciled,
       review.id,
+      review.at,
+      { opened: review.coverage.opened, unopened: review.coverage.unopened },
+      RunDetails.of(review),
     );
   }
 

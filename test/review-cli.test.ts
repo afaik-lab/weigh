@@ -533,8 +533,8 @@ describe('the format a review is printed in', () => {
 
   test('markdown is the same report for a page', async () => {
     const out = await printed({ format: 'markdown' });
-    expect(out.split('\n')[0]).toBe('**BLOCK** · 1 high');
-    expect(out).toContain('#### 1. Total is hard-coded');
+    expect(out.split('\n')[0]).toMatch(/^### 🔴 Block · 1 finding · /);
+    expect(out).toContain('**Total is hard-coded**');
   });
 
   test('--format json prints the stored record, as --json does', async () => {

@@ -51,10 +51,14 @@ what you were handed and should be enough to find the review.
 - `text`, the default, is the report the run printed. `weigh review` draws its report from the
   record it has just written, so the two are the same. It is coloured on a terminal and plain
   in a pipe.
-- `markdown` is the same review for a pull request, an issue or a file. Nothing is wrapped to a
-  width. The suppressed findings and the run details sit in closed `<details>` blocks. The
-  model's prose has its HTML escaped and its `@mentions` broken, so pasting it notifies nobody.
-  The run details name the review's id rather than the local path it was saved to.
+- `markdown` is the same review for an issue, a file, or anywhere markdown is read. It is laid
+  out like the Weigh panel in Orca: the verdict, the summary, each finding with its severity and
+  confidence, then earlier findings, what was not reported, coverage, and the run details under
+  the panel's labels. It is plain CommonMark with GFM tables and fences, and no HTML, so it reads
+  the same rendered or as raw text. Nothing is wrapped to a width. The model's prose has its HTML
+  escaped and its `@mentions` and `#12` references broken, so pasting it on GitHub notifies
+  nobody and links nothing. The run details name the review's id rather than the local path it
+  was saved to.
 - `json` is the record as stored, which is the JSON `review --json` printed when the run ended.
   So `#3` is `findings[2]` in both, and a reader written against one reads the other. `--json`
   is the short way to ask for it, and asking for both `--json` and another format is refused.

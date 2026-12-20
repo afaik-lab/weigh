@@ -93,21 +93,33 @@ describe('the markdown format', () => {
     expect(markdown().split('\n')).toContain(body);
   });
 
-  test('leads with the recommendation and what it rests on', () => {
-    expect(markdown().split('\n')[0]).toBe('**BLOCK** · 1 high, 1 low');
+  test('leads with the recommendation, how many findings, and when', () => {
+    expect(markdown().split('\n')[0]).toBe('### 🔴 Block · 2 findings · Oct 19, 2026, 12:00 UTC');
   });
 
-  test('numbers the findings the way the terminal does', () => {
+  test('numbers the findings the way the terminal does, with severity and confidence beside the number', () => {
     const out = markdown();
-    expect(out).toContain('#### 1. Integer overflow on large quantities');
-    expect(out).toContain('#### 2. Unused');
-    expect(out).toContain('| 2 | low | `src/total.ts:5` | Unused |');
+    expect(out).toContain(
+      '**#&#8288;1** · 🔴 **high** · correctness · 80% confidence\\\n**Integer overflow on large quantities**',
+    );
+    expect(out).toContain('**#&#8288;2** · ⚪ **low** · correctness · 80% confidence\\\n**Unused**');
+  });
+
+  test('writes no HTML, so a reader that does not render it sees no tags', () => {
+    const dropped = new Suppression(finding({ severity: 'low', line: 7, title: 'Argued away' }), 'code', 'guarded');
+    const out = markdown(stored({ findings: new FindingSet([finding()], [dropped]) }));
+    expect(out).not.toMatch(/<(details|summary|sub|br|table)\b/);
   });
 
   test('evidence is a fenced block, fenced longer than any fence inside it', () => {
     const tricky = finding({ evidence: [{ path: PATH, line: 3, snippet: 'const doc = `\n```js\nx\n```\n`;' }] });
     const out = markdown(stored({ findings: new FindingSet([tricky]) }));
-    expect(out).toContain('````\nconst doc = `\n```js\nx\n```\n`;\n````');
+    expect(out).toContain('````ts\nconst doc = `\n```js\nx\n```\n`;\n````');
+  });
+
+  test('a snippet is fenced with no language when its file is not one a page colours', () => {
+    const plain = finding({ evidence: [{ path: 'Dockerfile', line: 1, snippet: 'FROM node' }] });
+    expect(markdown(stored({ findings: new FindingSet([plain]) }))).toContain('```\nFROM node\n```');
   });
 
   test('every location goes through the locator', () => {
@@ -117,27 +129,32 @@ describe('the markdown format', () => {
     expect(out).not.toContain('`src/total.ts:3`');
   });
 
-  test('a pipe in a title does not break the index table', () => {
-    const piped = finding({ title: 'a || b is always true' });
-    const out = markdown(stored({ findings: new FindingSet([piped, finding({ severity: 'low', line: 5 })]) }));
-    expect(out).toContain('| a \\|\\| b is always true |');
+  test('the finding’s own location is said when no snippet already names it', () => {
+    const elsewhere = finding({ evidence: [{ path: PATH, line: 5, snippet: 'const line4 = 4;' }] });
+    const out = markdown(stored({ findings: new FindingSet([elsewhere]) }));
+    expect(out).toContain('**Integer overflow on large quantities**\n\n`src/total.ts:3`\n\n');
   });
 
-  test('what was not reported is listed, closed', () => {
+  test('what was not reported is listed after the findings, with why', () => {
     const dropped = new Suppression(finding({ severity: 'low', line: 7, title: 'Argued away' }), 'code', 'guarded on line 2');
     const out = markdown(stored({ findings: new FindingSet([finding()], [dropped]) }));
-    const start = out.indexOf('<details>\n<summary>1 not reported</summary>');
-    expect(start).toBeGreaterThan(-1);
-    const end = out.indexOf('</details>', start);
-    expect(out.slice(start, end)).toContain('Argued away');
-    expect(out.slice(start, end)).toContain('code · `');
-    expect(out.slice(start, end)).toContain('guarded on line 2');
+    const start = out.indexOf('### Not reported (1)');
+    expect(start).toBeGreaterThan(out.indexOf('**Integer overflow on large quantities**'));
+    const section = out.slice(start, out.indexOf('###', start + 1));
+    expect(section).toContain('`src/total.ts:7` Argued away\\\n  code · `');
+    expect(section).toContain('guarded on line 2');
   });
 
-  test('the run details are closed, and name the review rather than a local path', () => {
+  test('coverage lists the files the review opened', () => {
+    expect(markdown()).toContain('### Coverage\n\nRead 1 of 1 changed files.\n\n**Opened (1)**\n\n- `src/total.ts`');
+  });
+
+  test('the run details use the panel’s labels, and name the review rather than a local path', () => {
     const out = markdown();
-    expect(out).toContain('<summary>Run details</summary>');
-    expect(out).toContain('- **review** `run-1`');
+    expect(out).toContain('### Run details\n\n| Detail | Value |\n| --- | --- |\n| Branch | `feat/total` |');
+    expect(out).toContain('| Head | `1234567890` |');
+    expect(out).toContain('| Model | claude-sonnet-5 · high |');
+    expect(out).toContain('| Review id | `run-1` |');
     expect(out).not.toContain('/home/someone');
   });
 
@@ -150,26 +167,36 @@ describe('the markdown format', () => {
       [],
     );
     const out = markdown(stored({ findings: new FindingSet([now]), reconciled }));
-    expect(out).toContain('### Since the last review · 1 superseded');
-    expect(out).toContain('- **superseded** · `src/total.ts:9` Was here → #1<br>the code moved');
+    expect(out).toContain('### Earlier findings (1)\n\nCompared with review `run-0` · 1 superseded.');
+    expect(out).toContain('- 🟣 **superseded** · `src/total.ts:9` Was here → #&#8288;1\\\n  the code moved');
   });
 
   test('an empty review says so', () => {
     const empty = new FindingSet([]);
     const out = markdown(stored({ findings: empty, verdict: Verdict.from(undefined, empty) }));
-    expect(out.split('\n')[0]).toBe('**APPROVE** · nothing to fix');
-    expect(out).toContain('\n\nNo findings.\n\n');
+    expect(out.split('\n')[0]).toBe('### 🟢 Approve · nothing to fix · Oct 19, 2026, 12:00 UTC');
+    expect(out).not.toContain('\n---\n');
   });
 
   test('comes in sections, so a size limit can drop findings from the bottom', () => {
     const kinds = new MarkdownFormat().sections(ReviewView.of(stored())).map((s) => s.kind);
-    expect(kinds).toEqual(['banner', 'summary', 'headline', 'index', 'severity', 'finding', 'severity', 'finding', 'footer']);
+    expect(kinds).toEqual(['banner', 'summary', 'finding', 'finding', 'coverage', 'details']);
   });
 });
 
 describe('the model’s prose, made safe for a page', () => {
   test('HTML cannot close a section early or hide the rest of the page', () => {
     expect(MarkdownText.line('stops at </details> and <!-- here')).toBe('stops at &lt;/details&gt; and &lt;!-- here');
+  });
+
+  test('a number does not link to an issue or pull request', () => {
+    expect(MarkdownText.prose('see #12 and org/repo#3')).toBe('see #&#8288;12 and org/repo#&#8288;3');
+    expect(MarkdownText.prose('`#12` stays as written')).toBe('`#12` stays as written');
+    expect(MarkdownText.number(3)).toBe('#&#8288;3');
+  });
+
+  test('an escaped entity is not mistaken for a reference', () => {
+    expect(MarkdownText.prose('ask @octocat')).toBe('ask @&#8203;octocat');
   });
 
   test('a mention does not notify anyone', () => {
@@ -190,6 +217,6 @@ describe('the model’s prose, made safe for a page', () => {
 
   test('a title in a finding is one line, however it was written', () => {
     const out = markdown(stored({ findings: new FindingSet([finding({ title: 'Two\nlines' })]) }));
-    expect(out).toContain('#### 1. Two lines');
+    expect(out).toContain('**Two lines**');
   });
 });

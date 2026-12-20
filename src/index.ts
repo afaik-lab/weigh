@@ -101,18 +101,21 @@ export {
   ReconciledView,
   ReviewRenderer,
   ReviewView,
+  RunDetails,
   TextFormat,
   wrap,
   packSegments,
   ellipsise,
 } from './format/index.js';
 export type {
+  CoverageFiles,
   FormatName,
   Locator,
   MarkdownSection,
   MarkdownSectionKind,
   ReconciledLine,
   ReviewFormat,
+  RunDetailRow,
   RunFooter,
 } from './format/index.js';
 export { ProgressReporter } from './progress.js';

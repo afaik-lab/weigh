@@ -8,14 +8,21 @@ const CODE_SPAN = /(`+)[\s\S]*?(?<!`)\1(?!`)/g;
 /** `@name` or `@org/team`, where GitHub would read a mention. */
 const MENTION = /(^|[^\w`])@([A-Za-z0-9][\w-]*)/g;
 
+/** `#12`, where GitHub would link issue or pull request 12. Not the `&#` that starts an entity. */
+const REFERENCE = /(?<!&)#(\d)/g;
+
+/** Put between `#` and a number, it keeps the two apart for GitHub and shows nothing. */
+const WORD_JOINER = '&#8288;';
+
 /**
  * Text from a review, made safe to put in markdown.
  *
  * The prose in a review is the model's, and it was not written to be pasted
  * into a page. A `</details>` in a title closes a section early. A `<!--`
  * hides the rest of the page. An `@name` notifies a stranger once the markdown
- * is posted. So HTML is escaped and mentions are broken with a zero-width
- * space, the way dependabot writes `@&#8203;name` in its release notes.
+ * is posted, and a `#12` links to whatever issue 12 is in that repository. So
+ * HTML is escaped, and mentions and references are broken with an invisible
+ * character, the way dependabot writes `@&#8203;name` in its release notes.
  *
  * Markdown emphasis and code are left alone, because the model writes them on
  * purpose. Code spans are skipped by the escaping too: inside one, all of the
@@ -46,10 +53,25 @@ export class MarkdownText {
     return `${fence}${pad}${text}${pad}${fence}`;
   }
 
-  /** A fenced block that holds any snippet, fences included. */
-  static fence(text: string): string {
+  /**
+   * A fenced block that holds any snippet, fences included.
+   *
+   * The language is only ever one of a few known names, never the model's
+   * text: anything after the fence is read as part of the info string.
+   */
+  static fence(text: string, language = ''): string {
     const fence = '`'.repeat(Math.max(3, MarkdownText._longestRun(text) + 1));
-    return `${fence}\n${text.replace(/\s+$/, '')}\n${fence}`;
+    return `${fence}${language}\n${text.replace(/\s+$/, '')}\n${fence}`;
+  }
+
+  /**
+   * `#3`, the way a finding is named, without GitHub reading it as issue 3.
+   *
+   * The number is how a reader refers to a finding afterwards ("#3 is
+   * intentional"), so it reads as written. Only the link is taken away.
+   */
+  static number(n: number): string {
+    return `#${WORD_JOINER}${n}`;
   }
 
   private static _inert(text: string): string {
@@ -57,7 +79,8 @@ export class MarkdownText {
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(MENTION, '$1@&#8203;$2');
+      .replace(MENTION, '$1@&#8203;$2')
+      .replace(REFERENCE, `#${WORD_JOINER}$1`);
   }
 
   /** `edit` applied to everything but the code spans. */

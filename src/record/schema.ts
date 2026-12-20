@@ -59,6 +59,8 @@ const runSchema = z.looseObject({
       inputTokens: z.number().optional(),
       outputTokens: z.number().optional(),
       cachedTokens: z.number().optional(),
+      /** Every token the run used, cached and cache writes included. Absent on an older record. */
+      totalTokens: z.number().optional(),
       cost: z.number().optional(),
       modelCalls: z.number().optional(),
     })

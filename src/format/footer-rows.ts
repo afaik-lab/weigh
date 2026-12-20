@@ -74,9 +74,9 @@ const CHANNELS: Record<string, string> = {
 /**
  * The footer's rows: a label and what it says, in the order they are printed.
  *
- * One place for the wording, so the terminal and markdown footers say the
- * same thing. Each format decides how a row is laid out — folded to a width,
- * or a line in a list — but not what it says.
+ * The terminal's footer, read by the person who ran the review as it ends,
+ * so it says everything about the run. A page shows the run through
+ * `RunDetails` instead, in the Orca panel's words.
  */
 export class FooterRows {
   constructor(

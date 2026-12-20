@@ -205,8 +205,8 @@ describe('the format it is printed in', () => {
     const home = tempDir();
     stored(root, 'feat/total', home, '2026-10-22T09-00-00-000Z-aaaa');
     const { out } = await show(home, { repo: root, json: false, format: 'markdown' });
-    expect(out.split('\n')[0]).toBe('**BLOCK** · 1 high, 1 low');
-    expect(out).toContain('#### 2. Unused accumulator');
+    expect(out.split('\n')[0]).toMatch(/^### 🔴 Block · 2 findings · /);
+    expect(out).toContain('**Unused accumulator**');
     expect(out).not.toContain('\u001b[');
   });
 
