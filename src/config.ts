@@ -284,7 +284,10 @@ const DEFAULTS: AgentConfig = {
   // document. They are a starting point for `weigh context recall` to be read
   // against, not a calibration. What is known so far: an unrelated glossary
   // claim came back at 0.406 against a hunk it had nothing to do with, which is
-  // the one measurement the threshold below rests on.
+  // the one measurement the threshold below rests on. That 0.406 was mem0's
+  // blended score, read before searches reported the similarity apart from it.
+  // The threshold is now compared with the similarity, so it was set against
+  // a different number. Left at 0.45 until `weigh context recall` is read again.
   knowledge: {
     enabled: true,
     threshold: 0.45,

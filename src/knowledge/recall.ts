@@ -19,7 +19,7 @@ import type { Knowledge } from './store.js';
  * `weigh context recall` prints what each one lets through.
  */
 export interface RecallLimits {
-  /** Relevance a proximity hit needs. Below this it is noise with a score. */
+  /** Vector similarity a proximity hit needs. Below this it is noise with a score. */
   threshold: number;
   /** Claims per changed-file query. */
   perFile: number;
