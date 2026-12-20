@@ -189,7 +189,8 @@ export class Recall {
         // against, so it has to mean the same thing on both. A hit with no
         // score at all is kept: that is a backend reporting nothing, not a
         // claim scoring zero.
-        if (claim.score !== undefined && claim.score < this._limits.threshold) return false;
+        const close = Recall._closeness(claim);
+        if (close !== undefined && close < this._limits.threshold) return false;
         const key = claim.id ?? claim.statement;
         // Deduped before the cap, not after: the same claim found by four
         // files must not spend four of the ten places.
@@ -260,6 +261,20 @@ export class Recall {
       .filter((file) => !file.binary && file.hunks.length > 0 && !looksGenerated(file.path))
       .sort((a, b) => Recall._group(a.path) - Recall._group(b.path) || Recall._churn(b) - Recall._churn(a))
       .slice(0, cap);
+  }
+
+  /**
+   * How close a hit is in meaning, as the floor reads it.
+   *
+   * The vector similarity where the backend reports it. mem0's score is not
+   * one: it adds keyword and entity matches to the similarity and divides by
+   * the most those could sum to, so one pair scored 0.92 in one store and 0.49
+   * in another. mem0 filters its own threshold on the similarity, so a floor
+   * on the score here dropped hits mem0 had let through. The score is the
+   * fallback for a backend that reports nothing else.
+   */
+  private static _closeness(claim: Claim): number | undefined {
+    return claim.similarity ?? claim.score;
   }
 
   /** 0 for code, 1 for the prose and data around it. */

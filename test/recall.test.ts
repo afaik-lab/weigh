@@ -34,12 +34,13 @@ function claim(statement: string, extra: Partial<Record<string, unknown>> = {}):
 }
 
 /** A claim as the store hands it back: scored, with an id of its own. */
-function record(one: Claim, score?: number): MemoryRecord {
+function record(one: Claim, score?: number, similarity?: number): MemoryRecord {
   return {
     id: one.statement,
     memory: one.text(),
     metadata: one.metadata(),
     ...(score !== undefined && { score }),
+    ...(similarity !== undefined && { similarity }),
   };
 }
 
@@ -276,6 +277,20 @@ describe('what reaches the review', () => {
     // the backend, because one of the two backends is a hosted API.
     const { recalled } = recall({ hits: () => [record(claim('Nouns are singular'), 0.406)] }, { threshold: 0.45 });
     expect((await recalled).isEmpty).toBe(true);
+  });
+
+  test('the floor is held to the similarity, not to a blended score', async () => {
+    // mem0 adds keyword and entity matches into its score and scales it by
+    // what else the search found. It filters its own threshold on the
+    // similarity, so a hit it let through must not be dropped here on the
+    // blended number.
+    const near = claim('Stores refuse to overwrite a record');
+    const kept = recall({ hits: () => [record(near, 0.3, 0.6)] }, { threshold: 0.45 });
+    expect((await kept.recalled).size).toBe(1);
+
+    const far = claim('Nouns are singular');
+    const dropped = recall({ hits: () => [record(far, 0.9, 0.3)] }, { threshold: 0.45 });
+    expect((await dropped.recalled).isEmpty).toBe(true);
   });
 
   test('a hit the backend did not score is kept', async () => {
