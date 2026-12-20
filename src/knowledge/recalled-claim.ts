@@ -64,10 +64,19 @@ export class RecalledClaim {
     };
   }
 
-  /** One line for the calibration view, where the score is the point. */
+  /**
+   * One line for the calibration view, where the score is the point.
+   *
+   * The similarity comes first because it is what the recall floor is
+   * compared with. The blended score is printed beside it for reference.
+   */
   explain(): string {
-    const score = this.claim.score !== undefined ? ` · score ${this.claim.score.toFixed(3)}` : '';
+    const { similarity, score } = this.claim;
+    const parts = [`[${this.mechanism}]`];
+    if (similarity !== undefined) parts.push(`similarity ${similarity.toFixed(3)}`);
+    if (score !== undefined) parts.push(`score ${score.toFixed(3)}`);
     const why = this.why();
-    return `  [${this.mechanism}]${score}${why ? ` · ${why}` : ''}`;
+    if (why) parts.push(why);
+    return `  ${parts.join(' · ')}`;
   }
 }

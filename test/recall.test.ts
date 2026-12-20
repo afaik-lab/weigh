@@ -311,6 +311,14 @@ describe('what reaches the review', () => {
     expect(rendered).not.toContain('Nouns are singular');
   });
 
+  test('the calibration view prints the similarity the floor reads', async () => {
+    // `weigh context recall` is what the threshold is tuned against, so it
+    // has to show the number the threshold is compared with.
+    const near = claim('Stores refuse to overwrite a record');
+    const { recalled } = recall({ hits: () => [record(near, 0.3, 0.6)] });
+    expect((await recalled).explain()).toContain('[proximity] · similarity 0.600 · score 0.300');
+  });
+
   test('a hit the backend did not score is kept', async () => {
     const { recalled } = recall({ hits: () => [record(claim('Nouns are singular'))] });
     expect((await recalled).size).toBe(1);
