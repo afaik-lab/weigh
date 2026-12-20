@@ -281,7 +281,7 @@ export class MarkdownFormat implements ReviewFormat {
    */
   private _details(details: RunDetails): string {
     const rows = details.rows().map(({ label, value, code }) => {
-      const cell = code ? MarkdownText.code(value).replace(/\|/g, '\\|') : MarkdownText.cell(value);
+      const cell = code ? MarkdownText.pipes(MarkdownText.code(value)) : MarkdownText.cell(value);
       return `| ${label} | ${cell} |`;
     });
     return ['### Run details', ['| Detail | Value |', '| --- | --- |', ...rows].join('\n')].join('\n\n');

@@ -220,3 +220,31 @@ describe('the model’s prose, made safe for a page', () => {
     expect(out).toContain('**Two lines**');
   });
 });
+
+describe('text that would be slow or break a table', () => {
+  test('a backslash before a pipe cannot end a table cell', () => {
+    // Doubled, then the pipe escaped: GitHub reads `\\` as a backslash and
+    // `\|` as a pipe, so the cell holds both and does not split.
+    expect(MarkdownText.cell('a \\| b')).toBe('a \\\\\\| b');
+    expect(MarkdownText.pipes('x | y')).toBe('x \\| y');
+  });
+
+  test('long runs of spaces and backticks are handled in linear time', () => {
+    const spaces = ' '.repeat(100_000) + 'x';
+    const ticks = '`'.repeat(50_000) + ' ' + '``'.repeat(25_000) + 'x';
+    const started = performance.now();
+    MarkdownText.line(spaces);
+    MarkdownText.fence(spaces);
+    MarkdownText.prose(ticks);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  test('a code span closes only at a run of the same length', () => {
+    expect(MarkdownText.prose('``a ` <b>`` <i>')).toBe('``a ` <b>`` &lt;i&gt;');
+    expect(MarkdownText.prose('`` open <b> ` x')).toBe('`` open &lt;b&gt; ` x');
+  });
+
+  test('line breaks and the space around them fold to one space', () => {
+    expect(MarkdownText.line('one  \n\n   two\nthree')).toBe('one two three');
+  });
+});
