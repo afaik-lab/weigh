@@ -227,6 +227,7 @@ describe('text that would be slow or break a table', () => {
     // `\|` as a pipe, so the cell holds both and does not split.
     expect(MarkdownText.cell('a \\| b')).toBe('a \\\\\\| b');
     expect(MarkdownText.pipes('x | y')).toBe('x \\| y');
+    expect(MarkdownText.pipes('a\\b \\\\| c\\')).toBe('a\\b \\\\\\\\\\| c\\');
   });
 
   test('long runs of spaces and backticks are handled in linear time', () => {
@@ -236,6 +237,7 @@ describe('text that would be slow or break a table', () => {
     MarkdownText.line(spaces);
     MarkdownText.fence(spaces);
     MarkdownText.prose(ticks);
+    MarkdownText.pipes('\\'.repeat(100_000) + 'x');
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 

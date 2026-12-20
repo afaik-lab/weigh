@@ -52,7 +52,21 @@ export class MarkdownText {
    * cell.
    */
   static pipes(text: string): string {
-    return text.replace(/(\\*)\|/g, (_, slashes: string) => `${slashes}${slashes}\\|`);
+    // One pass over the characters, counting the backslashes in a run. A
+    // pattern like `(\\*)\|` retries every backslash in a long run that no
+    // pipe follows, which is quadratic.
+    let out = '';
+    let slashes = 0;
+    for (const char of text) {
+      if (char === '\\') {
+        slashes++;
+        continue;
+      }
+      if (char === '|') out += '\\'.repeat(slashes * 2) + '\\|';
+      else out += '\\'.repeat(slashes) + char;
+      slashes = 0;
+    }
+    return out + '\\'.repeat(slashes);
   }
 
   /** An inline code span that holds any text, backticks included. */
