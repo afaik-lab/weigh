@@ -26,6 +26,8 @@ src/
     footer-rows.ts  the footer's wording, shared by every format
     text-format.ts  the terminal format
     markdown-format.ts  the markdown format, in sections
+    json-format.ts  the record as stored
+    formats.ts    a format found by the name --format takes
     markdown-text.ts  the model's prose, made safe to put in markdown
     locator.ts    where a location in markdown leads
     plain-locator.ts  `path:line` as code, for markdown read off the forge

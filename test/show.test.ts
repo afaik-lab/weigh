@@ -185,11 +185,53 @@ describe('showing a stored review', () => {
     await expect(show(home, { repo: root })).rejects.toThrow(/No stored review of feat\/total.*by its id/);
   });
 
-  test('without --json it refuses rather than inventing a text form', async () => {
+});
+
+describe('the format it is printed in', () => {
+  test('is text by default: the report the run printed', async () => {
     const root = repo();
     const home = tempDir();
     stored(root, 'feat/total', home, '2026-10-22T09-00-00-000Z-aaaa');
-    await expect(show(home, { repo: root, json: false })).rejects.toThrow(/Pass --json/);
+    const { code, out } = await show(home, { repo: root, json: false });
+    expect(code).toBe(0);
+    expect(out).toContain('BLOCK');
+    expect(out).toContain('Missing null guard on item.price');
+    // Read back from a file, so the footer says where it was kept.
+    expect(out).toContain('2026-10-22T09-00-00-000Z-aaaa.json');
+  });
+
+  test('markdown is the same review for a page', async () => {
+    const root = repo();
+    const home = tempDir();
+    stored(root, 'feat/total', home, '2026-10-22T09-00-00-000Z-aaaa');
+    const { out } = await show(home, { repo: root, json: false, format: 'markdown' });
+    expect(out.split('\n')[0]).toBe('**BLOCK** · 1 high, 1 low');
+    expect(out).toContain('#### 2. Unused accumulator');
+    expect(out).not.toContain('\u001b[');
+  });
+
+  test('--format json and --json print the same bytes', async () => {
+    const root = repo();
+    const home = tempDir();
+    stored(root, 'feat/total', home, '2026-10-22T09-00-00-000Z-aaaa');
+    const short = (await show(home, { repo: root })).out;
+    const long = (await show(home, { repo: root, json: false, format: 'json' })).out;
+    expect(long).toBe(short);
+    expect(await show(home, { repo: root, format: 'json' })).toEqual({ code: 0, out: short });
+  });
+
+  test('--json beside a different --format is refused rather than guessed', async () => {
+    const home = tempDir();
+    await expect(show(home, { review: 'any', format: 'markdown' })).rejects.toThrow(
+      '--json prints JSON, and --format asks for markdown. Pass one of them.',
+    );
+  });
+
+  test('an unknown format is refused before any review is looked up', async () => {
+    const home = tempDir();
+    await expect(show(home, { review: 'nope', json: false, format: 'pdf' })).rejects.toThrow(
+      'Unknown format "pdf". Use one of: text, markdown, json.',
+    );
   });
 });
 
@@ -201,6 +243,19 @@ describe('the command line', () => {
     const root = repo();
     const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
     const proc = spawnSync('bun', ['--env-file=/dev/null', cli, 'show', '--json', '--repo', root], {
+      encoding: 'utf-8',
+      env: { ...process.env, WEIGH_HOME: home, WEIGH_MEMORY: '0' },
+      timeout: 20_000,
+    });
+    expect(proc.status).toBe(1);
+    expect(JSON.parse(proc.stdout)).toEqual({ type: 'error', message: expect.stringMatching(/No stored review of feat\/total/) });
+  }, 20_000);
+
+  test('--format json reports its errors as JSON, as --json does', () => {
+    const home = tempDir();
+    const root = repo();
+    const cli = join(import.meta.dir, '..', 'src', 'cli.ts');
+    const proc = spawnSync('bun', ['--env-file=/dev/null', cli, 'show', '--format', 'json', '--repo', root], {
       encoding: 'utf-8',
       env: { ...process.env, WEIGH_HOME: home, WEIGH_MEMORY: '0' },
       timeout: 20_000,

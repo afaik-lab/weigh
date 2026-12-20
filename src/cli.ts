@@ -48,12 +48,17 @@ exitOnClosedPipe();
 // (unknown flag, bad config, etc.) according to --json / --quiet.
 
 const argv = process.argv.slice(2);
-const preMode: 'text' | 'json' | 'quiet' =
-  argv.includes('--json') || argv.includes('-j')
-    ? 'json'
-    : argv.includes('--quiet') || argv.includes('-q')
-      ? 'quiet'
-      : 'text';
+
+function outputMode(args: readonly string[]): 'text' | 'json' | 'quiet' {
+  if (args.includes('--json') || args.includes('-j')) return 'json';
+  // `--format json` asks for JSON as plainly as `--json` does, errors included.
+  const format = args.indexOf('--format');
+  if (args.includes('--format=json') || (format >= 0 && args[format + 1] === 'json')) return 'json';
+  if (args.includes('--quiet') || args.includes('-q')) return 'quiet';
+  return 'text';
+}
+
+const preMode = outputMode(argv);
 
 function reportError(err: any): never {
   const message = err?.message ?? String(err);
@@ -110,6 +115,7 @@ try {
     options: {
       prompt: { type: 'string', short: 'p' },
       json: { type: 'boolean', short: 'j', default: false },
+      format: { type: 'string' },
       quiet: { type: 'boolean', short: 'q', default: false },
       'no-session': { type: 'boolean', default: false },
       'no-promote': { type: 'boolean', default: false },
@@ -403,6 +409,7 @@ if (command === 'show') {
         ...(positionals[1] && { review: positionals[1] }),
         ...(values.repo && { repo: values.repo }),
         json: Boolean(values.json),
+        ...(values.format !== undefined && { format: values.format }),
       }),
     );
   } catch (err) {

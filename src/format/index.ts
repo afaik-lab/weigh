@@ -7,8 +7,9 @@
  *
  * `ReviewView` reads the facts out of a record once, and `FooterRows` words
  * the footer. Each format lays them out: `TextFormat` for a terminal, through
- * `ReviewRenderer` and its `Palette`, and `MarkdownFormat` for a page, with a
- * `Locator` deciding where each location leads. `layout.ts` fits plain text to
+ * `ReviewRenderer` and its `Palette`, `MarkdownFormat` for a page, with a
+ * `Locator` deciding where each location leads, and `JsonFormat` for the
+ * record itself. `Formats` finds one by the name `--format` takes. `layout.ts` fits plain text to
  * a width; `MarkdownText` makes the model's prose safe to put in markdown.
  */
 export type { ReviewFormat } from './review-format.js';
@@ -16,6 +17,9 @@ export { ReviewView } from './review-view.js';
 export { ReconciledView } from './reconciled-view.js';
 export type { ReconciledLine } from './reconciled-view.js';
 export { TextFormat } from './text-format.js';
+export { JsonFormat } from './json-format.js';
+export { FORMAT_NAMES, Formats } from './formats.js';
+export type { FormatName } from './formats.js';
 export { MarkdownFormat } from './markdown-format.js';
 export type { MarkdownSection, MarkdownSectionKind } from './markdown-format.js';
 export { MarkdownText } from './markdown-text.js';

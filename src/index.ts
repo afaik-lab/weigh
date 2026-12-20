@@ -90,7 +90,10 @@ export type { ReviewEvent } from './events.js';
 export type { ReviewOptions } from './review-cli.js';
 export { writeOut } from './stdout.js';
 export {
+  FORMAT_NAMES,
   FooterRows,
+  Formats,
+  JsonFormat,
   MarkdownFormat,
   MarkdownText,
   Palette,
@@ -104,6 +107,7 @@ export {
   ellipsise,
 } from './format/index.js';
 export type {
+  FormatName,
   Locator,
   MarkdownSection,
   MarkdownSectionKind,

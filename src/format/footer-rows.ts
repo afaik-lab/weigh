@@ -65,6 +65,12 @@ export interface RunFooter {
   saved?: string;
 }
 
+/** How each named channel reads in the footer. */
+const CHANNELS: Record<string, string> = {
+  structured: 'the review schema',
+  none: 'nothing — the run stopped before it reported',
+};
+
 /**
  * The footer's rows: a label and what it says, in the order they are printed.
  *
@@ -190,9 +196,8 @@ export class FooterRows {
   /** How the findings arrived, or nothing when the record did not say. */
   private _reported(f: RunFooter): string {
     if (!f.channel) return '';
-    let via = 'recovered prose';
-    if (f.channel === 'structured') via = 'the review schema';
-    else if (f.channel === 'none') via = 'nothing — the run stopped before it reported';
+    // Any other channel is prose the findings were recovered from.
+    const via = Object.hasOwn(CHANNELS, f.channel) ? CHANNELS[f.channel]! : 'recovered prose';
     // A run that was sent back and still came up short read what it read
     // under protest. That is worth knowing before trusting the verdict.
     if (!f.nudges) return `via ${via}`;

@@ -8,7 +8,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import type { ReviewContext } from '../src/context.js';
 import { Finding, FindingSet, StaticFiles, Suppression, Verdict, type ReportedFinding } from '../src/findings.js';
-import { Palette, ReviewRenderer, ReviewView, TextFormat } from '../src/format/index.js';
+import { Formats, JsonFormat, MarkdownFormat, Palette, ReviewRenderer, ReviewView, TextFormat } from '../src/format/index.js';
 import { Outcome, Reconciliation } from '../src/reconcile/index.js';
 import { ReviewRecord, StoredReview, type RunNotes } from '../src/record/index.js';
 import { CoverageLedger, type ReviewResult } from '../src/reviewer.js';
@@ -220,5 +220,17 @@ describe('the text format', () => {
 
   test('colour follows the stream it is going to', () => {
     expect(TextFormat.for({ isTTY: false }).render(stored())).not.toContain('\u001b[');
+  });
+});
+
+describe('finding a format by name', () => {
+  test('each name gives its format', () => {
+    expect(Formats.named('text', { isTTY: false })).toBeInstanceOf(TextFormat);
+    expect(Formats.named('markdown', { isTTY: false })).toBeInstanceOf(MarkdownFormat);
+    expect(Formats.named('json', { isTTY: false })).toBeInstanceOf(JsonFormat);
+  });
+
+  test('a name every object has is not a format', () => {
+    expect(() => Formats.named('constructor', { isTTY: false })).toThrow('Unknown format "constructor"');
   });
 });
