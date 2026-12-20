@@ -6,7 +6,10 @@ import { CoverageLedger } from '../coverage-ledger.js';
 import type { Finding, Severity, Suppression, Verdict } from '../findings.js';
 import type { StoredReview } from '../record/index.js';
 import { ReconciledView } from './reconciled-view.js';
-import type { RunFooter } from './review-renderer.js';
+import type { RunFooter } from './footer-rows.js';
+
+/** Below this share of changed files read, a recommendation is qualified. */
+const LOW_COVERAGE = 0.5;
 
 /**
  * What every format shows of one review, read from its record.
@@ -32,6 +35,8 @@ export class ReviewView {
     readonly suppressed: readonly Suppression[] = [],
     /** This review against the last one, when there was a last one. */
     readonly reconciled?: ReconciledView,
+    /** The review's id, which is how `weigh show` and `weigh answer` reach it again. */
+    readonly id?: string,
   ) {
     this.numbered = findings.map((finding, i) => [i + 1, finding]);
     const groups = new Map<Severity, Finding[]>();
@@ -53,7 +58,53 @@ export class ReviewView {
       ReviewView._footer(review, reconciled),
       review.suppressed(),
       reconciled,
+      review.id,
     );
+  }
+
+  /** `1 high, 2 medium` — what the recommendation rests on — or what an empty review may claim. */
+  counts(): string {
+    if (this.numbered.length > 0) {
+      return [...this.groups].map(([severity, findings]) => `${findings.length} ${severity}`).join(', ');
+    }
+    // "nothing to fix" is a claim about the code. A run that stopped early has
+    // not earned it — all it can say is that it reported nothing.
+    if (this.verdict.complete) return 'nothing to fix';
+    return 'nothing reported';
+  }
+
+  /** What qualifies the recommendation, one line each, in the order they are read. */
+  verdictNotes(): string[] {
+    const { verdict, footer } = this;
+    const notes: string[] = [];
+    // Saying so is the point: a reader who disagrees needs to know the
+    // recommendation was not the one the reviewer gave.
+    if (verdict.raised) notes.push(`raised from "${verdict.reported}" — the findings below do not support it`);
+    // Named from the level it came down from, not from what the model said:
+    // a verdict can be lowered from `block` and still sit above a `reported`
+    // of `approve`, and both lines are then true at once.
+    if (verdict.loweredFrom) {
+      notes.push(`lowered from "${verdict.loweredFrom}" — a second pass removed the findings it rested on`);
+    }
+    // A recommendation is only as good as what was read to reach it, and an
+    // approval is where that matters most — it is the answer that ends the
+    // conversation. The coverage line in the footer says the same thing, but
+    // by then the reader has already taken the verdict at face value.
+    if (footer.coverageRatio < LOW_COVERAGE) notes.push(`${footer.coverage} — thin ground for a recommendation`);
+    return notes;
+  }
+
+  /**
+   * Said under the summary when a second pass removed findings.
+   *
+   * The summary was written by the first call, about findings the second one
+   * has since taken away. It may argue for something no longer in the report,
+   * and nothing else on the page says so.
+   */
+  summaryNote(): string | undefined {
+    const dropped = this.footer.refuted?.dropped ?? 0;
+    if (dropped === 0) return undefined;
+    return `Written before a second pass removed ${dropped} finding${dropped === 1 ? '' : 's'}.`;
   }
 
   /** The number this report gave `finding`. */

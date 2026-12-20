@@ -90,7 +90,11 @@ export type { ReviewEvent } from './events.js';
 export type { ReviewOptions } from './review-cli.js';
 export { writeOut } from './stdout.js';
 export {
+  FooterRows,
+  MarkdownFormat,
+  MarkdownText,
   Palette,
+  PlainLocator,
   ReconciledView,
   ReviewRenderer,
   ReviewView,
@@ -99,7 +103,14 @@ export {
   packSegments,
   ellipsise,
 } from './format/index.js';
-export type { ReconciledLine, ReviewFormat, RunFooter } from './format/index.js';
+export type {
+  Locator,
+  MarkdownSection,
+  MarkdownSectionKind,
+  ReconciledLine,
+  ReviewFormat,
+  RunFooter,
+} from './format/index.js';
 export { ProgressReporter } from './progress.js';
 export type { ProgressOptions } from './progress.js';
 export { collectDiff, defaultBase, workingState } from './diff.js';

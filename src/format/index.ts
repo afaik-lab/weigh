@@ -5,16 +5,24 @@
 /**
  * Turning a stored review into something a person reads.
  *
- * `ReviewView` reads the facts out of a record once. Each format lays them out:
- * `TextFormat` for a terminal, through `ReviewRenderer` and its `Palette`.
- * `layout.ts` fits plain text to a width.
+ * `ReviewView` reads the facts out of a record once, and `FooterRows` words
+ * the footer. Each format lays them out: `TextFormat` for a terminal, through
+ * `ReviewRenderer` and its `Palette`, and `MarkdownFormat` for a page, with a
+ * `Locator` deciding where each location leads. `layout.ts` fits plain text to
+ * a width; `MarkdownText` makes the model's prose safe to put in markdown.
  */
 export type { ReviewFormat } from './review-format.js';
 export { ReviewView } from './review-view.js';
 export { ReconciledView } from './reconciled-view.js';
 export type { ReconciledLine } from './reconciled-view.js';
 export { TextFormat } from './text-format.js';
+export { MarkdownFormat } from './markdown-format.js';
+export type { MarkdownSection, MarkdownSectionKind } from './markdown-format.js';
+export { MarkdownText } from './markdown-text.js';
+export type { Locator } from './locator.js';
+export { PlainLocator } from './plain-locator.js';
 export { Palette } from './palette.js';
 export { ReviewRenderer } from './review-renderer.js';
-export type { RunFooter } from './review-renderer.js';
+export { FooterRows } from './footer-rows.js';
+export type { RunFooter } from './footer-rows.js';
 export { ellipsise, packSegments, wrap } from './layout.js';

@@ -9,6 +9,15 @@ import { RECONCILED, type ReconciledJson, type ReconciledStatus } from './schema
 /** The order the statuses are reported in: what still stands, before what does not. */
 const ORDER: readonly ReconciledStatus[] = ['open', 'superseded', 'unverified', 'answered', 'fixed'];
 
+/** How a status reads on the page. `open` is a sentence, not a state name. */
+const LABELS: Record<ReconciledStatus, string> = {
+  open: 'still open',
+  superseded: 'superseded',
+  unverified: 'unverified',
+  fixed: 'fixed',
+  answered: 'answered',
+};
+
 /** One review set against the one before it. */
 export class Reconciliation {
   constructor(
@@ -67,6 +76,16 @@ export class Reconciliation {
     );
   }
 
+  /** How `status` reads on the page. */
+  static label(status: ReconciledStatus): string {
+    return LABELS[status];
+  }
+
+  /** The widest label, so a column of them lines up. */
+  static get labelWidth(): number {
+    return Math.max(...Object.values(LABELS).map((l) => l.length));
+  }
+
   /** `1 still open · 2 fixed · 1 new`, leaving out whatever is zero. */
   describe(): string {
     return Reconciliation.summarise(
@@ -82,15 +101,8 @@ export class Reconciliation {
    * without the findings a live one holds.
    */
   static summarise(statuses: readonly ReconciledStatus[], fresh: number): string {
-    const labels: Record<ReconciledStatus, string> = {
-      open: 'still open',
-      superseded: 'superseded',
-      unverified: 'unverified',
-      fixed: 'fixed',
-      answered: 'answered',
-    };
     const count = (status: ReconciledStatus) => statuses.filter((s) => s === status).length;
-    const parts = RECONCILED.filter((s) => count(s) > 0).map((s) => `${count(s)} ${labels[s]}`);
+    const parts = RECONCILED.filter((s) => count(s) > 0).map((s) => `${count(s)} ${Reconciliation.label(s)}`);
     if (fresh) parts.push(`${fresh} new`);
     return parts.join(' · ');
   }

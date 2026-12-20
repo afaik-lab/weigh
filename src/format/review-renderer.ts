@@ -12,88 +12,16 @@
  * other without parsing prose.
  */
 import type { Finding, Severity, Suppression, Verdict } from '../findings.js';
-import type { ReconciledStatus } from '../reconcile/index.js';
+import { Reconciliation } from '../reconcile/index.js';
+import { FooterRows, type RunFooter } from './footer-rows.js';
 import { ellipsise, packSegments, wrap } from './layout.js';
 import { Palette } from './palette.js';
 import type { ReconciledLine, ReconciledView } from './reconciled-view.js';
 import type { ReviewView } from './review-view.js';
 
-/** How a status reads on the page. `open` is a sentence, not a state name. */
-const RECONCILED_LABEL: Record<ReconciledStatus, string> = {
-  open: 'still open',
-  superseded: 'superseded',
-  unverified: 'unverified',
-  fixed: 'fixed',
-  answered: 'answered',
-};
-
-/** Below this share of changed files read, a recommendation is qualified. */
-const LOW_COVERAGE = 0.5;
-
 /** Widest line we will produce, regardless of how wide the terminal is. */
 const MAX_WIDTH = 96;
 const MIN_WIDTH = 48;
-
-export interface RunFooter {
-  coverage: string;
-  /** Changed files opened, over changed files. Qualifies the recommendation. */
-  coverageRatio: number;
-  model: string;
-  /** How the findings arrived. Absent on a record that did not say. */
-  channel?: string;
-  /** Reasoning depth the run was given. */
-  effort?: string;
-  /** Why the run stopped early, when it did. */
-  stopped?: string;
-  /** Times the run was sent back for reading too little. Absent means none. */
-  nudges?: number;
-  /** Findings the confidence floor withheld, when it withheld any. The floor is absent on an older record. */
-  withheld?: { count: number; floor?: number };
-  /** New findings a re-review held back, when it held any. The floor is absent on an older record. */
-  heldBack?: { count: number; floor?: number };
-  /** What a refute pass did, when one ran. Absent means none did. */
-  refuted?: {
-    dropped: number;
-    kept: number;
-    /** Carried from the last review and not shown to the pass. Absent means none. */
-    carried?: number;
-    /** Why it did not finish, when it did not. */
-    stopped?: string;
-  };
-  modelCalls: number;
-  inputTokens: number;
-  outputTokens: number;
-  cachedTokens: number;
-  cost?: number;
-  durationMs: number;
-  base: string;
-  baseSha: string;
-  head: string;
-  /**
-   * What the review was told about this repository before it started.
-   *
-   * On the page because it changes how the findings should be read: a review
-   * that knew the house conventions and still reported one is saying something
-   * different from a review that was never told. Absent when nothing was
-   * recalled, which is the state of an unprimed repository.
-   */
-  recalled?: string;
-  /**
-   * The review this one continued, when it continued one.
-   *
-   * On the page because a continuation's findings are not all its own: some
-   * were carried from the review named here, and a reader judging this report
-   * should be able to go and read that one.
-   */
-  continued?: string;
-  /**
-   * Where the review was written, when it was kept.
-   *
-   * On the page because it is how anyone reaches this review again — to refute
-   * it later, or to correct a finding in it. Absent when nothing was written.
-   */
-  saved?: string;
-}
 
 /**
  * Lays out one review.
@@ -120,21 +48,12 @@ export class ReviewRenderer {
     // Numbered once, by the view, so the index and the detail below cannot
     // disagree about which finding is #3.
     const { summary, groups, verdict, footer, suppressed, reconciled, numbered } = view;
-    const out: string[] = [this._banner(verdict, numbered.length, groups, footer), ''];
+    const out: string[] = [this._banner(view), ''];
 
     if (summary.trim()) {
       out.push(...wrap(summary.trim(), this._width));
-      // The summary was written by the first call, about findings the second
-      // one has since taken away. It may argue for something no longer in
-      // the report, and nothing else on the page says so.
-      const dropped = footer.refuted?.dropped ?? 0;
-      if (dropped > 0) {
-        out.push(
-          this._palette.dim(
-            `Written before a second pass removed ${dropped} finding${dropped === 1 ? '' : 's'}.`,
-          ),
-        );
-      }
+      const note = view.summaryNote();
+      if (note) out.push(this._palette.dim(note));
       out.push('');
     }
 
@@ -217,19 +136,13 @@ export class ReviewRenderer {
    */
   private _reconciled(reconciled: ReconciledView): string[] {
     const indent = '  ';
-    const label = Math.max(...Object.values(RECONCILED_LABEL).map((l) => l.length));
+    const label = Reconciliation.labelWidth;
     const gutter = indent.length + label + 2;
     const outcomes = reconciled.lines;
     const lines = [this._heading('since the last review', reconciled.describe()), ''];
 
-    // The last review reported nothing, so there is nothing to have become of
-    // anything. A heading over an empty space reads as a bug, and the fact
-    // itself is worth a line: a clean review before this one is context for
-    // whatever is above.
     if (outcomes.length === 0) {
-      const said = reconciled.fresh
-        ? 'The last review reported no findings, so every finding above is new.'
-        : 'The last review reported no findings.';
+      const said = reconciled.nothingBefore();
       for (const line of wrap(said, this._width - indent.length)) {
         lines.push(indent + this._palette.dim(line));
       }
@@ -249,7 +162,7 @@ export class ReviewRenderer {
       const title = ellipsise(outcome.title, Math.max(8, this._width - gutter - locationWidth - 2 - pointer.length));
       lines.push(
         indent +
-          this._status(outcome, RECONCILED_LABEL[outcome.status].padEnd(label)) +
+          this._status(outcome, Reconciliation.label(outcome.status).padEnd(label)) +
           '  ' +
           this._palette.path(where.padEnd(locationWidth)) +
           '  ' +
@@ -281,46 +194,15 @@ export class ReviewRenderer {
   }
 
   /** `BLOCK · 1 high, 2 medium` — the recommendation, and what it rests on. */
-  private _banner(
-    verdict: Verdict,
-    total: number,
-    groups: ReadonlyMap<Severity, Finding[]>,
-    footer: RunFooter,
-  ): string {
-    const counts = [...groups].map(([severity, findings]) => `${findings.length} ${severity}`).join(', ');
-    // "nothing to fix" is a claim about the code. A run that stopped early has
-    // not earned it — all it can say is that it reported nothing.
-    const tail = total > 0 ? counts : verdict.complete ? 'nothing to fix' : 'nothing reported';
+  private _banner(view: ReviewView): string {
+    const { verdict } = view;
     // Painted by level normally, and as a warning when the run did not finish
     // — an unfinished review coloured green is the mistake this guards.
     const head = verdict.complete
       ? this._palette.verdict(verdict.level, verdict.label)
       : this._palette.verdict('needs_work', verdict.label);
-    const lines = [`${head}  ${this._palette.dim(tail)}`];
-
-    // Saying so is the point: a reader who disagrees needs to know the
-    // recommendation was not the one the reviewer gave.
-    if (verdict.raised) {
-      lines.push(this._palette.dim(`  raised from "${verdict.reported}" — the findings below do not support it`));
-    }
-    // Named from the level it came down from, not from what the model said:
-    // a verdict can be lowered from `block` and still sit above a `reported`
-    // of `approve`, and both lines are then true at once.
-    if (verdict.loweredFrom) {
-      lines.push(
-        this._palette.dim(
-          `  lowered from "${verdict.loweredFrom}" — a second pass removed the findings it rested on`,
-        ),
-      );
-    }
-
-    // A recommendation is only as good as what was read to reach it, and an
-    // approval is where that matters most — it is the answer that ends the
-    // conversation. The coverage line in the footer says the same thing, but
-    // by then the reader has already taken the verdict at face value.
-    if (footer.coverageRatio < LOW_COVERAGE) {
-      lines.push(this._palette.dim(`  ${footer.coverage} — thin ground for a recommendation`));
-    }
+    const lines = [`${head}  ${this._palette.dim(view.counts())}`];
+    for (const note of view.verdictNotes()) lines.push(this._palette.dim(`  ${note}`));
     return lines.join('\n');
   }
 
@@ -424,128 +306,13 @@ export class ReviewRenderer {
     return lines;
   }
 
-  /**
-   * One line on the second pass, or nothing when there was not one.
-   *
-   * A pass that failed says so here rather than in `stopped`, which is about
-   * the review. The two failures mean different things: a stopped review has
-   * findings it never looked for, while a stopped refute pass has findings it
-   * never argued with — the first is a gap in the answer, the second is only
-   * a second opinion that did not arrive.
-   */
-  /**
-   * One line on the confidence floor, or nothing when it withheld nothing.
-   *
-   * Silent when the floor is 0 or everything cleared it — a row saying "0
-   * withheld" on every clean review is noise, and the floor is a number the
-   * user set, so they already know it is there.
-   */
-  private _withheld(withheld: RunFooter['withheld']): string {
-    if (!withheld?.count) return '';
-    const findings = `${withheld.count} finding${withheld.count === 1 ? '' : 's'}`;
-    const floor = withheld.floor === undefined ? 'the' : `the ${withheld.floor.toFixed(2)}`;
-    return `${findings} below ${floor} confidence floor · listed above`;
-  }
-
-  /**
-   * One line on what a re-review held back, or nothing when it held back nothing.
-   *
-   * Its own line rather than folded into `withheld`: the two are different
-   * bars, and a reader who set one floor would read the other's count as
-   * findings below the number they chose.
-   */
-  private _heldBack(held: RunFooter['heldBack']): string {
-    if (!held?.count) return '';
-    const findings = `${held.count} new finding${held.count === 1 ? '' : 's'}`;
-    // Short enough to stay on one line: the row label already says what held
-    // them back, and the `continued` row says the run was a re-review.
-    const floor = held.floor === undefined ? 'the floor' : held.floor.toFixed(2);
-    return `${findings} · low, nit, or below ${floor} · listed above`;
-  }
-
-  private _refuted(refuted: RunFooter['refuted']): string {
-    if (!refuted) return '';
-    const total = refuted.dropped + refuted.kept;
-    // An empty review has nothing for a second pass to argue with, and no
-    // call was made. "kept all 0" reads as a pass that did some work.
-    // Said beside the result rather than folded into it: a continuation's
-    // carried findings were never put to this pass, so they are neither kept
-    // nor dropped by it.
-    const carried = refuted.carried ? [`${refuted.carried} from the last review not re-checked`] : [];
-    if (total === 0 && !refuted.stopped) {
-      return carried.length ? ['nothing new to check', ...carried].join(' · ') : 'nothing to rule on';
-    }
-    // The detail already reads as "it …", so it needs no prefix — one would
-    // have produced "did not finish · the review itself did not finish" on
-    // the pass that never started. Joined on the footer's own separator so a
-    // narrow terminal folds between facts rather than through one.
-    if (refuted.stopped) return [refuted.stopped, 'nothing dropped'].join(' · ');
-    if (refuted.dropped === 0) return [`a second pass kept all ${total}`, ...carried].join(' · ');
-    return [`a second pass dropped ${refuted.dropped} of ${total}`, 'listed above', ...carried].join(' · ');
-  }
-
-  /** How the findings arrived, or nothing when the record did not say. */
-  private _reported(f: RunFooter): string {
-    if (!f.channel) return '';
-    let via = 'recovered prose';
-    if (f.channel === 'structured') via = 'the review schema';
-    else if (f.channel === 'none') via = 'nothing — the run stopped before it reported';
-    // A run that was sent back and still came up short read what it read
-    // under protest. That is worth knowing before trusting the verdict.
-    if (!f.nudges) return `via ${via}`;
-    const times = f.nudges === 1 ? 'once' : `${f.nudges} times`;
-    return `via ${via} · sent back ${times} for coverage`;
-  }
 
   private _footer(f: RunFooter, verdict: Verdict): string[] {
-    const cached = f.cachedTokens ? ` (${f.cachedTokens.toLocaleString()} cached)` : '';
-    const tokens = `${f.inputTokens.toLocaleString()} in${cached} / ${f.outputTokens.toLocaleString()} out`;
-    // Absent rather than zero when the server reported no cost accounting —
-    // a displayed $0.0000 would read as "this was free". Labelled, because the
-    // SDK prices every run at API rates, and on a subscription login that is
-    // what the run would have cost rather than what anyone paid.
-    const cost = f.cost !== undefined ? `$${f.cost.toFixed(4)} at API prices` : 'cost unreported';
-    const rows: Array<[string, string]> = [
-      // Repeated from the banner, which has scrolled out of sight by the time
-      // a long report reaches its footer — and the footer is what gets pasted.
-      ['verdict', verdict.label],
-      ['coverage', f.coverage],
-      // Beside coverage, because the pair is what the review had in front of
-      // it: the code it opened, and what it already knew.
-      ['recalled', f.recalled ?? ''],
-      [
-        'run',
-        [
-          // Effort beside the model that spent it: the two together are what
-          // a cost or a depth of reading has to be read against.
-          f.effort ? `${f.model} · ${f.effort} effort` : f.model,
-          `${f.modelCalls} call(s)`,
-          tokens,
-          cost,
-          `${(f.durationMs / 1000).toFixed(1)}s`,
-        ].join(' · '),
-      ],
-      // Only when it did stop, and above `reported` — what a review is worth
-      // depends first on whether it finished.
-      ['stopped', f.stopped ?? ''],
-      // Before `refuted`, because it happens first: the floor is the reviewer's
-      // bar on its own output, and the pass is a second opinion on what clears it.
-      ['withheld', this._withheld(f.withheld)],
-      ['held back', this._heldBack(f.heldBack)],
-      ['refuted', this._refuted(f.refuted)],
-      ['reported', this._reported(f)],
-      ['reviewed', `${f.base} ${f.baseSha.slice(0, 8)} → ${f.head}`],
-      ['continued', f.continued ?? ''],
-      // Last, and a whole path: it is the one line here meant to be copied
-      // rather than read, so it is not folded into the run line beside the
-      // numbers.
-      ['saved', f.saved ?? ''],
-    ].filter(([, value]) => value !== '') as Array<[string, string]>;
     // Wrapped with a hanging indent like everything else: the run line is the
     // longest thing Weigh prints, and a terminal narrower than it would fold
     // it mid-number where the label column gives no clue what it belongs to.
     const gutter = 11;
-    return rows.flatMap(([label, value]) => {
+    return new FooterRows(f, verdict).rows().flatMap(([label, value]) => {
       const lines = value.includes(' · ')
         ? packSegments(value.split(' · '), this._width - gutter)
         : wrap(value, this._width - gutter);

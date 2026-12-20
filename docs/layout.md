@@ -23,7 +23,12 @@ src/
     review-format.ts  what a format is: a stored review in, a string out
     review-view.ts  the facts every format shows, read from the record once
     reconciled-view.ts  this review against the last one, as printed
+    footer-rows.ts  the footer's wording, shared by every format
     text-format.ts  the terminal format
+    markdown-format.ts  the markdown format, in sections
+    markdown-text.ts  the model's prose, made safe to put in markdown
+    locator.ts    where a location in markdown leads
+    plain-locator.ts  `path:line` as code, for markdown read off the forge
     palette.ts    terminal colour, or none
     review-renderer.ts  the terminal report's layout
     layout.ts     wrapping and trimming plain text to a width

@@ -73,6 +73,17 @@ export class ReconciledView {
   }
 
   /**
+   * What to say when the last review reported nothing.
+   *
+   * A heading over an empty space reads as a bug, and the fact itself is worth
+   * a line: a clean review before this one is context for whatever is above.
+   */
+  nothingBefore(): string {
+    if (this.fresh) return 'The last review reported no findings, so every finding above is new.';
+    return 'The last review reported no findings.';
+  }
+
+  /**
    * The footer's account of the review this one continued.
    *
    * A re-review is at the same commit, so "shown changes since" would name the
