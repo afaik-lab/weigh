@@ -83,6 +83,10 @@ There are five rulings: `incorrect`, `intentional`, `wont-fix`, `out-of-scope` a
 the reason you give for `intentional` or `incorrect` becomes a fact about the repository that
 the next review is told before it starts. [Answering a review](answering.md) has each one.
 
+To share your rulings, `weigh corrections export` writes them to a file. It sends nothing: read
+the file, then send it if you want to. [Sharing your rulings](answering.md#sharing-your-rulings)
+says what is in it.
+
 ## 6. Turn on memory (optional)
 
 Memory is what lets Weigh learn a repository. Pick one of the two:

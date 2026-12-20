@@ -140,6 +140,9 @@ try {
       'no-refute': { type: 'boolean', default: false },
       review: { type: 'string' },
       all: { type: 'boolean', default: false },
+      'all-repos': { type: 'boolean', default: false },
+      out: { type: 'string' },
+      'include-code': { type: 'boolean', default: false },
       fresh: { type: 'boolean', default: false },
       effort: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
@@ -416,6 +419,10 @@ if (command === 'corrections') {
         ...(values.all && { all: true }),
         ...(values['dry-run'] && { dryRun: true }),
         ...(values.limit !== undefined && { limit: parsePositive('--limit', values.limit) }),
+        ...(values['all-repos'] && { allRepos: true }),
+        ...(values.out !== undefined && { out: values.out }),
+        ...(values['include-code'] && { includeCode: true }),
+        ...(values.yes && { yes: true }),
       }),
     );
   } catch (err) {

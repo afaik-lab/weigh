@@ -6,9 +6,10 @@ import type { AgentConfig } from './config.js';
 import { Corrections, FollowUp, Promotion, type Correction } from './corrections/index.js';
 import { Knowledge } from './knowledge/index.js';
 import { createMemoryStore } from './memory/index.js';
+import { RulingExportCommand } from './export-cli.js';
 import { resolveTarget } from './target.js';
 
-export const CORRECTION_VERBS = ['list', 'promote'] as const;
+export const CORRECTION_VERBS = ['list', 'promote', 'export'] as const;
 export type CorrectionVerb = (typeof CORRECTION_VERBS)[number];
 
 export function isCorrectionVerb(value: string | undefined): value is CorrectionVerb {
@@ -24,6 +25,14 @@ export interface CorrectionCommandOptions {
   limit?: number;
   /** `promote`: show what would be written and write nothing. */
   dryRun?: boolean;
+  /** `export`: every repository with a ledger, in one file. */
+  allRepos?: boolean;
+  /** `export`: the file to write. */
+  out?: string;
+  /** `export`: write the code parts of each finding. */
+  includeCode?: boolean;
+  /** `export`: replace the file when it exists. */
+  yes?: boolean;
 }
 
 /**
@@ -44,6 +53,19 @@ export async function runCorrectionsCommand(
   config: AgentConfig,
   options: CorrectionCommandOptions,
 ): Promise<number> {
+  // Before the target is resolved: with --all-repos there is none, and the
+  // command may run outside any repository.
+  if (verb === 'export') {
+    return new RulingExportCommand({
+      json: options.json,
+      ...(options.repo && { repo: options.repo }),
+      ...(options.allRepos && { allRepos: true }),
+      ...(options.out && { out: options.out }),
+      ...(options.includeCode && { includeCode: true }),
+      ...(options.yes && { yes: true }),
+    }).run();
+  }
+
   const target = resolveTarget({ ...(options.repo && { repo: options.repo }) });
   const ledger = new Corrections();
 
