@@ -86,7 +86,7 @@ jobs:
       # Trusted publishing needs npm 11.5.1 or later, which Node 24 bundles from
       # 24.5.0 on. Checked rather than installed: an `npm install -g npm` is an
       # unpinned download in the one job that can publish.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
