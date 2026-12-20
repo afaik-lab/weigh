@@ -293,6 +293,24 @@ describe('what reaches the review', () => {
     expect((await dropped.recalled).isEmpty).toBe(true);
   });
 
+  test('hits are ranked across files by the similarity, not by a blended score', async () => {
+    // A blended score is scaled per search, so two files' scores do not
+    // compare. The similarity does, and it is what picks the places.
+    const blendedHigh = claim('Nouns are singular');
+    const closer = claim('Stores refuse to overwrite a record');
+    const { recalled } = recall(
+      {
+        hits: (query) =>
+          query.startsWith('src/a.ts') ? [record(blendedHigh, 0.95, 0.5)] : [record(closer, 0.6, 0.8)],
+      },
+      { repoCap: 1 },
+      { files: [file('src/a.ts'), file('src/b.ts')] },
+    );
+    const rendered = (await recalled).render();
+    expect(rendered).toContain('Stores refuse to overwrite a record');
+    expect(rendered).not.toContain('Nouns are singular');
+  });
+
   test('a hit the backend did not score is kept', async () => {
     const { recalled } = recall({ hits: () => [record(claim('Nouns are singular'))] });
     expect((await recalled).size).toBe(1);

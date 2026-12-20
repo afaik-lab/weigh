@@ -198,7 +198,10 @@ export class Recall {
         seen.add(key);
         return true;
       })
-      .sort((a, b) => (b.claim.score ?? 0) - (a.claim.score ?? 0))
+      // Ranked by the number the floor reads. A blended score is scaled by
+      // what else its own search found, so scores from two files' searches
+      // do not compare, and the cap is taken across all of them.
+      .sort((a, b) => (Recall._closeness(b.claim) ?? 0) - (Recall._closeness(a.claim) ?? 0))
       .slice(0, this._limits.repoCap);
   }
 
