@@ -35,7 +35,18 @@ export class KnowledgeBlock {
      * exists to prevent.
      */
     readonly priority: number,
-  ) {}
+    options: { capped?: boolean } = {},
+  ) {
+    this.capped = options.capped ?? true;
+  }
+
+  /**
+   * Whether the budget can leave claims of this block out.
+   *
+   * Only the thread on this change is uncapped. It goes in whole, however long
+   * it is, and the other blocks share what is left.
+   */
+  readonly capped: boolean;
 
   /**
    * Adds a claim, unless this block already has it.

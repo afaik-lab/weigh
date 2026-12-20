@@ -61,6 +61,10 @@ export class Recalled {
    * correction that fell off the end of a budget would be a defect silenced by
    * accident, which is worse than a review that runs with no memory at all.
    * Everything else takes what is left, in the order the blocks declare.
+   *
+   * An uncapped block still pays for what it uses. A thread longer than the
+   * budget leaves nothing, and the other blocks then name all their claims as
+   * dropped.
    */
   private _fit(budget: number): void {
     let left = budget;
@@ -68,8 +72,8 @@ export class Recalled {
       let kept = 0;
       for (const entry of block.found) {
         const cost = entry.describe().join('\n').length + 1;
-        if (cost > left) break;
-        left -= cost;
+        if (block.capped && cost > left) break;
+        left = Math.max(0, left - cost);
         kept++;
       }
       block.keep(kept);

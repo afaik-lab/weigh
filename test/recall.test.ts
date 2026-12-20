@@ -378,6 +378,16 @@ describe('the budget', () => {
     expect(rendered).not.toContain('- convention: House rule');
   });
 
+  test('a thread longer than the budget is never cut', async () => {
+    // Filling the thread first is not enough. A correction past the end of the
+    // budget is as silent as one that never had room.
+    const thread = Array.from({ length: 4 }, (_, i) => record(claim(`#${i + 1} is intentional`)));
+    const result = await recall({ lists: { [branchScope]: thread } }, { budget: 120 }).recalled;
+    const rendered = result.render();
+    for (let i = 1; i <= 4; i++) expect(rendered).toContain(`#${i} is intentional`);
+    expect(result.dropped).toBe(0);
+  });
+
   test('nothing recalled renders nothing at all', async () => {
     const result = await recall({ hits: () => [] }).recalled;
     expect(result.isEmpty).toBe(true);
