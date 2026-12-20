@@ -230,7 +230,23 @@ describe('finding a format by name', () => {
     expect(Formats.named('json', { isTTY: false })).toBeInstanceOf(JsonFormat);
   });
 
+  test('text unless asked otherwise', () => {
+    expect(Formats.resolve(false, undefined)).toBe('text');
+    expect(Formats.resolve(false, 'markdown')).toBe('markdown');
+  });
+
+  test('--json is the short way to ask for json', () => {
+    expect(Formats.resolve(true, undefined)).toBe('json');
+    expect(Formats.resolve(true, 'json')).toBe('json');
+  });
+
+  test('--json beside a different --format is refused rather than guessed', () => {
+    expect(() => Formats.resolve(true, 'markdown')).toThrow(
+      '--json prints JSON, and --format asks for markdown. Pass one of them.',
+    );
+  });
+
   test('a name every object has is not a format', () => {
-    expect(() => Formats.named('constructor', { isTTY: false })).toThrow('Unknown format "constructor"');
+    expect(() => Formats.resolve(false, 'constructor')).toThrow('Unknown format "constructor"');
   });
 });

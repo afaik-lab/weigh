@@ -4,7 +4,7 @@
 
 import { loadConfig, type AgentConfig, type Effort, type MemoryBackendName } from './config.js';
 import { ProgressReporter } from './progress.js';
-import { TextFormat } from './format/index.js';
+import { Formats, type FormatName } from './format/index.js';
 import { buildContext, renderContext, type ReviewContext, type Since } from './context.js';
 import { collectDiff, isAncestor as isAncestorOf, resolveCommit, workingState, type Diff } from './diff.js';
 import type { FindingSet, Severity } from './findings.js';
@@ -30,7 +30,15 @@ export interface ReviewOptions {
   head?: string;
   uncommitted?: boolean;
   dryRun: boolean;
+  /** The same as `format: 'json'`. */
   json: boolean;
+  /**
+   * How the report is printed: `text`, `markdown` or `json`. Default: text.
+   *
+   * Markdown is for the report alone. A dry run and the line saying nothing
+   * changed since the last review are text unless JSON is asked for.
+   */
+  format?: string;
   model?: string;
   maxSteps?: number;
   maxCost?: number;
@@ -124,7 +132,12 @@ interface Prepared {
  * it, the same bundle goes to the reviewer.
  */
 export class ReviewCommand {
-  constructor(private readonly _options: ReviewOptions) {}
+  /** How the review is printed. Settled here, so a bad flag is refused before anything is spent. */
+  private readonly _format: FormatName;
+
+  constructor(private readonly _options: ReviewOptions) {
+    this._format = Formats.resolve(_options.json, _options.format);
+  }
 
   async run(): Promise<number> {
     const prepared = this._prepare();
@@ -314,7 +327,7 @@ export class ReviewCommand {
   ): Promise<number> {
     if (this._options.quiet) return 0;
     const { answerable, silenced } = pending;
-    if (this._options.json) {
+    if (this._format === 'json') {
       const unchanged = {
         review: since.review,
         headSha: since.sha,
@@ -399,7 +412,7 @@ export class ReviewCommand {
     // text nor its size, and the size is most of what a dry run is for.
     const carried = continuation?.rulesOn ? { continuation, brief: continuation.render(context) } : undefined;
 
-    if (this._options.json) {
+    if (this._format === 'json') {
       await writeOut(
         JSON.stringify({
           ...context,
@@ -552,10 +565,6 @@ export class ReviewCommand {
     // `--quiet` documents itself as no output and an exit code; the review
     // still runs, so a caller using it as a gate gets the same answer.
     if (this._options.quiet) return code;
-    if (this._options.json) {
-      await writeOut(JSON.stringify(record.toJSON()) + '\n');
-      return code;
-    }
     await writeOut(this._render(record, saved));
     return code;
   }
@@ -806,15 +815,17 @@ export class ReviewCommand {
   }
 
   /**
-   * The terminal report, drawn from the record rather than the live result.
+   * The report in the format asked for, drawn from the record rather than the
+   * live result.
    *
-   * The record is the review, so the report is a presentation of it — the same
-   * one `weigh show` prints from the file later. Read back under the path it
-   * was saved to, so the footer can say where.
+   * The record is the review, so every format is a presentation of it — the
+   * same one `weigh show` prints from the file later, and JSON is the record
+   * itself. Read back under the path it was saved to, so the footer can say
+   * where.
    */
   private _render(record: ReviewRecord, saved?: string): string {
     const stored = StoredReview.parse(JSON.stringify(record.toJSON()), saved);
-    return TextFormat.for(process.stdout).render(stored);
+    return Formats.named(this._format, process.stdout).render(stored);
   }
 }
 

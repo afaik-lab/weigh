@@ -40,21 +40,10 @@ export class ShowCommand {
     return 0;
   }
 
-  /**
-   * The format asked for.
-   *
-   * `--json` is kept as the short way to ask for JSON. Asked for alongside a
-   * different `--format`, neither wins: the two flags disagree, and guessing
-   * which one was meant prints something nobody asked for.
-   */
+  /** The format asked for, by the rule every command that prints a review shares. */
   private _format(): ReviewFormat {
     const { json, format } = this._options;
-    if (json && format !== undefined && format !== 'json') {
-      throw new Error(`--json prints JSON, and --format asks for ${format}. Pass one of them.`);
-    }
-    let name = format ?? 'text';
-    if (json) name = 'json';
-    return Formats.named(name, process.stdout);
+    return Formats.named(Formats.resolve(json, format), process.stdout);
   }
 
   /**

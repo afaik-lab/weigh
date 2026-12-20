@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { CommandHelp } from '../command-help.js';
-import { REPO_OPTION } from './options.js';
+import { FORMAT_OPTION, REPO_OPTION } from './options.js';
 
 export const showHelp = new CommandHelp('show', 'Print a stored review again', () => `Usage: weigh show [<review>] [--format text|markdown|json]
 
@@ -13,7 +13,7 @@ review for a pull request or an issue. JSON is the record as stored, which is
 what review --json printed.
 
 Options:
-      --format <f>          text (default), markdown or json
+${FORMAT_OPTION}
   -j, --json                The same as --format json
 ${REPO_OPTION}
 

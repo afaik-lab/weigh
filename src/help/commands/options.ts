@@ -14,3 +14,5 @@ export const MEMORY_OPTIONS = `Memory:
 export const REPO_OPTION = `      --repo <path>         Repository it is about (default: the working directory)`;
 
 export const JSON_OPTION = `  -j, --json                Print JSON instead of text`;
+
+export const FORMAT_OPTION = `      --format <f>          text (default), markdown or json`;

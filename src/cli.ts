@@ -387,6 +387,7 @@ if (command === 'review') {
         uncommitted: Boolean(values.uncommitted),
         dryRun: Boolean(values['dry-run']),
         json: Boolean(values.json),
+        ...(values.format !== undefined && { format: values.format }),
         quiet: Boolean(values.quiet),
         noProgress: Boolean(values['no-progress']),
         noSession: Boolean(values['no-session']),

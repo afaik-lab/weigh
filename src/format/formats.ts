@@ -25,11 +25,28 @@ const FACTORIES: Record<FormatName, (stream: Stream) => ReviewFormat> = {
 
 /** Finds a format by name, so a command never has to know which classes exist. */
 export class Formats {
-  /** The format called `name`, for output going to `stream`. */
-  static named(name: string, stream: Stream): ReviewFormat {
+  /**
+   * The format a command was asked for, from its `--json` and `--format`.
+   *
+   * `--json` is kept as the short way to ask for JSON. Beside a different
+   * `--format`, neither wins: the two flags disagree, and guessing which one
+   * was meant prints something nobody asked for. Settled before anything runs,
+   * so a bad flag costs nothing.
+   */
+  static resolve(json: boolean, format: string | undefined): FormatName {
+    if (json && format !== undefined && format !== 'json') {
+      throw new Error(`--json prints JSON, and --format asks for ${format}. Pass one of them.`);
+    }
+    if (json) return 'json';
+    const name = format ?? 'text';
     if (!Formats._known(name)) {
       throw new Error(`Unknown format "${name}". Use one of: ${FORMAT_NAMES.join(', ')}.`);
     }
+    return name;
+  }
+
+  /** The format called `name`, for output going to `stream`. */
+  static named(name: FormatName, stream: Stream): ReviewFormat {
     return FACTORIES[name](stream);
   }
 

@@ -7,6 +7,7 @@ weigh review --base main --refute            # put the findings to a second call
 weigh review --base main --fresh             # ignore the last review of this branch
 weigh review --base main --confidence-floor 0.5   # withhold what the model is unsure of
 weigh review --base main --json | jq .findings
+weigh review --base main --format markdown > review.md   # the report as markdown
 weigh review --base main --dry-run           # what a review would be handed, no model call
 weigh review --base main --dry-run --json | jq .estimate
 weigh show --json | jq '.findings[].title'  # read the last review back, no re-run
@@ -16,6 +17,13 @@ weigh answer "#3 is intentional, we validate at the edge"    # rule on the last 
 `weigh review` assembles the context a review runs on — repository profile, the full list
 of changed files, and as much of the diff as fits a budget — and `--dry-run` prints it
 without calling a model, so the size of the job is visible before it is run.
+
+The report is printed as text by default. `--format markdown` prints the same review as
+markdown, for a pull request or an issue, and `--format json` (or `--json`) prints the stored
+record. Every format is drawn from the record the run has just written, so `weigh show` prints
+the same thing later; see [stored reviews](stored-reviews.md). Markdown covers the report only:
+a dry run, and the line saying nothing changed since the last review, are text unless JSON is
+asked for.
 
 ## Models
 
