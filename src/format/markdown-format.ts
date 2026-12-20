@@ -135,7 +135,7 @@ export class MarkdownFormat implements ReviewFormat {
     if (view.reconciled) sections.push({ kind: 'reconciled', text: this._reconciled(view.reconciled) });
     if (view.suppressed.length) sections.push({ kind: 'suppressed', text: this._suppressed(view.suppressed) });
     if (view.files && this._changed(view.files)) {
-      sections.push({ kind: 'coverage', text: this._coverage(view.files, view.footer.coverage) });
+      sections.push({ kind: 'coverage', text: this._coverage(view.files) });
     }
     if (view.details) sections.push({ kind: 'details', text: this._details(view.details) });
     return sections;
@@ -146,7 +146,7 @@ export class MarkdownFormat implements ReviewFormat {
     const parts = [this._verdict(view.verdict), this._count(view)];
     if (view.at) parts.push(this._when(view.at));
     const lines = [`### ${parts.join(' · ')}`];
-    const notes = view.verdictNotes();
+    const notes = view.verdictNotes(view.files && this._read(view.files));
     if (notes.length) lines.push('', ...notes.map((note) => `- ${MarkdownText.line(note)}`));
     return lines.join('\n');
   }
@@ -258,9 +258,24 @@ export class MarkdownFormat implements ReviewFormat {
     return files.opened.length + files.unopened.length;
   }
 
-  /** What the review read. The files it skipped come first: they are where a finding could still be. */
-  private _coverage(files: CoverageFiles, described: string): string {
-    const said = MarkdownText.line(described);
+  /**
+   * How much was read, and which files were not, each path as code.
+   *
+   * As code because a path is not prose: `__init__.py` in plain text renders
+   * as a bold `init`, and the name on the page is no longer the file's.
+   */
+  private _read(files: CoverageFiles): string {
+    if (files.unopened.length === 0) return files.read;
+    return `${files.read} · unread: ${files.unopened.map((path) => MarkdownText.code(path)).join(', ')}`;
+  }
+
+  /**
+   * What the review read. The files it skipped come first: they are where a finding could still be.
+   *
+   * The sentence gives the count alone. The lists below name every file, as code.
+   */
+  private _coverage(files: CoverageFiles): string {
+    const said = MarkdownText.line(files.read);
     const parts = ['### Coverage', `${said.charAt(0).toUpperCase()}${said.slice(1)}.`];
     if (files.unopened.length) parts.push(this._files('Not opened', files.unopened));
     if (files.opened.length) parts.push(this._files('Opened', files.opened));

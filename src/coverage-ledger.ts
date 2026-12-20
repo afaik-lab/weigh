@@ -56,11 +56,17 @@ export class CoverageLedger {
     return this._changed.size === 0 ? 1 : this._opened.size / this._changed.size;
   }
 
-  describe(): string {
+  /** How much was read, without naming any file: `read 3 of 5 changed files`. */
+  summary(): string {
     if (this._changed.size === 0) return 'no changed files';
-    const unopened = this.unopened;
     const files = this._sinceLastReview ? 'files changed since the last review' : 'changed files';
-    const head = `read ${this._opened.size} of ${this._changed.size} ${files}`;
-    return unopened.length === 0 ? head : `${head} · unread: ${unopened.join(', ')}`;
+    return `read ${this._opened.size} of ${this._changed.size} ${files}`;
+  }
+
+  /** The summary, and the files left unread: `read 3 of 5 changed files · unread: a.ts, b.ts`. */
+  describe(): string {
+    const unopened = this.unopened;
+    if (unopened.length === 0) return this.summary();
+    return `${this.summary()} · unread: ${unopened.join(', ')}`;
   }
 }

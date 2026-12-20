@@ -250,3 +250,33 @@ describe('text that would be slow or break a table', () => {
     expect(MarkdownText.line('one  \n\n   two\nthree')).toBe('one two three');
   });
 });
+
+describe('file paths in the coverage', () => {
+  // Two unread Python files: in plain markdown `__init__` renders as a bold
+  // `init`, so a path left in prose is no longer the file's name.
+  const thin = () => {
+    const coverage = new CoverageLedger([PATH, 'pkg/__init__.py', 'pkg/__main__.py']);
+    coverage.record(PATH);
+    return stored({ coverage });
+  };
+
+  test('the coverage sentence gives the count, and the list names the files as code', () => {
+    const out = markdown(thin());
+    expect(out).toContain('### Coverage\n\nRead 1 of 3 changed files.\n\n**Not opened (2)**');
+    expect(out).toContain('- `pkg/__init__.py`');
+    expect(out).not.toContain('unread: pkg/');
+  });
+
+  test('the note qualifying the verdict writes each unread path as code', () => {
+    const out = markdown(thin());
+    expect(out).toContain(
+      '- read 1 of 3 changed files · unread: `pkg/__init__.py`, `pkg/__main__.py` — thin ground for a recommendation',
+    );
+  });
+
+  test('the terminal report still names them in its own line', () => {
+    expect(ReviewView.of(thin()).footer.coverage).toBe(
+      'read 1 of 3 changed files · unread: pkg/__init__.py, pkg/__main__.py',
+    );
+  });
+});

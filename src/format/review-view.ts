@@ -13,6 +13,8 @@ import { RunDetails } from './run-details.js';
 export interface CoverageFiles {
   opened: readonly string[];
   unopened: readonly string[];
+  /** How much was read, without naming any file: `read 3 of 5 changed files`. */
+  read: string;
 }
 
 /** Below this share of changed files read, a recommendation is qualified. */
@@ -64,16 +66,17 @@ export class ReviewView {
   static of(review: StoredReview): ReviewView {
     const findings = review.findings();
     const reconciled = review.reconciled && ReconciledView.of(review.reconciled, findings);
+    const coverage = ReviewView._coverage(review, reconciled);
     return new ReviewView(
       review.summary,
       findings,
       review.verdict(),
-      ReviewView._footer(review, reconciled),
+      ReviewView._footer(review, coverage, reconciled),
       review.suppressed(),
       reconciled,
       review.id,
       review.at,
-      { opened: review.coverage.opened, unopened: review.coverage.unopened },
+      { opened: review.coverage.opened, unopened: review.coverage.unopened, read: coverage.summary() },
       RunDetails.of(review),
     );
   }
@@ -89,8 +92,13 @@ export class ReviewView {
     return 'nothing reported';
   }
 
-  /** What qualifies the recommendation, one line each, in the order they are read. */
-  verdictNotes(): string[] {
+  /**
+   * What qualifies the recommendation, one line each, in the order they are read.
+   *
+   * `coverage` is how the coverage reads in the note. A format that has to
+   * write file paths its own way passes its own wording.
+   */
+  verdictNotes(coverage: string = this.footer.coverage): string[] {
     const { verdict, footer } = this;
     const notes: string[] = [];
     // Saying so is the point: a reader who disagrees needs to know the
@@ -106,7 +114,7 @@ export class ReviewView {
     // approval is where that matters most — it is the answer that ends the
     // conversation. The coverage line in the footer says the same thing, but
     // by then the reader has already taken the verdict at face value.
-    if (footer.coverageRatio < LOW_COVERAGE) notes.push(`${footer.coverage} — thin ground for a recommendation`);
+    if (footer.coverageRatio < LOW_COVERAGE) notes.push(`${coverage} — thin ground for a recommendation`);
     return notes;
   }
 
@@ -134,13 +142,16 @@ export class ReviewView {
    * Anything an older record lacks is left out rather than guessed. A footer
    * that says less is still true; one that fills a gap with a default is not.
    */
-  private static _footer(review: StoredReview, reconciled: ReconciledView | undefined): RunFooter {
+  private static _footer(
+    review: StoredReview,
+    coverage: CoverageLedger,
+    reconciled: ReconciledView | undefined,
+  ): RunFooter {
     const { repo, run, refuted } = review;
     const usage = run.usage ?? {};
     const suppressed = review.suppressed();
     const withheld = suppressed.filter((s) => s.ground === 'confidence').length;
     const heldBack = suppressed.filter((s) => s.ground === 'rereview').length;
-    const coverage = ReviewView._coverage(review, reconciled);
 
     return {
       coverage: coverage.describe(),
