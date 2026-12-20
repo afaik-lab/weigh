@@ -74,6 +74,11 @@ export class CoverageLedger {
     return this._changed.size;
   }
 
+  /** Whether the changed files are those since the last review, not the whole branch. */
+  get sinceLastReview(): boolean {
+    return this._sinceLastReview;
+  }
+
   /** Nothing changed is full coverage, not a division by zero. */
   get ratio(): number {
     return this._changed.size === 0 ? 1 : this._opened.size / this._changed.size;

@@ -8,6 +8,21 @@ import type { ReviewResult } from '../reviewer.js';
 import { VERSION } from '../version.js';
 import { RECORD_VERSION, type ReviewRecordJson } from './schema.js';
 
+/**
+ * What the command knew about the run that the result does not carry.
+ *
+ * Stored so the report can be printed again from the record alone. Each is
+ * absent when it does not apply, and a record without them still prints.
+ */
+export interface RunNotes {
+  confidenceFloor?: number;
+  rereviewConfidenceFloor?: number;
+  /** One line on what was recalled, when anything was. */
+  recalled?: string;
+  /** How many rulings a re-review of the same commit was run for. */
+  rulings?: number;
+}
+
 /** One review, on its way to disk or to `--json`. */
 export class ReviewRecord {
   constructor(
@@ -15,6 +30,7 @@ export class ReviewRecord {
     private readonly _context: ReviewContext,
     private readonly _result: ReviewResult,
     private readonly _at: Date = new Date(),
+    private readonly _notes: RunNotes = {},
   ) {}
 
   /**
@@ -37,6 +53,7 @@ export class ReviewRecord {
 
   toJSON(): ReviewRecordJson {
     const result = this._result;
+    const notes = this._notes;
     return {
       version: RECORD_VERSION,
       id: this.id,
@@ -60,12 +77,15 @@ export class ReviewRecord {
         suppressed: result.findings.suppressed.map((s) => s.toJSON()),
       }),
       ...(result.refuted && { refuted: { ...result.refuted } }),
-      ...(result.reconciled && { reconciled: result.reconciled.toJSON() }),
+      ...(result.reconciled && {
+        reconciled: { ...result.reconciled.toJSON(), ...(notes.rulings && { rulings: notes.rulings }) },
+      }),
       coverage: {
         changed: result.coverage.changedCount,
         opened: result.coverage.opened,
         unopened: result.coverage.unopened,
         ratio: result.coverage.ratio,
+        sinceLastReview: result.coverage.sinceLastReview,
       },
       run: {
         // Which weigh found these. An exported ruling carries it, so the eval
@@ -78,7 +98,12 @@ export class ReviewRecord {
         channel: result.channel,
         nudges: result.nudges,
         durationMs: result.durationMs,
-        usage: result.usage,
+        usage: { ...result.usage },
+        ...(notes.confidenceFloor !== undefined && { confidenceFloor: notes.confidenceFloor }),
+        ...(notes.rereviewConfidenceFloor !== undefined && {
+          rereviewConfidenceFloor: notes.rereviewConfidenceFloor,
+        }),
+        ...(notes.recalled && { recalled: notes.recalled }),
       },
     };
   }

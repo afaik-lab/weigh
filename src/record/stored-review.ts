@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { readFileSync } from 'fs';
-import { CodeAnchor, Finding, Suppression } from '../findings.js';
+import { CodeAnchor, Finding, Suppression, Verdict } from '../findings.js';
 import { RECORD_VERSION, reviewRecordSchema, type ReviewRecordJson } from './schema.js';
 
 /** A review read back from disk. */
@@ -71,6 +71,21 @@ export class StoredReview {
   /** Why the run stopped early, when it did. A record of an unfinished review. */
   get stopped(): ReviewRecordJson['stopped'] {
     return this._data.stopped;
+  }
+
+  /**
+   * The recommendation the run printed.
+   *
+   * Read when asked for rather than on load. A damaged verdict should refuse
+   * the report that needs it, not the reconciliation that only needs the
+   * findings.
+   */
+  verdict(): Verdict {
+    try {
+      return Verdict.fromJSON(this._data.verdict);
+    } catch (err: any) {
+      throw new Error(`${this.path}: ${err?.message ?? err}`);
+    }
   }
 
   /**

@@ -40,6 +40,37 @@ const storedSuppressionSchema = z.object({
   reason: z.string().nullable(),
 });
 
+/**
+ * What the run spent and how it was set up.
+ *
+ * Every field is optional and unknown keys pass through. This block was
+ * stored untyped until the report could be printed again from the record, and
+ * a record from any earlier build has to stay readable: it is the baseline the
+ * next review of its branch stands on.
+ */
+const runSchema = z.looseObject({
+  model: z.string().optional(),
+  effort: z.string().optional(),
+  channel: z.string().optional(),
+  nudges: z.number().optional(),
+  durationMs: z.number().optional(),
+  usage: z
+    .looseObject({
+      inputTokens: z.number().optional(),
+      outputTokens: z.number().optional(),
+      cachedTokens: z.number().optional(),
+      cost: z.number().optional(),
+      modelCalls: z.number().optional(),
+    })
+    .optional(),
+  /** The floor below which findings were withheld. */
+  confidenceFloor: z.number().optional(),
+  /** The floor a re-review held new findings to. */
+  rereviewConfidenceFloor: z.number().optional(),
+  /** One line on what the review was told about the repository. Absent when nothing was recalled. */
+  recalled: z.string().optional(),
+});
+
 const stoppedSchema = z.object({
   reason: z.enum(['cost', 'steps', 'error']),
   detail: z.string(),
@@ -48,9 +79,10 @@ const stoppedSchema = z.object({
 /**
  * What a stored review has to contain to be one.
  *
- * Validated on the way in. The blocks nothing here rebuilds — the verdict, the
- * run accounting, what a refute pass did — are checked for being objects and
- * otherwise passed through: see `StoredReview.toJSON`.
+ * Validated on the way in. The verdict and what a refute pass did are checked
+ * for being objects and otherwise passed through: see `StoredReview.toJSON`.
+ * The verdict is checked when it is read, by `Verdict.fromJSON`, so a record
+ * with a damaged one still loads as a baseline.
  */
 export const reviewRecordSchema = z.object({
   version: z.literal(RECORD_VERSION),
@@ -85,8 +117,10 @@ export const reviewRecordSchema = z.object({
     opened: z.array(z.string()),
     unopened: z.array(z.string()),
     ratio: z.number(),
+    /** Whether `changed` counts the files since the last review rather than the whole branch. */
+    sinceLastReview: z.boolean().optional(),
   }),
-  run: z.record(z.string(), z.unknown()),
+  run: runSchema,
   refuted: z.record(z.string(), z.unknown()).optional(),
   /** This review set against the one before it. Absent when there was none. */
   reconciled: reconciledSchema.optional(),

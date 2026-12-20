@@ -49,6 +49,7 @@ export class Outcome {
       path: this.finding.path,
       line: this.finding.line,
       title: this.finding.title,
+      severity: this.finding.severity,
       ...(this.restatedAs && { restatedAs: this.restatedAs.id }),
       ...(this.cited.length > 0 && { evidence: [...this.cited] }),
     };

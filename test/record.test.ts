@@ -133,7 +133,13 @@ describe('the stored shape', () => {
     expect(json.id).toBe('run-1');
     expect(json.at).toBe('2026-10-19T12:00:00.000Z');
     expect(Object.keys(json)).toContain('summary');
-    expect(json.coverage).toEqual({ changed: 2, opened: [PATH], unopened: ['bun.lock'], ratio: 0.5 });
+    expect(json.coverage).toEqual({
+      changed: 2,
+      opened: [PATH],
+      unopened: ['bun.lock'],
+      ratio: 0.5,
+      sinceLastReview: false,
+    });
     expect(json.run.model).toBe('claude-sonnet-5');
   });
 
@@ -338,5 +344,94 @@ describe('the store', () => {
     store.save(record({}, 'run-1'));
     writeFileSync(path, JSON.stringify({ ...record({}, 'by-hand').toJSON() }));
     expect(store.load('by-hand').id).toBe('by-hand');
+  });
+});
+
+describe('what printing a review again needs', () => {
+  const reread = (r: ReviewRecord) => StoredReview.parse(JSON.stringify(r.toJSON()));
+
+  describe('the verdict', () => {
+    test('reads back as the one the run printed', () => {
+      const verdict = reread(record()).verdict();
+      expect(verdict.level).toBe('block');
+      expect(verdict.reported).toBe('needs_work');
+      expect(verdict.raised).toBe(true);
+      expect(verdict.label).toBe('BLOCK');
+    });
+
+    test('an unfinished review reads back as unfinished', () => {
+      const findings = new FindingSet([finding()]);
+      const verdict = reread(record({ findings, verdict: Verdict.stopped(findings) })).verdict();
+      expect(verdict.complete).toBe(false);
+      expect(verdict.label).toBe('INCOMPLETE');
+      expect(verdict.level).toBe('block');
+    });
+
+    test('a verdict a second pass lowered keeps the level it came down from', () => {
+      const before = new FindingSet([finding()]);
+      const after = new FindingSet([finding({ severity: 'low' })]);
+      const lowered = Verdict.from(undefined, before).afterRefute(before, after);
+      const verdict = reread(record({ findings: after, verdict: lowered })).verdict();
+      expect(verdict.level).toBe('approve');
+      expect(verdict.loweredFrom).toBe('block');
+    });
+
+    test('an older verdict without `complete` or `lowered` still reads', () => {
+      const json = record().toJSON();
+      json.verdict = { level: 'approve', raised: false };
+      expect(StoredReview.parse(JSON.stringify(json)).verdict().label).toBe('APPROVE');
+    });
+
+    test('a damaged verdict refuses the report, not the record', () => {
+      const json = record().toJSON();
+      json.verdict = { level: 'maybe' };
+      const stored = StoredReview.parse(JSON.stringify(json), '/tmp/run-1.json');
+      expect(stored.findings()).toHaveLength(2);
+      expect(() => stored.verdict()).toThrow('/tmp/run-1.json: not a stored verdict');
+    });
+  });
+
+  describe('the run notes', () => {
+    const noted = (notes: ConstructorParameters<typeof ReviewRecord>[4], over: Partial<ReviewResult> = {}) =>
+      new ReviewRecord('run-1', context(), result(over), new Date('2026-10-19T12:00:00.000Z'), notes).toJSON();
+
+    test('carry the floors and what was recalled', () => {
+      const json = noted({ confidenceFloor: 0.6, rereviewConfidenceFloor: 0.8, recalled: '2 claims recalled — repo 2' });
+      expect(json.run.confidenceFloor).toBe(0.6);
+      expect(json.run.rereviewConfidenceFloor).toBe(0.8);
+      expect(json.run.recalled).toBe('2 claims recalled — repo 2');
+    });
+
+    test('a floor of 0 is still a floor, and is kept', () => {
+      expect(noted({ confidenceFloor: 0 }).run.confidenceFloor).toBe(0);
+    });
+
+    test('leave nothing behind when none were given', () => {
+      const json = noted(undefined);
+      expect(json.run).not.toHaveProperty('confidenceFloor');
+      expect(json.run).not.toHaveProperty('recalled');
+    });
+
+    test('a re-review says how many rulings it was run for, beside the reconciliation', () => {
+      const reconciled = new Reconciliation('run-0', '2026-10-18T09:00:00.000Z', [], []);
+      expect(noted({ rulings: 2 }, { reconciled }).reconciled?.rulings).toBe(2);
+      expect(noted({}, { reconciled }).reconciled).not.toHaveProperty('rulings');
+    });
+
+    test('coverage says when it counted only the files since the last review', () => {
+      const coverage = new CoverageLedger([PATH], true);
+      expect(noted({}, { coverage }).coverage.sinceLastReview).toBe(true);
+    });
+  });
+
+  test('a record from before any of this still loads', () => {
+    const json = record().toJSON() as any;
+    delete json.coverage.sinceLastReview;
+    json.run = { model: 'claude-sonnet-5', usage: { inputTokens: 1 } };
+    const reconciled = new Reconciliation('run-0', '2026-10-18T09:00:00.000Z', [], []).toJSON();
+    json.reconciled = { ...reconciled, outcomes: [{ id: 'f1', status: 'open', reason: 'r', path: PATH, line: 3, title: 't' }] };
+    const stored = StoredReview.parse(JSON.stringify(json));
+    expect(stored.id).toBe('run-1');
+    expect(stored.verdict().label).toBe('BLOCK');
   });
 });

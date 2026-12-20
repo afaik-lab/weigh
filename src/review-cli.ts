@@ -535,7 +535,12 @@ export class ReviewCommand {
     // Written before anything is printed, and in every output mode. The record
     // is not a presentation of the review — it is the review, and `--quiet`
     // asks for no output rather than for no run.
-    const record = new ReviewRecord(runId, context, result);
+    const record = new ReviewRecord(runId, context, result, new Date(), {
+      confidenceFloor: config.confidenceFloor,
+      rereviewConfidenceFloor: config.rereviewConfidenceFloor,
+      ...(recalled && !recalled.isEmpty && { recalled: recalled.describe() }),
+      ...(continuation?.isReReview && { rulings: continuation.rulings.length }),
+    });
     const saved = this._save(record, config);
 
     // A review that stopped on its ceilings is not a review that passed. It

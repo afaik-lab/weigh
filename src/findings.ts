@@ -84,6 +84,22 @@ export type ReportedFinding = z.infer<typeof reportedFindingSchema>;
 export const VERDICTS = ['approve', 'needs_work', 'block'] as const;
 export type VerdictLevel = (typeof VERDICTS)[number];
 
+/**
+ * A verdict as `Verdict.toJSON` wrote it.
+ *
+ * Two shapes, because an unfinished review has no level: see `toJSON`. The
+ * incomplete one comes first, since a complete verdict from an older build may
+ * not say `complete` at all.
+ */
+const storedVerdictSchema = z.union([
+  z.object({ complete: z.literal(false), floor: z.enum(VERDICTS) }),
+  z.object({
+    level: z.enum(VERDICTS),
+    reported: z.enum(VERDICTS).optional(),
+    loweredFrom: z.enum(VERDICTS).optional(),
+  }),
+]);
+
 export const reviewOutputSchema = z.object({
   findings: z.array(reportedFindingSchema),
   summary: z.string().describe('Two or three sentences on the change as a whole'),
@@ -277,6 +293,21 @@ export class Verdict {
    */
   static stopped(findings: FindingSet): Verdict {
     return new Verdict(Verdict._floor(findings), undefined, false);
+  }
+
+  /**
+   * A verdict read back from a stored review.
+   *
+   * Taken as written, not re-judged. The findings may have been edited since,
+   * but the recommendation is what the run said, and a report printed again
+   * has to say the same thing.
+   */
+  static fromJSON(json: unknown): Verdict {
+    const parsed = storedVerdictSchema.safeParse(json);
+    if (!parsed.success) throw new Error('not a stored verdict: it has neither a level nor a floor');
+    const stored = parsed.data;
+    if ('floor' in stored) return new Verdict(stored.floor, undefined, false);
+    return new Verdict(stored.level, stored.reported, true, stored.loweredFrom);
   }
 
   /**
