@@ -378,6 +378,55 @@ describe('the budget', () => {
     expect(rendered).not.toContain('- convention: House rule');
   });
 
+  test('a thread longer than the budget is never cut', async () => {
+    // Filling the thread first is not enough. A correction past the end of the
+    // budget is as silent as one that never had room.
+    const thread = Array.from({ length: 4 }, (_, i) => record(claim(`#${i + 1} is intentional`)));
+    const result = await recall({ lists: { [branchScope]: thread } }, { budget: 120 }).recalled;
+    const rendered = result.render();
+    for (let i = 1; i <= 4; i++) expect(rendered).toContain(`#${i} is intentional`);
+    expect(result.dropped).toBe(0);
+  });
+
+  test('the other blocks share what the thread leaves', async () => {
+    const lists = {
+      [branchScope]: Array.from({ length: 3 }, (_, i) => record(claim(`#${i + 1} is intentional`))),
+      [repoScope]: Array.from({ length: 3 }, (_, i) => record(claim(`House rule ${i + 1}`, { applies: ['*'] }))),
+    };
+    // Measure the claims first, so the budget below is exact: the thread
+    // whole, one house rule, and a few characters short of a second.
+    const measured = await recall({ lists }).recalled;
+    const cost = (label: string) =>
+      measured.blocks
+        .find((block) => block.label === label)!
+        .found.map((entry) => entry.describe().join('\n').length + 1);
+    const thread = cost('This change').reduce((a, b) => a + b, 0);
+    const [first] = cost('This repository');
+
+    const result = await recall({ lists }, { budget: thread + first! + 10 }).recalled;
+    const repo = result.blocks.find((block) => block.label === 'This repository')!;
+    expect(repo.kept).toHaveLength(1);
+    expect(repo.dropped).toBe(2);
+    expect(result.dropped).toBe(2);
+  });
+
+  test('a thread over the whole budget leaves the others named, not shown', async () => {
+    const result = await recall(
+      {
+        lists: {
+          [branchScope]: Array.from({ length: 4 }, (_, i) => record(claim(`#${i + 1} is intentional`))),
+          [repoScope]: [record(claim('House rule', { applies: ['*'] }))],
+        },
+      },
+      { budget: 120 },
+    ).recalled;
+    const rendered = result.render();
+    expect(rendered).toContain('#4 is intentional');
+    expect(rendered).not.toContain('- convention: House rule');
+    expect(rendered).toContain('1 further claim in this block did not fit the context.');
+    expect(result.dropped).toBe(1);
+  });
+
   test('nothing recalled renders nothing at all', async () => {
     const result = await recall({ hits: () => [] }).recalled;
     expect(result.isEmpty).toBe(true);

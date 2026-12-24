@@ -105,6 +105,7 @@ export class Recall {
       'This change',
       'What has already been said about the work on this branch.',
       0,
+      { capped: false },
     );
     const reviewer = new KnowledgeBlock(
       'How you review',
