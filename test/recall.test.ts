@@ -34,12 +34,13 @@ function claim(statement: string, extra: Partial<Record<string, unknown>> = {}):
 }
 
 /** A claim as the store hands it back: scored, with an id of its own. */
-function record(one: Claim, score?: number): MemoryRecord {
+function record(one: Claim, score?: number, similarity?: number): MemoryRecord {
   return {
     id: one.statement,
     memory: one.text(),
     metadata: one.metadata(),
     ...(score !== undefined && { score }),
+    ...(similarity !== undefined && { similarity }),
   };
 }
 
@@ -276,6 +277,46 @@ describe('what reaches the review', () => {
     // the backend, because one of the two backends is a hosted API.
     const { recalled } = recall({ hits: () => [record(claim('Nouns are singular'), 0.406)] }, { threshold: 0.45 });
     expect((await recalled).isEmpty).toBe(true);
+  });
+
+  test('the floor is held to the similarity, not to a blended score', async () => {
+    // mem0 adds keyword and entity matches into its score and scales it by
+    // what else the search found. It filters its own threshold on the
+    // similarity, so a hit it let through must not be dropped here on the
+    // blended number.
+    const near = claim('Stores refuse to overwrite a record');
+    const kept = recall({ hits: () => [record(near, 0.3, 0.6)] }, { threshold: 0.45 });
+    expect((await kept.recalled).size).toBe(1);
+
+    const far = claim('Nouns are singular');
+    const dropped = recall({ hits: () => [record(far, 0.9, 0.3)] }, { threshold: 0.45 });
+    expect((await dropped.recalled).isEmpty).toBe(true);
+  });
+
+  test('hits are ranked across files by the similarity, not by a blended score', async () => {
+    // A blended score is scaled per search, so two files' scores do not
+    // compare. The similarity does, and it is what picks the places.
+    const blendedHigh = claim('Nouns are singular');
+    const closer = claim('Stores refuse to overwrite a record');
+    const { recalled } = recall(
+      {
+        hits: (query) =>
+          query.startsWith('src/a.ts') ? [record(blendedHigh, 0.95, 0.5)] : [record(closer, 0.6, 0.8)],
+      },
+      { repoCap: 1 },
+      { files: [file('src/a.ts'), file('src/b.ts')] },
+    );
+    const rendered = (await recalled).render();
+    expect(rendered).toContain('Stores refuse to overwrite a record');
+    expect(rendered).not.toContain('Nouns are singular');
+  });
+
+  test('the calibration view prints the similarity the floor reads', async () => {
+    // `weigh context recall` is what the threshold is tuned against, so it
+    // has to show the number the threshold is compared with.
+    const near = claim('Stores refuse to overwrite a record');
+    const { recalled } = recall({ hits: () => [record(near, 0.3, 0.6)] });
+    expect((await recalled).explain()).toContain('[proximity] · similarity 0.600 · score 0.300');
   });
 
   test('a hit the backend did not score is kept', async () => {
